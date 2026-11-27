@@ -1,0 +1,66 @@
+{
+  "id": "nemotron-image",
+  "name": "Nemotron Image",
+  "kind": "image",
+  "task": "picture",
+  "description": "NVIDIA's image model that draws a picture piece by piece: posters, signs and labels with the words spelled right, and close attention to long descriptions.",
+  "guide": {
+    "bestFor": "Pictures with words on them (posters, menus, packaging, signs, slides) and detailed scenes where every thing you list should be there: the right count, color and place.",
+    "youNeed": "The ComfyUI-Nemotron-Image nodes (one click: ⬇ Install ComfyUI-Nemotron-Image) and one of its three model files, each with the 1.2 GB decoder (⬇ Model files): 4-bit (22.7 GB, fits a 24 GB graphics card, about 25 seconds a picture on an RTX 4090), 8-bit (35.5 GB, looks the same as the full model) or Full (65.3 GB, NVIDIA's own model unrounded, for cards with 80 GB or more: about 25 seconds a picture on an RTX PRO 6000). It draws the picture one row at a time and you watch it appear. NVIDIA's license allows non-commercial use only: personal work, research and testing, not paid or client work.",
+    "steps": [
+      "In step ②, say what the picture is: who or what, where, and any words that must appear on it, in quotation marks.",
+      "Press Generate. The app writes the detailed description this model was tuned on.",
+      "Render. It works at about one megapixel; step ④ offers the shapes NVIDIA recommends.",
+      "Compare the takes side by side and keep the best."
+    ],
+    "tryThese": [
+      "a chalkboard café menu with \"CAFE & BAKERY\" at the top and a hand-drawn latte in the middle",
+      "a baby sea otter floating on its back holding a pebble, wildlife photo",
+      "a film poster for a mystery called \"The Last Lantern\", a lighthouse at night"
+    ]
+  },
+  "color": "#76b900",
+  "instructions": "# Nemotron Image\n\n## What it is\n- NVIDIA's Nemotron-Labs-Image-30B-A3B: an autoregressive model built on the Nemotron 3 Nano language model. It does not diffuse noise; it writes the picture as a grid of visual tokens, row by row, and a decoder turns them into pixels. It reads the prompt the way a language model reads text, so it follows long, exact descriptions and spells requested text well.\n- It was tuned with reinforcement learning for semantic alignment: counts, colors, positions, attributes and written text are what it gets right when they are stated plainly.\n- No negative prompt, no guidance scale, no steps: the prompt alone steers it. It sees the picture size before the prompt, so it already knows whether the frame is square, wide or tall.\n\n## Prompt format\n- Fluent English prose, present tense. One paragraph for a scene; a designed piece with many parts may use a few short paragraphs (an overall paragraph, then one per region in reading order). No headings, bullet lists, tags or weights.\n- Open with what kind of picture it is and the medium: \"A close, highly realistic wildlife photograph of…\", \"A vintage travel poster in a flat screen-printed style…\", \"A hyper-realistic miniature model render…\", \"A blackboard chalk illustration…\".\n- Then the main subject, with every visible attribute: identity, age, clothing, material, color, size, pose, what each hand holds, where it sits in the frame.\n- Then the setting and background, then the light (direction, quality, time of day), then the camera or rendering (lens, angle, depth of field, film grain, stroke, texture, palette).\n- Place things with plain spatial words: in the center, in the lower left, on the left foreground, directly beneath, along the bottom, the top 15% of the poster.\n\n## Text in the picture\n- Every word that must appear goes in quotation marks, exactly as it should be spelled, with where it sits, its size, color and lettering: \"at the top center, bold white chalk lettering reads 'CAFE & BAKERY'\".\n- Posters, slides, menus, packaging and infographics: build the layout in reading order (title, subtitle, hero image, sections, labels, footer) and give each part its exact text. Short labels and headlines render best; a full sentence works when it is quoted in full.\n- A photograph gets text only on surfaces where it belongs (a sign, a newspaper masthead, a label, a ticket) and only when the theme asks for it.\n\n## Write what can be seen\n- Preserve every hard fact of the theme: names, counts, colors, materials, left/right order, style and medium.\n- State counts as numbers and keep them small and exact: \"two enamel bowls\", \"three curling lines of steam\", \"one small orange tabby on the left and one golden retriever on the right\".\n- People: orientation to the camera (front-facing, three-quarter, profile), expression, hair, clothing, and what their hands are doing. Frame waist-up or closer when faces or hands matter.\n- Replace mood words with what they look like: not \"cozy\", but warm amber window light, a wool blanket and steam rising from a mug.\n- A short closing clause can rule things out when the theme needs it (\"no other animals, no text, no watermark\"); otherwise describe what is there.\n\n## What to avoid\n- Quality tags (masterpiece, 8K, best quality, unreal engine), weights like (word:1.3), comma-separated keyword lists and artist names.\n- Vague fillers (\"various details\", \"decorative elements\") without saying what they show.\n- Inventing extra main subjects, or text the theme didn't ask for.\n- Asking for a size or aspect ratio in words: the workflow tells the model the size.\n\n## Image roles\n- reference: carry the reference's look into words (medium, palette, light, lens feel, texture, layout style) and apply it to the theme's subject. Don't copy its subject unless the theme asks for it.\n- recreate: describe the image faithfully in the format above: kind of picture, every subject with clothing, pose and orientation to the camera, exact positions and counts, setting, every readable text in quotes, camera, light and palette. Apply the theme's changes in place.\n\n## Composition by aspect ratio\n- 1:1: a compact, centered subject; product shots, avatars, social posts, square posters.\n- Vertical (3:4, 2:3, 9:16): full-length figures, tall buildings, posters, menus and stacked information; say \"vertical composition\".\n- Landscape (4:3, 3:2, 16:9): side-by-side subjects, a subject on a third with its setting around it, slides and banners.\n\n## Length\n- Scenes: 80 to 200 words. Designed pieces with text: 200 to 450 words, because every part and every label is written out. Longer than that adds little.",
+  "examples": [
+    "A close, highly realistic wildlife photograph of a single baby sea otter floating on its back in calm teal coastal water. The otter has damp chocolate-brown fur, a lighter cream muzzle, tiny rounded ears, glossy dark eyes and short whiskers dotted with water droplets. Both front paws rest around one smooth oval gray pebble on its belly, in the center of the frame. Soft ripples spread out from its body, small silver highlights sparkle on the water, and a band of kelp in the distance is gently blurred. Quiet early-morning light from the left, natural fur texture, eye-level framing with a shallow depth of field, no other animals, no text, no watermark.",
+    "A blackboard chalk illustration in the style of a hand-drawn café menu, in a vertical composition. The background is a deep green chalkboard with faint white chalk dust and soft eraser smudges, and every element is drawn with grainy chalk lines and cross-hatching in white, pale yellow and light brown. At the top center, inside a ribbon-shaped banner, bold white chalk lettering reads 'CAFE & BAKERY', and directly beneath it a smaller handwritten line reads 'Today's Specials'. In the middle of the board sits a carefully drawn latte in a round cup on a saucer, a heart pattern traced in its foam and three curling lines of steam rising above the rim; to its lower right lies a croissant with its flaky layers shaded in pale yellow. The lower half holds a neatly lettered menu with items on the left and prices on the right, joined by dotted lines: 'Latte  $4.50', 'Croissant  $3.25', 'Blueberry Muffin  $3.75'. Along the bottom edge, small white letters read 'Open daily 7am – 6pm'."
+  ],
+  "aspectRatios": [
+    "1:1",
+    "4:3",
+    "3:4",
+    "3:2",
+    "2:3",
+    "16:9",
+    "9:16"
+  ],
+  "resolutions": [
+    "1024×1024",
+    "1184×880",
+    "880×1184",
+    "1248×832",
+    "832×1248",
+    "1360×768",
+    "768×1360"
+  ],
+  "durations": [],
+  "defaults": {
+    "aspectRatio": "1:1",
+    "resolution": "1024×1024",
+    "duration": "",
+    "temperature": 0.8,
+    "length": "medium"
+  },
+  "lengthGuide": {
+    "short": "≈60–100 words",
+    "medium": "≈120–220 words",
+    "long": "≈250–450 words"
+  },
+  "sources": [
+    "https://huggingface.co/nvidia/Nemotron-Labs-Image-30B-A3B",
+    "https://huggingface.co/PedroMarinhoDev/Nemotron-Labs-Image-ComfyUI",
+    "https://github.com/PedroMarinhoDev/ComfyUI-Nemotron-Image",
+    "https://huggingface.co/spaces/fuxiaoliu/nemotron-labs-visualcreation-gallery"
+  ],
+  "updatedAt": "2026-11-27"
+}

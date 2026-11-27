@@ -477,9 +477,10 @@ Prompt Maker is great on its own. If you run [ComfyUI](https://github.com/comfya
 | **MiniMax H3 Image** | ComfyUI's MiniMax H3 Image text-to-image template without its prompt enhancer (the Brain writes the prompt): 6 steps, no negative prompt, 4 megapixels to start. Needs ComfyUI 0.45.0 or newer (one click: **⬆ Update ComfyUI**). |
 | **MiniMax H3 Image Edit** | ComfyUI's MiniMax H3 Image edit template, the same way: your picture scaled to 4 megapixels, and up to 15 more optional slots for pictures to bring in (`<Picture 2>` to `<Picture 16>`, the most the model takes). Same ComfyUI version. |
 | **FLUX 3 Klein Base** | Three text-to-image workflows from ComfyUI's template, one per weights file: INT8 ConvRot, BF16 and NVFP4 (for Blackwell cards). 50 steps, CFG 3.5. |
+| **Nemotron Image** | NVIDIA's Nemotron-Labs-Image-30B-A3B at NVIDIA's settings (temperature 0.9, about one megapixel, no negative prompt), with a live preview as the rows are drawn. Three workflows, one per model file from PedroMarinhoDev's ComfyUI conversion: **4-bit** (22.7 GB, fits a 24 GB card), **8-bit** (35.5 GB, within NVIDIA's own rounding of the full model) and **Full** (65.3 GB, NVIDIA's bf16 weights; fast with 80 GB or more of graphics memory, about 25 s a picture on an RTX PRO 6000, about 4 minutes on a 24 GB card). Needs the ComfyUI-Nemotron-Image nodes (one click: **⬇ Install ComfyUI-Nemotron-Image**). NVIDIA's license allows non-commercial use only. |
 | **Wan Animate 2** | ComfyUI's Wan Animate 2 Distilled template: your person, moving like the motion video, 10 steps. |
 
-All but Krea 2 Character use only ComfyUI's own nodes.
+All but Krea 2 Character and Nemotron Image use only ComfyUI's own nodes.
 
 1. Start ComfyUI as usual. Prompt Maker expects it at `http://127.0.0.1:8188`; change that in **Settings → ComfyUI**. No ComfyUI yet? See [Setting up ComfyUI](#setting-up-comfyui-one-click) below: one click installs it.
 2. On **Create**, pick a model (say *Krea 2 RAW*) and click **＋ Add workflow** in Fine-tune → Rendering. (Or do it in **Models**, which lists every model's workflows.)
@@ -560,7 +561,9 @@ Each step shows in plain words, with the last line of what runs under it and a b
 
 New models often need a newer ComfyUI: their nodes come with ComfyUI itself (MiniMax H3 Image's arrived in ComfyUI 0.45.0). A workflow that needs one says so where you pick it, *needs a newer ComfyUI: version 0.45.0 or later, and yours is 0.42.0*, and so does a render that tries it, with **⬆ Update ComfyUI**. The same button is on the ComfyUI row in **Settings → Services**. One click stops ComfyUI, brings it up to date from GitHub, installs its new packages and starts it again (a few minutes); your models, inputs, renders and node packs stay as they are. It waits while ComfyUI is rendering.
 
-A workflow can also need a **node pack**, nodes someone else wrote for ComfyUI (Krea 2 Character's come from [comfyui-krea2edit](https://github.com/lbouaraba/comfyui-krea2edit)). When the pack isn't there, the notice says which and offers **⬇ Install comfyui-krea2edit**: Prompt Maker fetches it into ComfyUI's `custom_nodes` folder, installs what it needs and restarts ComfyUI. It only installs the packs its own workflows name.
+A workflow can also need a **node pack**, nodes someone else wrote for ComfyUI (Krea 2 Character's come from [comfyui-krea2edit](https://github.com/lbouaraba/comfyui-krea2edit)). When the pack isn't there, the notice says which and offers **⬇ Install comfyui-krea2edit**: Prompt Maker fetches it into ComfyUI's `custom_nodes` folder, installs what it needs and restarts ComfyUI. It only installs the packs its own workflows name. Two packs can share a folder name (Nemotron Image's comes from PedroMarinhoDev, and another pack is called ComfyUI-Nemotron-Image too): when the folder holds a different pack, Prompt Maker moves it aside as `ComfyUI-Nemotron-Image.disabled`, which ComfyUI skips, and puts the right one in its place.
+
+Some packs compile their own fast GPU code when they first run (Nemotron Image's does), which needs the CUDA headers. PyTorch brings them along in ComfyUI's Python, so when this computer has no CUDA toolkit of its own (no `CUDA_HOME`, nothing in `/usr/local/cuda`), Prompt Maker starts ComfyUI with `CUDA_HOME` pointing at them. Without them the pack falls back to a much slower path: on an RTX PRO 6000, Nemotron Image's Full model took 100 s a picture that way and takes 24 s with them.
 
 Both buttons are for the ComfyUI Prompt Maker set up. A ComfyUI you installed yourself (ComfyUI Desktop, your own folder) is left alone: update it, or add the pack, the way you installed it (ComfyUI Manager → Update ComfyUI, or Install Missing Custom Nodes).
 
@@ -761,7 +764,7 @@ Every render also appears in the **Library** tab. It *is* 🎞 Your renders, giv
 
 ## Target models
 
-Fifteen models come with ready-made playbooks, researched from their official prompting guides (September to November 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
+Seventeen models come with ready-made playbooks, researched from their official prompting guides (September to November 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
 
 | Model | Type | Prompt style |
 |---|---|---|
@@ -779,6 +782,7 @@ Fifteen models come with ready-made playbooks, researched from their official pr
 | **MiniMax H3 Image** | Image | One long English caption that starts *"The image is…"*, the way MiniMax's own prompt enhancer writes: a scene gets its subject, pose, orientation to the camera, setting, light and lens; a designed piece (poster, packaging, infographic, product sheet) gets its whole layout in reading order, every text in quotes with its place and lettering. |
 | **MiniMax H3 Image Edit** | Image (editing) | MiniMax's three-part edit description: each kept element named as `<Subject N>` from its `<Picture N>`, a *"The target image…"* overview with one relationship per Subject (*fully preserved*, partially preserved, attribute transfer, weak reference), then only what changes or is new. |
 | **FLUX 3 Klein Base** | Image | One complete scene caption: medium and framing first, subject and background placed clearly, materials, colors and light, requested text quoted with its position and lettering. |
+| **Nemotron Image** | Image | Detailed English prose, the way NVIDIA's own sample prompts read: the kind of picture and medium first, then the subject with every visible attribute and exact counts, the setting, light and camera. Every word that must appear goes in quotes with its place and lettering; a poster or menu is laid out part by part in reading order. |
 | **Wan Animate 2** | Video (character animation) | Wan-AI's official caption format: `Character appearance description:` (looks only) and `Background description:` (place, light, camera angle), plus a `Motion:` line for the pose prompt. Takes a character image and a motion video ([more](#character-animation-wan-animate-2)). |
 
 > **Good to know**

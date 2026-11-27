@@ -3,7 +3,7 @@
 # ✦ Prompt Maker
 
 **Say what you want to see, in plain words, and get pictures and videos made on your own computer.**
-Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Sixteen models are ready to go, more are on the way, and you can add your own. It's free, and it **runs on your own computer**: no account, no cloud, unless you add one.
+Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Seventeen models are ready to go, more are on the way, and you can add your own. It's free, and it **runs on your own computer**: no account, no cloud, unless you add one.
 
 ![Node 20.11+](https://img.shields.io/badge/node-%E2%89%A520.11-339933?logo=node.js&logoColor=white)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -64,6 +64,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.83.0 — Nemotron Image.** NVIDIA's new picture model, under **Make a picture**. It draws a picture one row at a time, the way a language model writes, and you watch it appear. It reads long descriptions closely: words on posters, menus, signs and infographics come out spelled right, and the counts, colors and places you ask for are kept. The Brain writes the detailed prose NVIDIA's own sample prompts use. Pick the file for your graphics card in **Fine-tune → Rendering**: **4-bit** (22.7 GB, fits a 24 GB card), **8-bit** (35.5 GB, looks the same as the full model) or **Full** (65.3 GB, NVIDIA's own model, for cards with 80 GB or more). The first render says to **⬇ Install ComfyUI-Nemotron-Image** (its nodes, one click), and **⬇ Model files** gets the files. NVIDIA's license allows non-commercial use only: personal work, research and testing, not paid or client work. Also: installing a node pack now replaces a different pack that has the same folder name, and keeps the old one as `<name>.disabled`; and ComfyUI starts with the CUDA headers PyTorch brought along, so a pack's fast GPU code compiles on a computer with no CUDA toolkit (Nemotron Image's Full model: 24 s a picture instead of 100 s).
 
 **1.82.2 — watch the Brain think.** When your Brain shares its thinking, **Brain thinking** opens above the prompt and shows the words as they arrive. This works for new takes and tweaks. You can fold it at any time. When the Brain starts writing the prompt, the panel folds automatically. Open it again on the saved take to read it. If thinking is off, choose a level under **Settings → Brain & prompting → How the Brain thinks**. [See live thinking](docs/screenshots/live-thinking.png).
 
@@ -199,7 +201,7 @@ Once the app and your models are installed you can unplug the internet and keep 
 
 You need a computer with a good graphics card. Linux is where it's tested every day. The Windows installer and launcher have been tried on one Windows 11 PC so far; if something doesn't work there, please tell us.
 
-Sixteen models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, and **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows). [Add your own](docs/guide.md#adding-or-updating-a-model).
+Seventeen models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows), and **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only). [Add your own](docs/guide.md#adding-or-updating-a-model).
 
 ## More
 

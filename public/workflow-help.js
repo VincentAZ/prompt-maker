@@ -52,13 +52,18 @@ export function workflowGuide(flow, model) {
     idea = 'Describe what moves from this starting frame, how the camera moves and what we hear.';
   } else if (!maps.image && !maps.video) {
     purpose = video ? 'Make a video from a written scene.' : 'Make a picture from a written idea.';
-    if (starter === 'z-image-turbo' || starter === 'minimax-h3-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
+    if (starter === 'z-image-turbo' || starter === 'minimax-h3-image' || starter === 'nemotron-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
     if (starter === 'flux-3-klein-base') example = 'A blue ceramic cup beside a folded newspaper, photographed in soft morning light.';
   }
 
   if (starter === 'minimax-h3-image') {
     purpose = 'Make a detailed picture, poster or product layout from your words.';
     tip = 'For fine detail, choose a Recommended size. For a 3:4 portrait, start at 1792 × 2368. If you changed the rendering settings, use 6 steps and CFG 1 for a comparison. Keep the same prompt and seed so you can see what the size changed.';
+  }
+  if (starter === 'nemotron-image') {
+    tip = 'The picture is drawn one row at a time, and you can watch it appear. Keep the shapes in the Size list: NVIDIA tuned it at about one megapixel.';
+    if (flow.source.endsWith('-bf16.json')) tip += ' Full is NVIDIA\'s own model, unrounded: fast on a card with 80 GB or more, much slower on a smaller one. 8-bit looks the same and needs half the memory.';
+    else if (flow.source.endsWith('-int8.json')) tip += ' 8-bit looks the same as Full and needs half the memory; 4-bit is faster and fits a 24 GB card.';
   }
   if (starter === 'ltx-2-3' || starter === 'ltx-2-3-t2v') tip = 'For a clip with sound, describe what you hear as the action happens. Put any spoken words in quotes.';
   if (starter === 'minimax-h3' || starter === 'minimax-h3-t2v') tip = 'For two shots, describe the first action, say when to cut, then describe the second. Give a spoken line enough time to finish.';
@@ -90,7 +95,7 @@ export function workflowGuide(flow, model) {
   if (maps.duration && video && !maps.video) steps.push('Set Duration to the number of seconds you want for the action.');
   if (maps.size && !maps.image) steps.push('Choose Shape for the framing and Size for the finished result.');
   steps.push(fixed ? `Click Make ${media}. Open Your renders to ${video ? 'play the finished clip' : 'see the finished picture'}.` : `Click Make ${media} to write and render. To read the prompt first, turn on Review prompt first, click Write prompt, then click Render on the take you want. The result appears in Your renders.`);
-  if (flow.source?.endsWith('-nvfp4.json')) tip += ' This version requires a Blackwell graphics card.';
+  if (starter === 'nemotron-image') { /* its own tip above */ } else if (flow.source?.endsWith('-nvfp4.json')) tip += ' This version requires a Blackwell graphics card.';
   else if (flow.source?.endsWith('-bf16.json')) tip += ' This version needs more graphics memory than the default INT8 workflow.';
   return { purpose, inputs, steps, example, tip: tip.trim() };
 }

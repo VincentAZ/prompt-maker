@@ -1,0 +1,139 @@
+{
+  "format": "prompt-maker-workflow",
+  "name": "Nemotron Image · 8-bit: text to image",
+  "nodePacks": [
+    {
+      "name": "ComfyUI-Nemotron-Image",
+      "repo": "https://github.com/PedroMarinhoDev/ComfyUI-Nemotron-Image",
+      "nodes": [
+        "NemotronImageLoader",
+        "NemotronImageGenerate",
+        "NemotronImageDecoderLoader"
+      ]
+    }
+  ],
+  "note": "The same at 8 bits (35.5 GB): as close to the full model as NVIDIA's own rounding, about a third slower than 4-bit. Best on a 48 GB card or larger. NVIDIA's license allows non-commercial use only.",
+  "prompt": {
+    "1": {
+      "class_type": "NemotronImageLoader",
+      "inputs": {
+        "model_name": "nemotron_labs_image_30b_a3b_int8_convrot.safetensors",
+        "experts": "auto",
+        "engine": "auto"
+      },
+      "_meta": {
+        "title": "Load Nemotron Image"
+      }
+    },
+    "2": {
+      "class_type": "NemotronImageDecoderLoader",
+      "inputs": {
+        "vae_name": "nemotron_labs_image_tokenizer_bf16.safetensors"
+      },
+      "_meta": {
+        "title": "Load Nemotron Image Decoder"
+      }
+    },
+    "3": {
+      "class_type": "NemotronImageGenerate",
+      "inputs": {
+        "prompt": "",
+        "width": 1024,
+        "height": 1024,
+        "seed": 0,
+        "batch_size": 1,
+        "temperature": 0.9,
+        "top_p": 1,
+        "top_k": 0,
+        "model": [
+          "1",
+          0
+        ],
+        "vae": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Nemotron Image Generate"
+      }
+    },
+    "4": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "3",
+          0
+        ],
+        "vae": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "VAE Decode"
+      }
+    },
+    "5": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "PromptMaker/nemotron_image",
+        "images": [
+          "4",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Save Image"
+      }
+    }
+  },
+  "mapping": {
+    "prompt": [
+      {
+        "node": "3",
+        "input": "prompt"
+      }
+    ],
+    "motion": [],
+    "image": null,
+    "video": null,
+    "width": {
+      "node": "3",
+      "input": "width"
+    },
+    "height": {
+      "node": "3",
+      "input": "height"
+    },
+    "aspect": null,
+    "frames": null,
+    "seconds": null,
+    "fps": null,
+    "seed": [
+      {
+        "node": "3",
+        "input": "seed"
+      }
+    ]
+  },
+  "options": {
+    "snap": 16,
+    "frameRule": "exact",
+    "fps": 24,
+    "randomizeSeed": true,
+    "seedMode": "random"
+  },
+  "models": [
+    {
+      "name": "nemotron_labs_image_30b_a3b_int8_convrot.safetensors",
+      "url": "https://huggingface.co/PedroMarinhoDev/Nemotron-Labs-Image-ComfyUI/resolve/main/nemotron_labs_image_30b_a3b_int8_convrot.safetensors",
+      "directory": "diffusion_models"
+    },
+    {
+      "name": "nemotron_labs_image_tokenizer_bf16.safetensors",
+      "url": "https://huggingface.co/PedroMarinhoDev/Nemotron-Labs-Image-ComfyUI/resolve/main/nemotron_labs_image_tokenizer_bf16.safetensors",
+      "directory": "vae"
+    }
+  ]
+}

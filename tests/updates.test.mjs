@@ -153,3 +153,54 @@ test('MiniMax small exports use a full generation canvas and retain the requeste
   workflow.source = 'upload';
   assert.equal(build('896×1184').prompt['5'].inputs.width, 896);
 });
+
+test('a node pack folder cloned from another repo is moved aside and the named one fetched', async () => {
+  const { installPack } = await import('../lib/comfy-setup.js');
+  const { execFileSync } = await import('node:child_process');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).toString();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-pack-'));
+  const repo = async (name, file) => {
+    const dir = path.join(root, name);
+    await fs.mkdir(dir);
+    git(dir, 'init', '-q');
+    await fs.writeFile(path.join(dir, file), '');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', 'one');
+    return `file://${dir}`;
+  };
+  const first = await repo('first', 'first.py');
+  const second = await repo('second', 'second.py');
+  // A ComfyUI Prompt Maker set up (what installPack checks for), with the first pack under the shared name.
+  const comfy = path.join(root, 'ComfyUI');
+  for (const d of ['comfy', 'venv/bin', 'custom_nodes']) await fs.mkdir(path.join(comfy, d), { recursive: true });
+  for (const f of ['main.py', 'venv/bin/python', '.prompt-maker-setup']) await fs.writeFile(path.join(comfy, f), '');
+  git(path.join(comfy, 'custom_nodes'), 'clone', '-q', first, 'Shared-Name');
+  const calls = [];
+  const hooks = { stop: async () => calls.push('stop'), start: async () => calls.push('start') };
+  await installPack(comfy, { name: 'Shared-Name', repo: second }, hooks);
+  const nodes = path.join(comfy, 'custom_nodes');
+  assert.equal(git(path.join(nodes, 'Shared-Name'), 'remote', 'get-url', 'origin').trim(), second);
+  assert.deepEqual((await fs.readdir(path.join(nodes, 'Shared-Name'))).filter(f => f.endsWith('.py')), ['second.py']);
+  assert.deepEqual((await fs.readdir(path.join(nodes, 'Shared-Name.disabled'))).filter(f => f.endsWith('.py')), ['first.py'], 'the other pack is kept, where ComfyUI skips it');
+  assert.deepEqual(calls, ['stop', 'start'], 'ComfyUI restarts to load it');
+  // Installed again: the right repo is brought up to date in place, nothing else moves.
+  await installPack(comfy, { name: 'Shared-Name', repo: second }, hooks);
+  assert.deepEqual((await fs.readdir(nodes)).sort(), ['Shared-Name', 'Shared-Name.disabled']);
+});
+
+test('ComfyUI gets CUDA_HOME from its own venv when the computer has no CUDA toolkit', async () => {
+  const { cudaHomeFor } = await import('../lib/services.js');
+  const venv = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-venv-'));
+  const python = path.join(venv, 'bin', 'python');
+  await fs.mkdir(path.dirname(python), { recursive: true });
+  await fs.writeFile(python, '');
+  const toolkit = await fs.access('/usr/local/cuda/include/cuda_runtime.h').then(() => true, () => false);
+  assert.equal(await cudaHomeFor(python, {}), null, 'no headers in the venv: nothing to point at');
+  for (const cu of ['cu12', 'cu13']) {
+    await fs.mkdir(path.join(venv, 'lib', 'python3.14', 'site-packages', 'nvidia', cu, 'include'), { recursive: true });
+    await fs.writeFile(path.join(venv, 'lib', 'python3.14', 'site-packages', 'nvidia', cu, 'include', 'cuda_runtime.h'), '');
+  }
+  if (!toolkit) assert.equal(await cudaHomeFor(python, {}), path.join(venv, 'lib', 'python3.14', 'site-packages', 'nvidia', 'cu13'), 'the newest CUDA the venv has');
+  assert.equal(await cudaHomeFor(python, { CUDA_HOME: '/opt/cuda' }), null, 'a CUDA_HOME of your own stays');
+  assert.equal(await cudaHomeFor(python, { CUDA_PATH: 'C:\\CUDA' }), null, 'and CUDA_PATH too');
+});

@@ -1,0 +1,139 @@
+{
+  "format": "prompt-maker-workflow",
+  "name": "Nemotron Image · 4-bit: text to image",
+  "nodePacks": [
+    {
+      "name": "ComfyUI-Nemotron-Image",
+      "repo": "https://github.com/PedroMarinhoDev/ComfyUI-Nemotron-Image",
+      "nodes": [
+        "NemotronImageLoader",
+        "NemotronImageGenerate",
+        "NemotronImageDecoderLoader"
+      ]
+    }
+  ],
+  "note": "Draws your picture piece by piece from your words, at NVIDIA's settings (temperature 0.9, about one megapixel), with a live preview as it goes. The 4-bit file (22.7 GB): fits a 24 GB graphics card, about 25 s a picture on an RTX 4090. NVIDIA's license allows non-commercial use only.",
+  "prompt": {
+    "1": {
+      "class_type": "NemotronImageLoader",
+      "inputs": {
+        "model_name": "nemotron_labs_image_30b_a3b_w4a8.safetensors",
+        "experts": "auto",
+        "engine": "auto"
+      },
+      "_meta": {
+        "title": "Load Nemotron Image"
+      }
+    },
+    "2": {
+      "class_type": "NemotronImageDecoderLoader",
+      "inputs": {
+        "vae_name": "nemotron_labs_image_tokenizer_bf16.safetensors"
+      },
+      "_meta": {
+        "title": "Load Nemotron Image Decoder"
+      }
+    },
+    "3": {
+      "class_type": "NemotronImageGenerate",
+      "inputs": {
+        "prompt": "",
+        "width": 1024,
+        "height": 1024,
+        "seed": 0,
+        "batch_size": 1,
+        "temperature": 0.9,
+        "top_p": 1,
+        "top_k": 0,
+        "model": [
+          "1",
+          0
+        ],
+        "vae": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Nemotron Image Generate"
+      }
+    },
+    "4": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "3",
+          0
+        ],
+        "vae": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "VAE Decode"
+      }
+    },
+    "5": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "PromptMaker/nemotron_image",
+        "images": [
+          "4",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Save Image"
+      }
+    }
+  },
+  "mapping": {
+    "prompt": [
+      {
+        "node": "3",
+        "input": "prompt"
+      }
+    ],
+    "motion": [],
+    "image": null,
+    "video": null,
+    "width": {
+      "node": "3",
+      "input": "width"
+    },
+    "height": {
+      "node": "3",
+      "input": "height"
+    },
+    "aspect": null,
+    "frames": null,
+    "seconds": null,
+    "fps": null,
+    "seed": [
+      {
+        "node": "3",
+        "input": "seed"
+      }
+    ]
+  },
+  "options": {
+    "snap": 16,
+    "frameRule": "exact",
+    "fps": 24,
+    "randomizeSeed": true,
+    "seedMode": "random"
+  },
+  "models": [
+    {
+      "name": "nemotron_labs_image_30b_a3b_w4a8.safetensors",
+      "url": "https://huggingface.co/PedroMarinhoDev/Nemotron-Labs-Image-ComfyUI/resolve/main/nemotron_labs_image_30b_a3b_w4a8.safetensors",
+      "directory": "diffusion_models"
+    },
+    {
+      "name": "nemotron_labs_image_tokenizer_bf16.safetensors",
+      "url": "https://huggingface.co/PedroMarinhoDev/Nemotron-Labs-Image-ComfyUI/resolve/main/nemotron_labs_image_tokenizer_bf16.safetensors",
+      "directory": "vae"
+    }
+  ]
+}
