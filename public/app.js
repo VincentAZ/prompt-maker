@@ -498,10 +498,6 @@ function sizeName(size, model) {
   if (!w) return size;
   const named = VIDEO_SIZES[`${w}×${h}`] || VIDEO_SIZES[`${h}×${w}`];
   const mp = (w * h) / (1024 * 1024);
-  if (model?.id === 'minimax-h3-image') {
-    if (mp < 3.8) return `Small preview · ${size}`;
-    if (mp <= 4.2) return `Recommended · ${size}`;
-  }
   const word = named || (mp < 0.75 ? 'Small' : mp < 1.25 ? 'Standard' : mp < 1.75 ? 'Large' : mp < 2.5 ? 'Extra large' : mp < 3.5 ? 'Huge' : 'Giant');
   return `${word} · ${size}`;
 }

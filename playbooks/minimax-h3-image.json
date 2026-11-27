@@ -10,7 +10,7 @@
     "steps": [
       "In step ②, say what the picture is: who or what, where, and any words that must appear on it.",
       "Press Generate. The app writes the long, exact description this model likes.",
-      "Render. It starts at 4 megapixels; bigger sizes in step ④ (up to 16, the model's best) need a lot of graphics memory.",
+      "Render. Pick any size in step ④: on a graphics card with 32 GB or more, every picture is drawn at 16 megapixels, the model's best, and shrunk to your size, so a small one is as sharp and whole as a big one.",
       "Compare the takes side by side and keep the best."
     ],
     "tryThese": [

@@ -8062,8 +8062,8 @@ esac
       const body = await text('#workflowHelpBody');
       if (flow.modelId === 'minimax-h3-image') {
         assert(body.includes('6 steps and CFG 1'), 'the guide gives a quality baseline');
-        const options = await text('#resolution');
-        assert(options.includes('Recommended') && options.includes('Small preview'), 'the size menu distinguishes preview and recommended sizes');
+        assert(body.includes('16 megapixels'), 'the guide says small sizes are drawn big and shrunk');
+        assert(!(await text('#resolution')).includes('Small preview'), 'a small size is not called a preview: it is drawn big and shrunk');
       }
       if (flow.source === 'upload') assert(body.includes('Fabric swatch') && body.includes('Use the pattern on this fabric.'), 'custom labels and instructions are preserved');
       if (flow.source.includes('into-your-picture')) assert(body.includes('Picture 1 · Place') && body.includes('Picture 2 · Person') && body.includes('Surprise me'), 'the place and the person have distinct instructions');

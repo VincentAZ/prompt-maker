@@ -1605,7 +1605,7 @@ async function renderTake(req, res) {
     throw store.httpError(400, `"${workflow.name}" needs a motion video (it has a Load Video node), but this take has none. Add a motion video in step 3 on the Create page, then Generate again.`);
   }
   const base = settings.comfyUrl;
-  await comfy.status(base);
+  const gpuMemory = (await comfy.status(base)).vramTotal; // (MiniMax H3 Image renders on a bigger canvas on a big card)
   const info = await checkWorkflowModels(workflow, base);
   let imageName = null;
   if (workflow.mapping.image && entry.imageFile) {
@@ -1699,6 +1699,7 @@ async function renderTake(req, res) {
         seed,
         videoFrames,
         joinInApp,
+        gpuMemory,
       }, info);
       const { prompt, applied, parts } = built;
       // Which LoRA files it used (size and date), so a file replaced under the same name later shows.

@@ -150,6 +150,17 @@ test('MiniMax small exports use a full generation canvas and retain the requeste
   assert.equal(resize.class_type, 'ImageScale');
   assert.deepEqual(resize.inputs, { image: ['8', 0], width: 896, height: 1184, upscale_method: 'lanczos', crop: 'disabled' });
   assert.deepEqual(build('2048×2048').prompt['9'].inputs.images, ['8', 0]);
+  // On a card with 32 GB or more, the canvas is 16 megapixels (the model's best), for its own 4-megapixel sizes too.
+  const big = resolution => buildPrompt(workflow, { text: '', resolution, gpuMemory: 96 * 2 ** 30 });
+  const small = big('896×1184');
+  assert.equal(small.applied.size, '896×1184');
+  assert.deepEqual([small.prompt['5'].inputs.width, small.prompt['5'].inputs.height], [3584, 4736]);
+  assert.deepEqual(small.prompt[small.prompt['9'].inputs.images[0]].inputs.width, 896);
+  const square = big('2048×2048');
+  assert.deepEqual([square.prompt['5'].inputs.width, square.prompt['5'].inputs.height], [4096, 4096]);
+  assert.equal(square.prompt[square.prompt['9'].inputs.images[0]].inputs.width, 2048);
+  assert.deepEqual(big('4096×4096').prompt['9'].inputs.images, ['8', 0]);
+  assert.equal(buildPrompt(workflow, { text: '', resolution: '2048×2048', gpuMemory: 24 * 2 ** 30 }).prompt['5'].inputs.width, 2048);
   workflow.source = 'upload';
   assert.equal(build('896×1184').prompt['5'].inputs.width, 896);
 });

@@ -58,7 +58,7 @@ export function workflowGuide(flow, model) {
 
   if (starter === 'minimax-h3-image') {
     purpose = 'Make a detailed picture, poster or product layout from your words.';
-    tip = 'For fine detail, choose a Recommended size. For a 3:4 portrait, start at 1792 × 2368. If you changed the rendering settings, use 6 steps and CFG 1 for a comparison. Keep the same prompt and seed so you can see what the size changed.';
+    tip = 'Any size looks its best: on a graphics card with 32 GB or more, the picture is drawn at 16 megapixels (the model\'s best) and shrunk to the size you pick, so a small size comes out just as sharp and whole, only smaller. If you changed the rendering settings, use 6 steps and CFG 1 for a comparison.';
   }
   if (starter === 'nemotron-image') {
     tip = 'The picture is drawn one row at a time, and you can watch it appear. Keep the shapes in the Size list: NVIDIA tuned it at about one megapixel.';
