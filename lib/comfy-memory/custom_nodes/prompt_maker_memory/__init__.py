@@ -7,6 +7,7 @@ from uuid import uuid4
 import torch
 from aiohttp import web
 from comfy import model_management as memory
+from comfy.model_base import BaseModel
 from server import PromptServer
 
 NODE_CLASS_MAPPINGS = {}
@@ -20,7 +21,19 @@ def model_id(entry):
     return entry._prompt_maker_id
 
 
-def model_name(patcher):
+def model_role(patcher):
+    # One render model is held in parts. Say which part this is, so the page can name it in plain words.
+    model = patcher.model
+    if isinstance(model, BaseModel):
+        return "main"
+    if hasattr(model, "encode_token_weights"):
+        return "text"
+    if hasattr(model, "decode"):
+        return "vae"
+    return None
+
+
+def model_name(patcher, role):
     kind = type(patcher.model).__name__
     factory = getattr(patcher, "cached_patcher_init", None)
     if factory and factory[1]:
@@ -28,7 +41,8 @@ def model_name(patcher):
         paths = source if isinstance(source, (list, tuple)) else [source]
         names = [Path(p).name for p in paths if isinstance(p, (str, Path))]
         if names:
-            return f"{' + '.join(names)} · {kind}"
+            files = " + ".join(names)
+            return files if role else f"{files} · {kind}"
     return kind
 
 
@@ -38,7 +52,8 @@ async def inventory(request):
     for entry in tuple(memory.current_loaded_models):
         patcher = entry.model
         if patcher is not None and entry.device.type != "cpu":
-            models.append({"id": model_id(entry), "name": model_name(patcher),
+            role = model_role(patcher)
+            models.append({"id": model_id(entry), "name": model_name(patcher, role), "role": role,
                            "bytes": entry.model_loaded_memory(), "device": str(entry.device)})
     return web.json_response({"models": models})
 

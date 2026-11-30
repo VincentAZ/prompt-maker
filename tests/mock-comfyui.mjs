@@ -190,6 +190,7 @@ function withJob(png) {
 export function startMockComfy(port, { png: plain, root = null, mp4 = null, previews = [] }) {
   const png = withJob(plain);
   let healthFailed = false;
+  let memoryExtension = true; // false: a ComfyUI that started without Prompt Maker's memory extension
   let outputDir = null; // where it saves instead of root/output (as if started with --output-directory)
   const prompts = [];
   const uploads = [];
@@ -258,8 +259,8 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
   const lorasNow = () => [...new Set([...OBJECT_INFO.LoraLoaderModelOnly.input.required.lora_name[0], ...(root ? filesIn(path.join(root, 'models', 'loras')) : [])])];
 
   const resident = [
-    { id: 'image', name: 'Example image model', device: 'cuda:0', bytes: 4 * 2 ** 30 },
-    { id: 'encoder', name: 'Example text encoder', device: 'cuda:0', bytes: 2 ** 30 },
+    { id: 'image', name: 'example_image_model.safetensors', role: 'main', device: 'cuda:0', bytes: 4 * 2 ** 30 },
+    { id: 'encoder', name: 'example_text_encoder.safetensors', role: 'text', device: 'cuda:0', bytes: 2 ** 30 },
   ];
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -267,6 +268,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     let raw = Buffer.alloc(0);
     for await (const c of req) raw = Buffer.concat([raw, c]);
     const p = url.pathname;
+    if (p.startsWith('/prompt-maker/memory') && !memoryExtension) return json(404, '404: Not Found');
     if (p === '/prompt-maker/memory') return json(200, { models: resident });
     if (p === '/prompt-maker/memory/release' && req.method === 'POST') {
       const index = resident.findIndex(m => m.id === JSON.parse(raw).id);
@@ -422,6 +424,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     uploads,
     history,
     setHealthFailed(value) { healthFailed = value; },
+    setMemoryExtension(value) { memoryExtension = value; },
     setOutputDir(dir) { outputDir = dir; },
     editSaved(fn) {
       saved.json = fn(structuredClone(saved.json));

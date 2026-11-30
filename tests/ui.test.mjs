@@ -1528,6 +1528,9 @@ esac
       await click('.tabs button[data-view="settings"]');
       await click('[data-settings-tab="memory"]');
       await waitFor('document.querySelectorAll("#memoryList [data-release]").length === 6', 'loaded models from both services');
+      const renderRows = await text('#memoryList');
+      assert(renderRows.includes('Main model · GPU 0 · 4 GB') && renderRows.includes('Reads your prompt · GPU 0 · 1 GB'), `each part says what it does: ${renderRows}`);
+      assert(renderRows.includes('not another copy of the model'), 'says that the rows are parts of one model');
       await viewport(1440, 1050);
       await js("document.querySelector('#sDataDir').hidden = true");
       await shot('loaded-models');
@@ -1665,6 +1668,52 @@ esac
       assert(!await visible('#comfyJobMessage'), 'successful retry clears the earlier failure');
     } finally {
       comfy.setHealthFailed(false);
+      if (!await fetch(`http://127.0.0.1:${COMFY_PORT}/system_stats`).then(r => r.ok, () => false)) await comfy.start();
+      await folder(original.comfyDir || '');
+      await fs.rm(marker, { force: true });
+      await goto(APP);
+    }
+  });
+
+  await test('loaded models: a ComfyUI that started before the update offers one restart, then lists its models', async () => {
+    const dir = path.join(tmp, 'ComfyUI');
+    await fs.mkdir(path.join(dir, 'comfy'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'main.py'), '');
+    const marker = path.join(tmp, 'comfy-active');
+    const original = await fetch(APP + '/api/settings').then(r => r.json());
+    const folder = comfyDir => fetch(APP + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comfyDir }) });
+    try {
+      await folder(dir);
+      comfy.setMemoryExtension(false); // it answers, but can't list its models
+      await fs.writeFile(marker, '1'); // Prompt Maker started it, long ago
+      await fs.writeFile(systemdRunLog, '');
+      await goto(APP + '/#settings');
+      await click('[data-settings-tab="memory"]');
+      await waitFor('document.querySelector("[data-act=memory-restart]")', 'offers a restart');
+      const said = await text('#memoryList');
+      assert(said.includes('needs one restart') && !said.includes('Start ComfyUI from Prompt Maker'), `says what to do: ${said}`);
+      await click('[data-act="memory-restart"]');
+      eq(await text('[data-act="memory-restart"]'), 'Restart and clear the render queue?', 'asks first');
+      assert(await fileExists(marker), 'nothing stopped yet');
+      await click('[data-act="memory-restart"]');
+      for (let i = 0; i < 80 && await fileExists(marker); i++) await sleep(50);
+      assert(!await fileExists(marker), 'stopped ComfyUI');
+      await comfy.stop();
+      let started = '';
+      for (let i = 0; i < 160 && !(started = await fs.readFile(systemdRunLog, 'utf8')).includes('main.py'); i++) await sleep(50);
+      assert(started.includes(`--extra-model-paths-config ${path.join(ROOT, 'lib', 'comfy-memory', 'paths.yaml')}`), `started again with the memory extension: ${started}`);
+      comfy.setMemoryExtension(true);
+      await comfy.start();
+      await waitFor('document.querySelector("#memoryList [data-kind=render]") && !document.querySelector("[data-act=memory-restart]")', 'its models are listed once it is back', 15000);
+
+      // Started by hand on this computer, where Prompt Maker can't restart it; then on another computer.
+      comfy.setMemoryExtension(false);
+      await fs.rm(marker, { force: true });
+      await click('#memoryRefresh');
+      await waitFor('document.querySelector("#memoryList").textContent.includes("Close ComfyUI, then start it from Settings")', 'says how, without a button');
+      assert(!await js('Boolean(document.querySelector("[data-act=memory-restart]"))'), 'no restart it cannot do');
+    } finally {
+      comfy.setMemoryExtension(true);
       if (!await fetch(`http://127.0.0.1:${COMFY_PORT}/system_stats`).then(r => r.ok, () => false)) await comfy.start();
       await folder(original.comfyDir || '');
       await fs.rm(marker, { force: true });

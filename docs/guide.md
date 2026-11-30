@@ -887,9 +887,19 @@ The colors change immediately; controls, drafts, selection and layout stay where
 
 <img src="screenshots/themes.png" alt="The theme picker in Midnight, with previews of Sage, Sand, Ocean, Midnight, and Follow system" width="900">
 
+### Loaded models
+
+**Settings → Loaded models** shows what is taking up memory right now: the Brains loaded in LM Studio, and the render models ComfyUI holds on the graphics card, with the size of each render model. Click **Release** beside one to free its memory. Its files stay on disk, and it loads again the next time you use it. **Refresh list** picks up what changed in LM Studio or ComfyUI since you opened the page. While a prompt is being written or a render is running, nothing is released: the page says the graphics card is busy, and you try again once that work is done.
+
+ComfyUI holds one render model in parts, so a single model takes several rows; they are parts, not extra copies. Under each file name the row says which part it is: **Main model**, **Reads your prompt** (the text encoder, often the biggest), or **Finishes the picture or video** (the VAE, small). Parts load one after another as a render goes, so the list can grow while you watch. Release any part on its own: only that part loads again at the next render.
+
+<img src="screenshots/loaded-models.png" alt="Settings, Loaded models: the loaded Brains and render models, each with a Release button, and what each render model part does" width="900">
+
+ComfyUI lists its models through a small extension that Prompt Maker adds when it starts ComfyUI. So a ComfyUI that was already running when you updated Prompt Maker, or that you started yourself, can't list them yet. The page then says **ComfyUI needs one restart** and has a **↻ Restart ComfyUI** button: click it, then click again to confirm (a restart clears the render queue and frees everything ComfyUI holds). When Prompt Maker can't restart that ComfyUI, close it and start it from **Settings → Services**. For a ComfyUI on another computer, copy the folder `lib/comfy-memory/custom_nodes/prompt_maker_memory` from the app folder into that ComfyUI's `custom_nodes` folder and restart it there.
+
 ### Other settings
 
-Choose a section at the left: **Appearance**, **Services**, **Brain & prompting**, **Master instructions**, **Rendering**, **Cloud Brains**, **Assistant**, or **Data & updates**. Edits stay in the form when you switch sections or pages; **Save** keeps them.
+Choose a section at the left: **Appearance**, **Services**, **Loaded models**, **Brain & prompting**, **Master instructions**, **Rendering**, **Cloud Brains**, **Assistant**, or **Data & updates**. Edits stay in the form when you switch sections or pages; **Save** keeps them.
 
 Settings is a page of cards: **🖥️ Services**, **⬆ Updates**, **🗑 Delete everything**, **🔌 LM Studio**, **☁️ Cloud Brains**, **🎨 ComfyUI**, **🧠 How the Brain thinks**, **📜 Master instructions** and **✦ Assistant**. Choosing a section opens its controls; you can fold individual cards by clicking their headers. Settings also shows your data folder and the **version** you run (with the exact commit when installed with git); mention it when you report a problem.
 

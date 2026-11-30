@@ -2111,7 +2111,13 @@ async function route(req, res) {
   if (p === '/api/autostart/repair' && m === 'POST') return sendJson(res, 200, await autostart.repair());
 
   // Settings → Services: what's running, and start / stop buttons for each.
-  if (p === '/api/loaded-models' && m === 'GET') return sendJson(res, 200, await loadedModels(await store.getSettings()));
+  if (p === '/api/loaded-models' && m === 'GET') {
+    const settings = await store.getSettings();
+    return sendJson(res, 200, await loadedModels(settings, { comfyHost: async () => {
+      const local = services.isLocalUrl(settings.comfyUrl);
+      return { local, restart: local && !comfyUpdating && ((await services.comfyAgeMs()) !== null || Boolean(await services.comfyProcess(settings.comfyUrl))) };
+    } }));
+  }
   if (p === '/api/loaded-models/release' && m === 'POST') {
     await releaseModel(await store.getSettings(), await readBody(req));
     return sendJson(res, 200, { ok: true });

@@ -7280,6 +7280,8 @@ $('#deleteWarnBack').addEventListener('click', () => {
 
 let memoryRequest = 0;
 let releasingModel = false;
+// ComfyUI holds one render model in parts; each row says which part it is.
+const MEMORY_PARTS = { main: 'Main model', text: 'Reads your prompt', vae: 'Finishes the picture or video' };
 async function refreshMemory() {
   const request = ++memoryRequest;
   const list = $('#memoryList');
@@ -7288,15 +7290,16 @@ async function refreshMemory() {
     const groups = await api('/api/loaded-models');
     if (request !== memoryRequest) return;
     list.innerHTML = Object.entries({ brain: 'LM Studio', render: 'ComfyUI' }).map(([kind, service]) => {
-      const { models, message } = groups[kind];
+      const { models, message, restart } = groups[kind];
       const rows = models.map(m => {
         const device = m.device?.replace(/^(cuda|xpu|mps)(?::(\d+))?$/, (_, type, index) => index ? `GPU ${index}` : 'GPU');
-        const detail = [m.detail, device, m.bytes > 0 && `${(m.bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB`].filter(Boolean).join(' · ');
+        const detail = [MEMORY_PARTS[m.role], m.detail, device, m.bytes > 0 && `${(m.bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB`].filter(Boolean).join(' · ');
         return `<li class="svc"><span class="svc-text"><b>${esc(m.name)}</b>${detail ? `<span class="svc-state">${esc(detail)}</span>` : ''}</span>
           ${m.id ? `<button type="button" class="btn small" data-release="${esc(m.id)}" data-kind="${kind}" aria-label="Release ${esc(m.name)}">Release</button>` : ''}</li>`;
       }).join('');
+      const parts = kind === 'render' && models.length > 1 ? '<p class="hint">One render model is held in parts, so it takes several rows. Each row is one part, not another copy of the model.</p>' : '';
       return `<h3>${kind === 'brain' ? 'Brains' : 'Render models'} · ${service}</h3>
-        ${rows ? `<ul class="svc-list">${rows}</ul>` : ''}${message || !rows ? `<p class="hint">${esc(message || 'No models loaded.')}</p>` : ''}`;
+        ${parts}${rows ? `<ul class="svc-list">${rows}</ul>` : ''}${message || !rows ? `<p class="hint">${esc(message || 'No models loaded.')}${restart ? ' <button type="button" class="btn small" data-act="memory-restart">↻ Restart ComfyUI</button>' : ''}</p>` : ''}`;
     }).join('');
   } catch (err) {
     if (request === memoryRequest) list.textContent = err.message;
@@ -7306,6 +7309,14 @@ async function refreshMemory() {
 }
 $('#memoryRefresh').addEventListener('click', refreshMemory);
 $('#memoryList').addEventListener('click', async e => {
+  // A ComfyUI that started before this list existed (or outside Prompt Maker) gains it at its next start.
+  const restart = e.target.closest('[data-act="memory-restart"]');
+  if (restart) return confirmClick(restart, 'Restart and clear the render queue?', async () => {
+    restart.disabled = true;
+    restart.textContent = 'Restarting…';
+    await restartComfyUi();
+    await refreshMemory();
+  });
   const button = e.target.closest('[data-release]');
   if (!button || releasingModel) return;
   releasingModel = true;

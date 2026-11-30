@@ -65,7 +65,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
-**1.84.0 — release a loaded model.** Open **Settings → Loaded models** to see the Brains in LM Studio and the render models on ComfyUI’s graphics card. Choose **Release** beside one model to free its memory. Its files stay on disk and it can load again when needed. **Refresh list** picks up changes made in either service. [See the loaded models](docs/screenshots/loaded-models.png).
+**1.84.0 — release a loaded model.** Open **Settings → Loaded models** to see the Brains in LM Studio and the render models on ComfyUI’s graphics card. Choose **Release** beside one model to free its memory. Its files stay on disk and it can load again when needed. **Refresh list** picks up changes made in either service. A ComfyUI that was already running when you updated needs one restart before its models show: the list says so and has a **↻ Restart ComfyUI** button, and each render row now says which part of the model it is, such as **Reads your prompt** (1.84.1). [See the loaded models](docs/screenshots/loaded-models.png).
 
 For render model controls, launch ComfyUI from Prompt Maker. If it’s already running when you update, stop and start ComfyUI in **Settings → Services**. For a separately launched or remote ComfyUI, copy the bundled [prompt_maker_memory folder](lib/comfy-memory/custom_nodes/prompt_maker_memory) into its `custom_nodes` folder and restart ComfyUI. Individual Brain release needs LM Studio’s native v1 model API.
 

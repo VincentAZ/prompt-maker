@@ -3,6 +3,8 @@
 /data/
 *.tmp
 node_modules/
+# ComfyUI's Python leaves this beside the memory extension it loads from the app folder
+__pycache__/
 
 # Local only: Claude worktrees and feedback from users (personal data, never shipped)
 .claude/
