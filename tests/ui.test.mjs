@@ -1522,11 +1522,36 @@ esac
     await click('.tabs button[data-view="create"]');
   });
 
+  await test('loaded models: release one Brain or render model', async () => {
+    mock.resetLoaded();
+    try {
+      await click('.tabs button[data-view="settings"]');
+      await click('[data-settings-tab="memory"]');
+      await waitFor('document.querySelectorAll("#memoryList [data-release]").length === 6', 'loaded models from both services');
+      await viewport(1440, 1050);
+      await js("document.querySelector('#sDataDir').hidden = true");
+      await shot('loaded-models');
+      await viewport(1440, 900);
+      await click('[data-release="mock/small-room"]');
+      await waitFor(`!document.querySelector('[data-release="mock/small-room"]')`, 'released Brain disappears');
+      eq(mock.loadedKeys().length, 3, 'the other Brains are still loaded');
+      eq(await js('document.querySelectorAll("#memoryList [data-kind=render]").length'), 2, 'render models are still loaded');
+      await click('[data-release="image"]');
+      await waitFor(`!document.querySelector('[data-release="image"]')`, 'released render model disappears');
+      eq(await js('document.querySelectorAll("#memoryList [data-release]").length'), 4, 'other models still available');
+    } finally {
+      mock.resetLoaded();
+      await click('[data-settings-tab="services"]');
+      await click('.tabs button[data-view="create"]');
+    }
+  });
+
   await test('services: see what runs; start and stop ComfyUI and LM Studio from Settings', async () => {
     await click('.tabs button[data-view="settings"]');
     await waitFor('document.querySelector(\'.svc[data-svc="comfy"] .svc-state\').textContent.startsWith("Running")', 'ComfyUI shown running');
     const count = mock.loadedKeys().length;
-    assert((await text('.svc[data-svc="lms"] .svc-state')).includes(count ? `${count} model${count > 1 ? 's' : ''} loaded` : 'no model loaded'), 'LM Studio shows the current number of loaded Brains');
+    const loadedText = count ? `${count} model${count > 1 ? 's' : ''} loaded` : 'no model loaded';
+    await waitFor(`document.querySelector('.svc[data-svc="lms"] .svc-state').textContent.includes(${JSON.stringify(loadedText)})`, 'current LM Studio model count');
 
     // ComfyUI's folder (normally found on its own)
     const comfyDir = path.join(tmp, 'ComfyUI');

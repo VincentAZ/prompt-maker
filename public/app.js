@@ -7084,7 +7084,8 @@ function showSettingsSection(section = settingsSection) {
   // Choosing a section should reveal its controls immediately. Services keeps its
   // secondary connection card folded until requested.
   const cards = $$('.settings-visible[data-settings-group]');
-  if (cards.length === 1) setPanel(cards[0], false, false);
+  if (cards.length === 1 && cards[0]._btn) setPanel(cards[0], false, false);
+  if (settingsSection === 'memory') refreshMemory();
 }
 $$('[data-settings-tab]').forEach(b => b.addEventListener('click', () => showSettingsSection(b.dataset.settingsTab)));
 
@@ -7275,6 +7276,48 @@ $('#deleteWarnBack').addEventListener('click', () => {
   saved.set('deleteWarned', false);
   $('#deleteWarnOff').hidden = true;
   toast('The warning shows again before your next delete');
+});
+
+let memoryRequest = 0;
+let releasingModel = false;
+async function refreshMemory() {
+  const request = ++memoryRequest;
+  const list = $('#memoryList');
+  $('#memoryRefresh').disabled = true;
+  try {
+    const groups = await api('/api/loaded-models');
+    if (request !== memoryRequest) return;
+    list.innerHTML = Object.entries({ brain: 'LM Studio', render: 'ComfyUI' }).map(([kind, service]) => {
+      const { models, message } = groups[kind];
+      const rows = models.map(m => {
+        const device = m.device?.replace(/^(cuda|xpu|mps)(?::(\d+))?$/, (_, type, index) => index ? `GPU ${index}` : 'GPU');
+        const detail = [m.detail, device, m.bytes > 0 && `${(m.bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB`].filter(Boolean).join(' · ');
+        return `<li class="svc"><span class="svc-text"><b>${esc(m.name)}</b>${detail ? `<span class="svc-state">${esc(detail)}</span>` : ''}</span>
+          ${m.id ? `<button type="button" class="btn small" data-release="${esc(m.id)}" data-kind="${kind}" aria-label="Release ${esc(m.name)}">Release</button>` : ''}</li>`;
+      }).join('');
+      return `<h3>${kind === 'brain' ? 'Brains' : 'Render models'} · ${service}</h3>
+        ${rows ? `<ul class="svc-list">${rows}</ul>` : ''}${message || !rows ? `<p class="hint">${esc(message || 'No models loaded.')}</p>` : ''}`;
+    }).join('');
+  } catch (err) {
+    if (request === memoryRequest) list.textContent = err.message;
+  } finally {
+    if (request === memoryRequest) $('#memoryRefresh').disabled = false;
+  }
+}
+$('#memoryRefresh').addEventListener('click', refreshMemory);
+$('#memoryList').addEventListener('click', async e => {
+  const button = e.target.closest('[data-release]');
+  if (!button || releasingModel) return;
+  releasingModel = true;
+  button.disabled = true;
+  button.textContent = 'Releasing…';
+  try {
+    await api('/api/loaded-models/release', { method: 'POST', body: { kind: button.dataset.kind, id: button.dataset.release } });
+    toast('Model released');
+    if (button.dataset.kind === 'brain') loadLlms();
+    loadServices();
+  } catch (err) { toast(err.message, true); }
+  finally { await refreshMemory(); releasingModel = false; }
 });
 
 let servicesPoll = null;

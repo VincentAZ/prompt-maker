@@ -12,7 +12,7 @@ import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
 import * as services from './lib/services.js';
 import * as voice from './lib/voice.js';
-import { acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
+import { loadedModels, releaseModel, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
 import * as folders from './lib/folders.js';
 import * as computer from './lib/computer.js';
@@ -2111,6 +2111,11 @@ async function route(req, res) {
   if (p === '/api/autostart/repair' && m === 'POST') return sendJson(res, 200, await autostart.repair());
 
   // Settings → Services: what's running, and start / stop buttons for each.
+  if (p === '/api/loaded-models' && m === 'GET') return sendJson(res, 200, await loadedModels(await store.getSettings()));
+  if (p === '/api/loaded-models/release' && m === 'POST') {
+    await releaseModel(await store.getSettings(), await readBody(req));
+    return sendJson(res, 200, { ok: true });
+  }
   if (p === '/api/services' && m === 'GET') return sendJson(res, 200, await servicesStatus());
   // One-click ComfyUI set-up: what the computer has, start it (into a folder), watch it, stop it, and the root fixes.
   if (p === '/api/comfy/setup' && m === 'GET') return sendJson(res, 200, await comfySetup.status(await store.getSettings()));

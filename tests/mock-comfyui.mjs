@@ -257,12 +257,23 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
   // The LoRAs it offers: the fixed ones, plus whatever is in root/models/loras (a LoRA just downloaded).
   const lorasNow = () => [...new Set([...OBJECT_INFO.LoraLoaderModelOnly.input.required.lora_name[0], ...(root ? filesIn(path.join(root, 'models', 'loras')) : [])])];
 
+  const resident = [
+    { id: 'image', name: 'Example image model', device: 'cuda:0', bytes: 4 * 2 ** 30 },
+    { id: 'encoder', name: 'Example text encoder', device: 'cuda:0', bytes: 2 ** 30 },
+  ];
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
     let raw = Buffer.alloc(0);
     for await (const c of req) raw = Buffer.concat([raw, c]);
     const p = url.pathname;
+    if (p === '/prompt-maker/memory') return json(200, { models: resident });
+    if (p === '/prompt-maker/memory/release' && req.method === 'POST') {
+      const index = resident.findIndex(m => m.id === JSON.parse(raw).id);
+      if (index < 0) return json(409, 'Model already released');
+      resident.splice(index, 1);
+      return json(200, { ok: true });
+    }
     if (p === '/free' && req.method === 'POST') return json(200, {});
     if (p === '/system_stats' && healthFailed) return json(500, 'Internal Server Error');
     if (p === '/system_stats') return json(200, { system: { comfyui_version: '0.38.0-mock' }, devices: [{ name: 'cuda:0 Mock GPU : cudaMallocAsync', vram_total: 8 * 2 ** 30, vram_free: 6 * 2 ** 30 }] });

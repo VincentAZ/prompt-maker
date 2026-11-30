@@ -9,7 +9,7 @@ import { normalizeSweep, sweepRows, sweepSetup } from '../public/batches.js';
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-updates-unit-'));
 process.env.PROMPT_MAKER_DATA = scratch;
 const { modelLabel } = await import('../lib/lmstudio.js');
-const { acquireGpu, withGpu, registerGpuRelease, memoryError } = await import('../lib/gpu.js');
+const { acquireGpu, releaseModel, withGpu, registerGpuRelease, memoryError } = await import('../lib/gpu.js');
 const axis = (target, key, values) => ({ target, key, values });
 test('cycles preserve the caption setup, LoRA strength and every combination', () => {
   const sweep = normalizeSweep({ mode: 'combinations', axes: [axis('seed', 'seed', [0, 8]), axis('loraOn', '20', [false, true])] });
@@ -66,6 +66,8 @@ test('GPU handoff waits, cancels promptly, and unloads before the next owner', a
   registerGpuRelease('voice', async () => calls.push('stop-voice'));
   try {
     const release = await acquireGpu('brain',settings);
+    await assert.rejects(releaseModel(settings, { kind: 'brain', id: 'instance' }), err => err.status === 409);
+    assert(!calls.includes('/api/v1/models/unload'), 'manual release leaves active work alone');
     assert(calls.indexOf('/free') > calls.indexOf('stop-voice'));
     const controller = new AbortController();
     const cancelled = acquireGpu('voice',settings,{signal:controller.signal});

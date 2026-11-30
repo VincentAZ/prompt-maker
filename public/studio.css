@@ -306,6 +306,9 @@ body:has(.director.manual) .studio-look { display: none; }
 #settingsForm [data-settings-group]:not(.settings-visible) { display: none; }
 .settings-layout .settings > .card { padding: 26px; border-radius: 12px; }
 .settings h2 { font-size: 18px; font-weight: 550; }
+#memoryCard > .row { justify-content: space-between; }
+#memoryList h3 { margin: 16px 0 8px; }
+#memoryList .svc-text { overflow-wrap: anywhere; }
 .settings .hint { font-size: 13px; line-height: 1.65; }
 .settings-foot { background: var(--ink); position: sticky; bottom: 0; padding: 18px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; backdrop-filter: none; flex-wrap: wrap; gap: 10px; z-index: 2; }
 .settings-foot #sDataDir { flex-basis: 100%; overflow-wrap: anywhere; }

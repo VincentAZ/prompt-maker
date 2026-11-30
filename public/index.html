@@ -738,7 +738,7 @@
         <p class="eyebrow">Studio settings</p><h1>Make yourself at home.</h1>
         <p>Prompt Maker runs on this computer, with your own LM Studio and ComfyUI, unless you choose a ☁️ cloud Brain.</p>
       </div>
-<div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections"><button type="button" data-settings-tab="appearance" aria-controls="settingsForm">Appearance</button><button type="button" data-settings-tab="services" aria-controls="settingsForm">Services</button><button type="button" data-settings-tab="prompting" aria-controls="settingsForm">Brain & prompting</button><button type="button" data-settings-tab="instructions" aria-controls="settingsForm">Instructions</button><button type="button" data-settings-tab="rendering" aria-controls="settingsForm">Rendering</button><button type="button" data-settings-tab="cloud" aria-controls="settingsForm">Cloud Brains</button><button type="button" data-settings-tab="assistant" aria-controls="settingsForm">Assistant</button><button type="button" data-settings-tab="updates" aria-controls="settingsForm">Data & updates</button></nav>
+<div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections"><button type="button" data-settings-tab="appearance" aria-controls="settingsForm">Appearance</button><button type="button" data-settings-tab="services" aria-controls="settingsForm">Services</button><button type="button" data-settings-tab="memory" aria-controls="settingsForm">Loaded models</button><button type="button" data-settings-tab="prompting" aria-controls="settingsForm">Brain & prompting</button><button type="button" data-settings-tab="instructions" aria-controls="settingsForm">Instructions</button><button type="button" data-settings-tab="rendering" aria-controls="settingsForm">Rendering</button><button type="button" data-settings-tab="cloud" aria-controls="settingsForm">Cloud Brains</button><button type="button" data-settings-tab="assistant" aria-controls="settingsForm">Assistant</button><button type="button" data-settings-tab="updates" aria-controls="settingsForm">Data & updates</button></nav>
       <form id="settingsForm" class="settings" autocomplete="off" novalidate>
         <section class="card" id="appearanceCard" data-panel="set-appearance" data-settings-group="appearance">
           <h2>Make the studio yours</h2>
@@ -781,6 +781,12 @@
             <p class="hint" id="sSetupElsewhere" hidden><span></span> <button type="button" class="btn small" id="sSetupRepair">Use this copy</button></p>
           </div>
           <div class="row"><button type="button" class="btn small danger" id="stopAllBtn" title="Stops ComfyUI, unloads LM Studio's models and turns its server off, then stops Prompt Maker">■ Stop everything (frees the GPU)</button></div>
+        </section>
+
+        <section class="card" data-settings-group="memory" id="memoryCard">
+          <div class="row"><h2>Loaded models</h2><button type="button" class="btn small" id="memoryRefresh">Refresh list</button></div>
+          <p class="hint">Free memory by releasing a model. It can load again the next time you use it.</p>
+          <div id="memoryList" aria-live="polite"></div>
         </section>
 
         <section class="card" data-panel="set-update" data-settings-group="updates" id="updateCard">
