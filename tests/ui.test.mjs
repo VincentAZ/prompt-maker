@@ -4010,7 +4010,7 @@ esac
     eq(await value('.take .rb-wf'), mockId, 'the take follows the picker');
     assert((await text('.take .rb-settings')).includes('dpmpp_2m'), 'and so do its settings');
     await choose('.take .rb-wf', turboId);
-    eq(await value('#wfpSelect'), turboId, 'the picker follows the take');
+    eq(await value('#wfpSelect'), mockId, 'a take can use a different workflow from Create');
     await choose('#wfpSelect', mockId);
 
     await click('#wfpEdit');
@@ -6582,8 +6582,17 @@ esac
     const option = id => js(`(() => { const o = document.querySelector('.take .rb-wf option[value="${id}"]'); return { disabled: o.disabled, text: o.textContent }; })()`);
     assert((await option(edit.id)).disabled && (await option(edit.id)).text.includes('needs a picture'), 'edit is visible but needs an input picture');
     assert(!(await option(video.id)).disabled, 'text-to-video is available for a picture prompt');
+    await click('.take .rb-tune');
+    await waitFor('!!document.querySelector(".take .rb-panel .rb-params")', 'the original workflow settings open');
+    await js('document.querySelector(".take .rb-wf").focus()');
+    await press('ArrowDown');
+    assert(await value('.take .rb-wf') !== base.id, 'the native picker accepts a keyboard selection');
+    eq(await value('#wfpSelect'), base.id, 'switching variants leaves the Create default alone');
     await choose('.take .rb-wf', turbo.id);
+    await waitFor(`document.querySelector(".take .rb-panel").textContent.includes(${q(turbo.name)})`, 'open settings follow the selected workflow');
+    await click('.take .rb-tune');
     eq(await value('.take .rb-wf'), turbo.id, 'an unrelated picture model can be chosen');
+    eq(await value('.take:nth-of-type(2) .rb-wf'), base.id, 'the second take keeps its workflow');
     await click('.take [data-workflow-help]');
     eq(await text('#workflowHelpTitle'), turbo.name, 'take help follows the re-render workflow');
     await press('Escape');
@@ -6605,7 +6614,7 @@ esac
     eq(comfy.prompts.length, queued + 2, 'both selected takes use the new workflow');
     await waitFor('document.querySelector("#creationProgress").textContent.includes("2 videos saved")', 'completion names the actual output kind');
     const entry = JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'))[0];
-    assert(entry.variations.every(v => v.renders.at(-1).workflowId === video.id && v.renders.at(-1).duration === '3s'), 'chosen workflow and duration reach rendering and history');
+    assert(entry.variations.every(v => v.renders.at(-1).modelId === video.modelId && v.renders.at(-1).workflowId === video.id && v.renders.at(-1).duration === '3s'), 'chosen workflow and duration reach rendering and history');
     // The documentation screenshot contains no prompts, personal files or random seeds.
     await js(`document.querySelectorAll('.prompt-text, #theme').forEach(e => e.value = ''); document.querySelectorAll('.rb-seedval').forEach(e => e.value = '0'); document.querySelectorAll('.renders').forEach(e => e.hidden = true); document.querySelector('#theme').placeholder = 'Describe your idea…'; document.querySelector('#toast').hidden = true;`);
     await viewport(1760, 1100);
@@ -6634,6 +6643,9 @@ esac
     const fixed = JSON.parse(await fs.readFile(path.join(ROOT, 'playbooks/minimax-h3-orbit.json'), 'utf8')).fixedPrompt;
     eq(comfy.prompts.at(-1).prompt['8'].inputs.prompt, fixed, 'the renderer gets the orbit model’s required prompt');
     eq(await value('.take .prompt-text'), original, 'the original prompt stays available');
+    await click('.take .rtile');
+    eq(await text('.lb-facts dt:first-child + dd'), 'MiniMax H3 360 Orbit', 'the render names the model that made it');
+    await press('Escape');
     await click('#imageClear');
     for (const flow of flows.filter(f => !before.some(b => b.id === f.id))) await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE', headers: { Origin: APP } });
     await goto(`${APP}/#create`);

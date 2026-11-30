@@ -1593,6 +1593,7 @@ async function renderTake(req, res) {
   const workflow = wf.withSetup(await wf.getWorkflow(body.workflowId || ''), body.setup);
   if (!workflow) throw store.httpError(400, 'Pick a workflow to render with.');
   const renderModel = await store.getModel(workflow.modelId);
+  const renderIdentity = { modelId: workflow.modelId, modelName: renderModel?.name || workflow.name };
   const text = renderModel?.fixedPrompt || variation.versions[versionIndex].text;
   if (workflow.mapping.image && !entry.imageFile) {
     throw store.httpError(400, `"${workflow.name}" needs an input image (it has a Load Image node), but this take has none. Add an image on the Create page, or pick a text-to-image/video workflow.`);
@@ -1669,7 +1670,7 @@ async function renderTake(req, res) {
   const fixedSeed = body.seed && typeof body.seed === 'object' && body.seed.mode === 'fixed' && Number.isSafeInteger(Number(body.seed.value)) && Number(body.seed.value) >= 0 ? Number(body.seed.value) : null;
   const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true });
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
-  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', modelName: entry.modelName, modelId: entry.modelId, aspectRatio: entry.aspectRatio }, body.runId);
+  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: entry.aspectRatio }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
   if (body.runId) sendJson(res, 200, { runId: stream.runId, count, workflowName: workflow.name });
@@ -1707,7 +1708,7 @@ async function renderTake(req, res) {
       if (applied.loras?.length) applied.loras = applied.loras.map(l => (loraFileInfo[l.name] ? { ...l, file: loraFileInfo[l.name] } : l));
       models.applyFixes(prompt, models.checkModels(prompt, info).fixes); // files ComfyUI keeps in a subfolder
       promptId = await comfy.queuePrompt(base, prompt, clientId);
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, text, clientId, comfyUrl: base, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, text, clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -1727,7 +1728,7 @@ async function renderTake(req, res) {
         },
       });
       stream.signal.removeEventListener('abort', onAbort);
-      const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, workflow: { id: workflow.id, name: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName) });
+      const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName) });
       await store.doneRendering(promptId).catch(() => {});
       stream.send({ type: 'render', i, render });
     } catch (err) {
@@ -1754,7 +1755,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
       const files = [];
       const copies = [];
       // ComfyUI reuses its numbers (ComfyUI_00001_.png) once files are gone, so copies get their own names.
-      const named = [store.slugify(entry.modelName), store.slugify(entry.theme || 'from-image').slice(0, 40), applied.seed ?? null, id.slice(0, 6)].filter(x => x !== null && x !== '').join('_');
+      const named = [store.slugify(workflow.modelName || entry.modelName), store.slugify(entry.theme || 'from-image').slice(0, 40), applied.seed ?? null, id.slice(0, 6)].filter(x => x !== null && x !== '').join('_');
       if (parts) {
         stream.send({ type: 'node', i, title: 'Joining the pieces into one video…' });
         const file = await joinPieces(base, settings, parts, outputs, `${id}_0`, entry.video?.file ? store.videoPath(entry.video.file) : null, copies);
@@ -1805,6 +1806,8 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         brain: entry.variations[index].versions[versionIndex].llmName || entry.variations[index].versions[versionIndex].llmModel || (entry.manual ? null : entry.llmName || entry.llmModel || null),
         workflowId: workflow.id,
         workflowName: workflow.name,
+        modelId: workflow.modelId,
+        modelName: workflow.modelName,
         seed: applied.seed ?? null,
         sampler: applied.sampler,
         steps: applied.steps,
@@ -1857,7 +1860,7 @@ async function adoptRender(settings, promptId, rec) {
     return store.doneRendering(promptId);
   }
   const versionIndex = variation.versions[rec.versionIndex] ? rec.versionIndex : variation.versions.length - 1;
-  const stream = openRenderJob({ historyId: entry.id, index: rec.index, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: entry.modelName, modelId: entry.modelId, aspectRatio: entry.aspectRatio });
+  const stream = openRenderJob({ historyId: entry.id, index: rec.index, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: entry.aspectRatio });
   stream.send({ type: 'start', runId: stream.runId, count: 1, workflowName: rec.workflowName });
   const onAbort = () => comfy.cancel(base, promptId);
   stream.signal.addEventListener('abort', onAbort, { once: true });
@@ -1867,7 +1870,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: rec.index, versionIndex, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [] });
+    const render = await keepRender({ settings, base, entry, index: rec.index, versionIndex, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [] });
     stream.send({ type: 'render', i: 0, render });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);

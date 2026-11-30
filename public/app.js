@@ -3452,21 +3452,21 @@ async function openImagePicker(kind = 'image', { slot = 0 } = {}) {
 
 function renderImagePicker() {
   const items = picker.items;
-  const models = [...new Map(items.map(it => [it.entry.modelId, it.entry.modelName])).entries()];
+  const models = [...new Map(items.map(renderModelOf).map(m => [m.id, m.name])).entries()];
   if (picker.model && !models.some(([id]) => id === picker.model)) picker.model = '';
   $('#imgPickModels').innerHTML = models.length > 1
     ? [['', 'All models'], ...models].map(([id, name]) => `<button type="button" class="chip-btn" data-id="${esc(id)}" aria-pressed="${picker.model === id}">${esc(name)}</button>`).join('')
     : '';
-  const shown = items.filter(it => !picker.model || it.entry.modelId === picker.model);
+  const shown = items.filter(it => !picker.model || renderModelOf(it).id === picker.model);
   $('#imgPickGrid').innerHTML = shown.length
-    ? shown.map(it => `<div class="ip-cell"><button type="button" class="ip-tile" data-n="${items.indexOf(it)}" style="--m:${modelColor(modelById(it.entry.modelId) || { id: it.entry.modelId })}" aria-label="Use ${esc(it.entry.theme || `this ${picker.kind}`)} (${esc(it.entry.modelName)}${it.render.seed != null ? `, seed ${it.render.seed}` : ''})">${picker.kind === 'video' ? `<video src="/renders/${encodeURIComponent(it.file.file)}#t=0.1" muted preload="metadata" playsinline></video>` : `<img src="/renders/${encodeURIComponent(it.file.file)}" alt="" loading="lazy">`}<span class="ip-cap">${esc(it.entry.theme || 'From an image')}</span>${ratingOf(it.render) ? `<span class="ip-stars" aria-label="${esc(RATINGS[ratingOf(it.render)])}">${starsOf(ratingOf(it.render))}</span>` : ''}</button>${picker.kind === 'video' ? '' : `<button type="button" class="ip-zoom" data-n="${items.indexOf(it)}" title="Look closer" aria-label="Look closer at ${esc(it.entry.theme || 'this image')}">🔍</button>`}</div>`).join('')
+    ? shown.map(it => `<div class="ip-cell"><button type="button" class="ip-tile" data-n="${items.indexOf(it)}" style="--m:${modelColor(renderModelOf(it))}" aria-label="Use ${esc(it.entry.theme || `this ${picker.kind}`)} (${esc(renderModelOf(it).name)}${it.render.seed != null ? `, seed ${it.render.seed}` : ''})">${picker.kind === 'video' ? `<video src="/renders/${encodeURIComponent(it.file.file)}#t=0.1" muted preload="metadata" playsinline></video>` : `<img src="/renders/${encodeURIComponent(it.file.file)}" alt="" loading="lazy">`}<span class="ip-cap">${esc(it.entry.theme || 'From an image')}</span>${ratingOf(it.render) ? `<span class="ip-stars" aria-label="${esc(RATINGS[ratingOf(it.render)])}">${starsOf(ratingOf(it.render))}</span>` : ''}</button>${picker.kind === 'video' ? '' : `<button type="button" class="ip-zoom" data-n="${items.indexOf(it)}" title="Look closer" aria-label="Look closer at ${esc(it.entry.theme || 'this image')}">🔍</button>`}</div>`).join('')
     : `<p class="muted">${items.length ? `No ${picker.kind}s from this model yet.` : `No ${picker.kind} renders yet. Render a take with ComfyUI and it shows up here.`}</p>`;
 }
 
 async function useRenderAsImage(it, slot = picker.slot) {
   try {
     const blob = await (await fetch(`/renders/${encodeURIComponent(it.file.file)}`)).blob();
-    const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: it.entry.modelName, seed: it.render.seed ?? null };
+    const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null };
     if (slot > 0) return loadExtraFile(slot - 1, new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source });
     await loadImageFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source });
   } catch (err) {
@@ -3714,11 +3714,7 @@ function renderSharedBar(entry, running) {
     card.changed({ field: 'count' });
   };
   $('.rb-wf', body).onchange = e => {
-    for (const target of targets()) {
-      if (target.rb.workflowId !== e.target.value) target.rb.overrides = target.rb.loras = target.rb.seed = null;
-      target.rb.workflowId = e.target.value;
-      renderZone(target);
-    }
+    for (const target of targets()) setTakeWorkflow(target, e.target.value);
     renderSharedBar(entry, running);
   };
   $('.rb-go', body).onclick = () => targets().forEach(c => startRender(c));
@@ -3999,12 +3995,18 @@ const whenIn = (made, want) => want === 'older' ? made === 'older' : want === 'm
 const shapeOf = ratio => (ratio > 1.05 ? 'landscape' : ratio < 0.95 ? 'portrait' : 'square');
 const reelLookOf = e => lookTagOf(e) || '';
 
+function renderModelOf({ render, entry }) {
+  const id = render.modelId || state.workflows.find(f => f.id === render.workflowId)?.modelId || entry.modelId;
+  const model = modelById(id);
+  return { id, name: render.modelName || model?.name || entry.modelName, color: model?.color };
+}
+
 function reelMatch(it) {
   const f = reelFilter;
   if (!inGallery() && Boolean(it.render.hidden) !== f.hidden) return false;
   if (f.kind && it.file.kind !== f.kind) return false;
   if (f.session && (it.render.createdAt || '') < sinceStart()) return false;
-  if (ratingOf(it.render) < f.min || (f.model && it.entry.modelId !== f.model)) return false;
+  if (ratingOf(it.render) < f.min || (f.model && renderModelOf(it).id !== f.model)) return false;
   if (f.unrated && ratingOf(it.render)) return false;
   if (f.when && !whenIn(madeWhen(it.render.createdAt), f.when)) return false;
   if (f.shape && shapeOf(reelRatioOf(it)) !== f.shape) return false;
@@ -4012,7 +4014,7 @@ function reelMatch(it) {
   if (f.workflow && (it.render.workflowName || '') !== f.workflow) return false;
   if (f.lora && !(it.render.loras || []).some(l => l.name === f.lora)) return false;
   if (f.look && reelLookOf(it.entry) !== f.look) return false;
-  const text = `${it.entry.theme || ''} ${it.render.text || ''} ${it.entry.modelName || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
+  const text = `${it.entry.theme || ''} ${it.render.text || ''} ${renderModelOf(it).name || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
   return reelWords(f.q).every(w => text.includes(w));
 }
 
@@ -4113,7 +4115,7 @@ function renderReel() {
 // The filter chips, and a model menu with the models that have renders.
 function renderReelFilters(all) {
   const f = reelFilter;
-  const models = [...new Map(all.map(it => [it.entry.modelId, it.entry.modelName])).entries()];
+  const models = [...new Map(all.map(renderModelOf).map(m => [m.id, m.name])).entries()];
   if (f.model && !models.some(([id]) => id === f.model)) f.model = '';
   const menu = $('#reelModel');
   const options = [['', 'All models'], ...models];
@@ -4238,7 +4240,8 @@ function reelTile(it) {
     cell.innerHTML = `<button type="button" class="rtile${it.file.kind === 'audio' ? ' audio' : ''}" data-act="open" title="Click to see it big, drag to move it">${mediaTag(it.file, { hover: true })}${it.file.kind === 'video' ? '<span class="rt-kind">▶ video</span>' : ''}<span class="rt-cap"><b></b><span></span></span></button><button type="button" class="rt-hide" data-act="hide"></button><div class="rate-slot"></div><div class="rt-under"><b></b><span></span></div>`;
     reelCells.set(key, cell);
   }
-  cell.style.setProperty('--m', modelColor(modelById(it.entry.modelId) || { id: it.entry.modelId }));
+  const model = renderModelOf(it);
+  cell.style.setProperty('--m', modelColor(model));
   cell.style.setProperty('--ar', reelRatioOf(it));
   const gid = goingIdOf(it);
   cell.classList.toggle('going', Boolean(gid));
@@ -4252,8 +4255,8 @@ function reelTile(it) {
   const rating = ratingOf(it.render);
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
-  $('.rt-under span', cell).textContent = it.entry.modelName || '';
-  $('.rt-cap span', cell).textContent = [it.entry.modelName, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
+  $('.rt-under span', cell).textContent = model.name || '';
+  $('.rt-cap span', cell).textContent = [model.name, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
   $('.rtile', cell).setAttribute('aria-label', `Open render: ${theme.slice(0, 80)}${rating ? `, rated ${RATINGS[rating].toLowerCase()}` : ''}. Shift and an arrow key move it.`);
   const hide = $('.rt-hide', cell);
   hide.innerHTML = it.render.hidden ? 'Show<span class="rt-hide-long"> in Create</span>' : 'Hide<span class="rt-hide-long"> from Create</span>'; // (the long form only where the tile has room)
@@ -6267,10 +6270,16 @@ async function restoreSetup(entry) {
   const r = renders.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   const flow = r && state.workflows.find(f => f.id === r.workflowId && f.modelId === entry.modelId);
   if (!flow) return;
-  pickWorkflow(entry.modelId, flow.id);
+  pickWorkflow(entry.modelId, flow.id, { syncTakes: false });
   // Renders per take: as recorded, else how many each take got with that workflow (older entries).
   const count = clampInt(r.count ?? Math.max(...entry.variations.map(v => (v.renders || []).filter(x => x.workflowId === flow.id && x.versionIndex === r.versionIndex).length)), 1, BATCH_MAX);
-  state.cards.forEach(c => { if (c.rb) { c.rb.count = count; c.rb.workflowId = flow.id; renderZone(c); } });
+  state.cards.forEach(c => {
+    if (!c.rb) return;
+    c.rb.count = count;
+    if (!takeRenders(c).length) c.rb.workflowId = flow.id;
+    renderZone(c);
+  });
+  renderSharedBar(entry, false);
   // The seed the run started at (a ×N run gets one seed after another).
   const take = entry.variations.find(v => (v.renders || []).includes(r)).renders;
   const first = take.slice(-count).find(x => x.workflowId === flow.id) || r;
@@ -8403,29 +8412,31 @@ function renderFlowOptions(model, current, entry = state.entry) {
 }
 
 // The workflow ▶ Render uses for a model: the one picked last, else the first. One choice per model,
-// shared by the Create panel and every take's render bar.
+// used by Create and as the starting choice for new takes.
 function activeWorkflowId(modelId) {
   const flows = workflowsFor(modelId);
   const remembered = saved.get(`wf.${modelId}`, null);
   return flows.some(f => f.id === remembered) ? remembered : flows[0]?.id || null;
 }
 
-function pickWorkflow(modelId, id) {
+function setTakeWorkflow(card, id) {
+  if (card.rb.workflowId === id) return;
+  card.rb.workflowId = id;
+  card.rb.overrides = card.rb.loras = card.rb.seed = null;
+  const select = $('.rb-wf', card.el);
+  if (select) select.value = id;
+  updateSettingsLine(card);
+  updateSeedChip(card);
+  if (card.rb.panelOpen) renderTakePanel(card);
+}
+
+function pickWorkflow(modelId, id, { syncTakes = true } = {}) {
   const flows = workflowsFor(modelId);
   const picked = flows.find(f => f.id === id);
   const previous = flows.find(f => f.id === activeWorkflowId(modelId));
   if (modelId === state.modelId && picked && usesPlaceAndPerson(currentModel(), previous?.imageSlots) !== usesPlaceAndPerson(currentModel(), picked.imageSlots)) setSheet('');
   if (picked) saved.set(`wf.${modelId}`, id); // another model's workflow applies to these takes only
-  state.cards.forEach(c => {
-    if (c.model?.id !== modelId || !c.rb) return;
-    const changed = c.rb.workflowId !== id;
-    if (changed) c.rb.overrides = c.rb.loras = c.rb.seed = null; // they belonged to the other workflow
-    c.rb.workflowId = id;
-    if (changed && c.rb.panelOpen) renderTakePanel(c);
-    const sel = $('.rb-wf', c.el);
-    if (sel) sel.value = id;
-    updateSettingsLine(c);
-  });
+  if (syncTakes) state.cards.forEach(c => { if (c.model?.id === modelId && c.rb) setTakeWorkflow(c, id); });
   if (modelId === state.modelId) renderWorkflowPicker();
   if (state.entry) renderSharedBar(state.entry, !state.entry.id);
 }
@@ -10227,7 +10238,10 @@ function renderZone(card) {
   if (bar$) {
     setActive($('.rb-count', bar$), card.rb.count);
     updateSeedChip(card);
-    $('.rb-wf', bar$).addEventListener('change', e => pickWorkflow(model.id, e.target.value));
+    $('.rb-wf', bar$).addEventListener('change', e => {
+      setTakeWorkflow(card, e.target.value);
+      renderSharedBar(entry, writing);
+    });
     $('.rb-tune', bar$).addEventListener('click', () => toggleTakePanel(card));
     if (card.rb.panelOpen) renderTakePanel(card);
     updateSettingsLine(card);
@@ -10374,10 +10388,11 @@ async function renderTakePanel(card) {
       <input type="number" class="lr-num" step="0.05" value="${Number(l.strength).toFixed(2)}" aria-label="Strength of ${esc(loraShort(l.name))} for this take"${l.on ? '' : ' disabled'}>
     </li>`;
   const opt = (v, label = v, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  const defaultNote = flow.id === activeWorkflowId(currentModel()?.id) ? 'the same as your Create settings' : `using ${flow.name} settings`;
   panel.innerHTML = `
     <div class="rb-row">
       <span class="rb-ptitle">⚙ ${card.shared ? 'Selected takes’ settings' : "This take's settings"}</span>
-      <span class="muted small">${takeHasOwn(card) ? 'custom settings for this take' : 'the same as your Create settings'}</span>
+      <span class="muted small">${takeHasOwn(card) ? 'custom settings for this take' : esc(defaultNote)}</span>
       <button type="button" class="chip-btn rb-same"${card.shared || takeHasOwn(card) ? '' : ' disabled'}>↺ Same as Fine-tune → Rendering</button>
     </div>
     <div class="rb-row rb-size-row">
@@ -10393,7 +10408,7 @@ async function renderTakePanel(card) {
     panel.querySelectorAll('[aria-label]').forEach(el => el.setAttribute('aria-label', el.getAttribute('aria-label').replaceAll('this take', 'selected takes')));
     $('.rb-row .muted', panel).textContent = 'changes apply to every selected take';
   }
-  const refresh = change => { if (change) card.changed?.(change); updateSettingsLine(card); updateSeedChip(card); $('.rb-same', panel).disabled = !card.shared && !takeHasOwn(card); $('.rb-row .muted', panel).textContent = card.shared ? 'changes apply to every selected take' : takeHasOwn(card) ? 'custom settings for this take' : 'the same as your Create settings'; };
+  const refresh = change => { if (change) card.changed?.(change); updateSettingsLine(card); updateSeedChip(card); $('.rb-same', panel).disabled = !card.shared && !takeHasOwn(card); $('.rb-row .muted', panel).textContent = card.shared ? 'changes apply to every selected take' : takeHasOwn(card) ? 'custom settings for this take' : defaultNote; };
   const sizeNow = () => ({ aspectRatio: $('.rb-aspect', panel)?.value ?? size.aspectRatio, resolution: $('.rb-size', panel)?.value ?? size.resolution, duration: $('.rb-duration', panel) ? `${clampInt(Number($('.rb-duration', panel).value) || 1, 1, 20)}s` : size.duration });
   $('.rb-aspect', panel)?.addEventListener('change', () => {
     const next = sizeNow();
@@ -10551,7 +10566,6 @@ async function startRender(card, { quiet = false, setup = null } = {}) {
   if (cardDirty(card)) await saveEdit(card, { quiet: true });
   if (!state.comfy?.ok) await loadComfyStatus();
   if (!state.comfy?.ok) return showError(state.comfy?.error || 'ComfyUI is not reachable.');
-  if (!setup && flow.modelId === card.model.id) saved.set(`wf.${card.model.id}`, flow.id);
   const runId = crypto.randomUUID(); // the page's name for the job, so it can listen for it before the server has it
   // ⚙ The take's own settings (size, seed, sampler, LoRAs) go with it; a queued order's setup wins over them.
   // (A queued order, a batch or a chain keeps the size its prompt was written for.)
@@ -10794,7 +10808,7 @@ async function continueFrom(it, { animate, character = false }) {
     state.imageRole = character ? 'character' : 'animate';
     saved.set('imageRole', state.imageRole);
   }
-  const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: it.entry.modelName, seed: it.render.seed ?? null };
+  const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null };
   await loadImageFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source, quiet: true });
   if (character) {
     toast(`🧍 Your still is the character for ${target.name}.${state.video ? ' Say where they are (or leave it to the AI), then use the main button' : ' Now add a motion video for its moves'}`);
@@ -11709,11 +11723,11 @@ function lbRender() {
   const it = lb.items[lb.index];
   if (!it) return closeLightbox();
   const { entry, render, file } = it;
-  const m = modelById(entry.modelId);
+  const renderModel = renderModelOf(it);
   const brain = brainForRender(entry, render, it.index);
   const rating = ratingOf(render);
   const onStage = !lb.fromGallery && state.entry?.id === entry.id && state.cards.some(c => c.index === it.index && c.rb);
-  $('#lightbox').style.setProperty('--m', modelColor(m || { id: entry.modelId }));
+  $('#lightbox').style.setProperty('--m', modelColor(renderModel));
   drawLbStage(it);
   const gid = goingIdOf(it);
   $('#lbStage').classList.toggle('going', Boolean(gid));
@@ -11723,7 +11737,7 @@ function lbRender() {
   }
   $('#lbPrev').disabled = $('#lbNext').disabled = lb.items.length < 2;
   const facts = [
-    ['Model', entry.modelName],
+    ['Model', renderModel.name],
     ['Brain', brainFactHtml(brain), true],
     entry.source ? ['From', takeLabel(entry.source)] : null,
     ['Workflow', render.workflowName],
@@ -11834,7 +11848,8 @@ function lbRender() {
   $('[data-lb="again"]', $('#lbInfo'))?.addEventListener('click', () => {
     const card = state.cards.find(c => c.index === it.index);
     if (!card || !card.rb) return;
-    if (state.workflows.some(f => f.id === render.workflowId)) card.rb.workflowId = render.workflowId;
+    if (state.workflows.some(f => f.id === render.workflowId)) setTakeWorkflow(card, render.workflowId);
+    renderSharedBar(state.entry, false);
     card.rb.newSeed = true; // "again" always means a new seed, whatever the seed mode
     closeLightbox();
     renderZone(card);
@@ -12622,7 +12637,7 @@ const lightboxItem = () => ($('#lightbox').hidden ? null : lb.items[lb.index] ||
 function describeItem(it) {
   const renders = (it.entry.variations?.[it.index]?.renders || []).slice().reverse();
   const n = renders.findIndex(r => r.id === it.render.id) + 1;
-  return { take: it.index + 1, render: n || null, kind: it.file.kind, model: it.entry.modelName, theme: it.entry.theme, seed: it.render.seed ?? null, rating: RATINGS[ratingOf(it.render)] };
+  return { take: it.index + 1, render: n || null, kind: it.file.kind, model: renderModelOf(it).name, theme: it.entry.theme, seed: it.render.seed ?? null, rating: RATINGS[ratingOf(it.render)] };
 }
 // A take's renders as lightbox items, newest first (render 1 = newest).
 const takeItems = card => takeRenders(card).slice().reverse().flatMap(r => r.files.map(f => ({ entry: state.entry, index: card.index, render: r, file: f })));
@@ -12981,7 +12996,7 @@ async function useFrameAs(it, model) {
   if (target.id !== state.modelId) selectModel(target.id);
   state.imageRole = 'animate';
   saved.set('imageRole', 'animate');
-  const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: it.entry.modelName, seed: it.render.seed ?? null, frame: 'last' };
+  const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null, frame: 'last' };
   await loadImageFile(new File([blob], `${(it.file.name || it.file.file).replace(/\.\w+$/, '')}-end.png`, { type: 'image/png' }), { source, quiet: true });
   if (state.image?.source?.renderId !== it.render.id) throw new Error(stageError() || 'Couldn\'t put the frame in your inputs.');
   return `first frame on ${currentModel().name}`;
@@ -13131,7 +13146,7 @@ function rendersLike(items, find) {
   const need = Math.max(1, Math.ceil(words.length / 2));
   return items.map(x => {
     const v = x.it.entry.variations?.[x.it.index];
-    const text = `${x.it.entry.theme || ''} ${v?.versions?.at(-1)?.text || ''} ${x.it.entry.modelName || ''}`.toLowerCase();
+    const text = `${x.it.entry.theme || ''} ${v?.versions?.at(-1)?.text || ''} ${renderModelOf(x.it).name || ''}`.toLowerCase();
     return { x, score: words.filter(w => text.includes(w)).length };
   }).filter(m => m.score >= need).sort((a, b) => b.score - a.score).map(m => m.x);
 }
@@ -13175,7 +13190,7 @@ const TOOL_IMPL = {
       items = reelGroups().flatMap((g, run) => g.items.map(it => ({ it, label: `${g.id === state.entry?.id ? 'the run on screen' : `session run ${run + 1}`} (“${(it.entry.theme || 'from an image').slice(0, 40)}”), take ${it.index + 1}` })));
     } else if (what === 'gallery') {
       state.history = await api('/api/history'); // renders made since Saved prompts was last opened count too
-      items = galleryItems().map(it => ({ it, label: `“${(it.entry.theme || 'from an image').slice(0, 40)}” (${it.entry.modelName})` }));
+      items = galleryItems().map(it => ({ it, label: `“${(it.entry.theme || 'from an image').slice(0, 40)}” (${renderModelOf(it).name})` }));
     } else {
       const cards = take ? [needCard(take)] : state.cards.filter(c => !c.interrupted);
       for (const card of cards) {
@@ -13482,7 +13497,7 @@ const TOOL_IMPL = {
     if (items.length === 1) it = items[0]; // the only still is the still: nothing to judge
     else { needVision(); ({ it, why } = await brainPicks(items, clean(purpose) || 'the best picture')); }
     if (job) { job.picks ||= {}; job.picks[scene] = it.render.id; }
-    const name = `“${(it.entry.theme || 'from an image').slice(0, 60)}” (${it.entry.modelName}), take ${it.index + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`;
+    const name = `“${(it.entry.theme || 'from an image').slice(0, 60)}” (${renderModelOf(it).name}), take ${it.index + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`;
     let summary = items.length === 1 ? `Scene ${scene}'s still: ${name}` : `Picked ${name} out of ${items.length} for scene ${scene}: ${why.replace(/[.!]+$/, '')}`;
     if (then !== 'nothing') summary += `. Step 3 → it as ${await useRenderAs(it, then, model)}`;
     return { summary, render_id: renderRef(it) };
@@ -13850,7 +13865,7 @@ const TOOL_IMPL = {
     items = items.filter(fits).slice(0, 48);
     if (!items.length) throw new Error(`There are no ${stills || kind === 'image' ? 'still ' : kind === 'video' ? 'video ' : ''}renders ${whereWords(where)} to pick from yet.`);
     const { it, why } = await brainPicks(items, clean(purpose) || 'the best picture');
-    const name = `“${(it.entry.theme || 'from an image').slice(0, 60)}” (${it.entry.modelName}), take ${it.index + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`;
+    const name = `“${(it.entry.theme || 'from an image').slice(0, 60)}” (${renderModelOf(it).name}), take ${it.index + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`;
     const out = { summary: `Picked ${name} out of ${items.length}: ${why.replace(/[.!]+$/, '')}`, render_id: renderRef(it), why };
     if (rate) {
       const want = Math.max(clampInt(rate, 1, 3), ratingOf(it.render));
