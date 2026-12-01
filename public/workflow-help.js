@@ -52,7 +52,8 @@ export function workflowGuide(flow, model) {
     idea = 'Describe what moves from this starting frame, how the camera moves and what we hear.';
   } else if (!maps.image && !maps.video) {
     purpose = video ? 'Make a video from a written scene.' : 'Make a picture from a written idea.';
-    if (starter === 'z-image-turbo' || starter === 'minimax-h3-image' || starter === 'nemotron-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
+    if (starter === 'z-image-turbo' || starter === 'minimax-h3-image' || starter === 'nemotron-image' || starter === 'moss-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
+    if (starter === 'dirty-moss') idea = 'Describe who or what is in the photo and where. Everyday moments work best: a kitchen, a street, a train.';
     if (starter === 'flux-3-klein-base') example = 'A blue ceramic cup beside a folded newspaper, photographed in soft morning light.';
   }
 
@@ -65,6 +66,18 @@ export function workflowGuide(flow, model) {
     if (flow.source.endsWith('-bf16.json')) tip += ' Full is NVIDIA\'s own model, unrounded: fast on a card with 80 GB or more, much slower on a smaller one. 8-bit looks the same and needs half the memory.';
     else if (flow.source.endsWith('-int8.json')) tip += ' 8-bit looks the same as Full and needs half the memory; 4-bit is faster and fits a 24 GB card.';
   }
+  // MOSS Image and its fine-tune Dirty-Moss: 8-bit is the one to start with; Full is the same model unrounded.
+  const moss = starter === 'moss-image' || starter === 'dirty-moss';
+  if (starter === 'moss-image') {
+    purpose = 'Make a picture, poster or cover with the words on it spelled right.';
+    tip = 'For text on several lines, say where each line ends. The sizes in the Size list are the ones the model does best: one to two megapixels.';
+  }
+  if (starter === 'dirty-moss') {
+    purpose = 'Make a photo that looks taken, not generated.';
+    tip = 'It starts at 1152×1440, the size its maker uses; the smaller sizes are for quick tries.';
+    if (flow.source.includes('-v1')) tip += ' This is the first Dirty-Moss, which its maker calls a little more polished than V2. Try the same seed in both to compare.';
+  }
+  if (moss && flow.source.endsWith('-bf16.json')) tip += ' Full is the model and its text encoder unrounded (30 GB of files): it needs a graphics card with room to spare. 8-bit holds about 11 GB.';
   if (starter === 'ltx-2-3' || starter === 'ltx-2-3-t2v') tip = 'For a clip with sound, describe what you hear as the action happens. Put any spoken words in quotes.';
   if (starter === 'minimax-h3' || starter === 'minimax-h3-t2v') tip = 'For two shots, describe the first action, say when to cut, then describe the second. Give a spoken line enough time to finish.';
   if (starter === 'minimax-h3-image-edit') tip = 'Refer to each extra picture by its number. Describe where its subject goes in Picture 1 so subjects from different photos stay distinct.';
@@ -95,7 +108,7 @@ export function workflowGuide(flow, model) {
   if (maps.duration && video && !maps.video) steps.push('Set Duration to the number of seconds you want for the action.');
   if (maps.size && !maps.image) steps.push('Choose Shape for the framing and Size for the finished result.');
   steps.push(fixed ? `Click Make ${media}. Open Your renders to ${video ? 'play the finished clip' : 'see the finished picture'}.` : `Click Make ${media} to write and render. To read the prompt first, turn on Review prompt first, click Write prompt, then click Render on the take you want. The result appears in Your renders.`);
-  if (starter === 'nemotron-image') { /* its own tip above */ } else if (flow.source?.endsWith('-nvfp4.json')) tip += ' This version requires a Blackwell graphics card.';
+  if (starter === 'nemotron-image' || moss) { /* its own tip above */ } else if (flow.source?.endsWith('-nvfp4.json')) tip += ' This version requires a Blackwell graphics card.';
   else if (flow.source?.endsWith('-bf16.json')) tip += ' This version needs more graphics memory than the default INT8 workflow.';
   return { purpose, inputs, steps, example, tip: tip.trim() };
 }

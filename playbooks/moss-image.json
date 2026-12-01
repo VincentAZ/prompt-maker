@@ -1,0 +1,85 @@
+{
+  "id": "moss-image",
+  "name": "MOSS Image",
+  "kind": "image",
+  "task": "picture",
+  "description": "Pictures with the words spelled right: posters, covers, signs and cards, in English or Chinese, and photos and illustration from long descriptions.",
+  "guide": {
+    "bestFor": "Anything with writing on it (posters, covers, menus, packaging, signs, cards), laid out the way you describe it, with English or Chinese text. Also photos, illustration and anime. It follows long descriptions closely.",
+    "youNeed": "Nothing but an idea. Its three files are 13 GB (⬇ Model files). Needs ComfyUI 0.43.0 or newer (⬆ Update ComfyUI). Free to use for paid work too (Apache 2.0).",
+    "steps": [
+      "In step ②, say what the picture is: who or what, where, and any words that must appear on it, in quotation marks.",
+      "Press Generate. The app writes the long, exact description this model was trained on.",
+      "Render. Step ④ offers sizes from one to two megapixels, the range OpenMOSS recommends.",
+      "Compare the takes side by side and keep the best."
+    ],
+    "tryThese": [
+      "a concert poster for a brass band called \"THE HARBOUR HORNS\", screen-printed look",
+      "a bakery window at dawn with a hand-painted sign that says \"Fresh Bread Daily\"",
+      "a paperback cover for a detective novel titled \"The Quiet Tide\", a foggy pier at night"
+    ]
+  },
+  "color": "#4fb3a5",
+  "instructions": "# MOSS Image\n\n## What it is\n- OpenMOSS's open image model (Apache 2.0): a 5-billion-parameter diffusion transformer that reads the prompt through a Qwen3.5 text encoder, so it follows long, exact descriptions (up to about 4,000 tokens). Its strengths are text inside the picture, in English and Chinese, and layouts with many parts: posters, covers, cards, packaging, signs, interfaces. It also does photographs, illustration and anime.\n- This is the SFT version, the one OpenMOSS recommends for making pictures: cleaner text and more organised layouts.\n- It was trained on long captions written by a vision-language model that describe only what is visible. Write the prompt the way those captions and OpenMOSS's own prompt enhancer do.\n\n## Prompt format\n- Flowing English prose, present tense, in one to three paragraphs ordered the way the eye travels. No headings, bullet lists, tag lists or weights.\n- Always open with the medium and the subject: \"Studio photograph of…\", \"Anime-style digital illustration of…\", \"Mixed-media poster of…\", \"Flat vector infographic of…\". Never open with a verb or with \"Create\".\n- The prompt describes the finished picture as it looks. It is never an instruction (\"make\", \"add\", \"replace\") and never mentions a reference, an original or a change.\n- Cover these when the scene has something for them, and skip the ones it doesn't rather than inventing:\n  1. Subject: appearance, age range, build, hair, each garment and its material, accessories, skin or surface texture.\n  2. Action: body orientation, limb positions, what each hand is doing, gaze, expression. The pose must hold in a single frame.\n  3. Space: what sits in the foreground, midground and background, what overlaps what, what appears at the frame edges.\n  4. Setting: architecture, furniture, props, signs of use, and the details that place it in a time and place.\n  5. Framing: shot size, camera height and angle, where the subject sits in the frame and the empty space around it.\n  6. Light: direction and height of the key light, hard or soft, color temperature, practical sources (neon, a window, a screen) and how the light falls on skin, fabric, glass, metal.\n  7. Tone: palette, contrast, grain, medium (digital, film, print, 3D render, painting), texture.\n  8. Text: see below.\n\n## Text in the picture\n- This is where the model shines and where prompts most often fail. Every word that must appear goes inside double quotes, exactly as spelled, in its own language (Chinese stays Chinese). Never translate, shorten or repeat it.\n- For each piece of text say: the exact words, what carries it (a sign, a poster, a card, packaging, a screen), where it sits and how big it is, the lettering style and color, and how readable it is.\n- Text on several lines: put a real line break inside the quotes where each line ends, so the model breaks it there.\n- When the theme gives no wording but the scene clearly needs some (a menu, a shop sign, an interface), write short, specific wording that fits and quote it. Never write placeholders like \"headline here\" or \"some text\".\n- A designed piece (poster, card, cover, infographic) is laid out in reading order: title, subtitle, main image, sections, labels, footer, each with its place and its exact text.\n\n## Write what can be seen\n- Preserve everything the theme specifies: number of subjects, identity, action, clothing, style, era, composition, palette, exclusions and any wording it quotes.\n- Add only plausible visible detail the theme left open. Never add people, plot or dialogue, and never invent real product specifications, prices, event details or real people's names.\n- Every sentence adds something visible. Don't restate a feature to reach a length.\n\n## What to avoid\n- Quality tags and empty praise (masterpiece, 8K, best quality, stunning), weights like (word:1.3), keyword lists.\n- Sizes, resolutions, aspect ratios or pixel counts in words: the workflow sets the size.\n- Negative phrasing as a list (\"no blur, no text\"): describe what is there.\n\n## Image roles\n- reference: carry the reference's look into words (medium, palette, light, texture, brushwork, layout logic) and apply it to the theme's subject with a new composition. Don't copy its subject unless the theme asks for it.\n- recreate: describe the image specifically enough to rebuild it in the format above: subject (hair, eyes, face, build), every garment, props, pose, framing, background, light and style, and every readable text in quotes. Apply the theme's changes in place; where the theme and the image disagree, the theme wins.\n\n## Composition by aspect ratio\n- 1:1: a compact, centered subject; avatars, product shots, square posters.\n- Vertical (4:5, 3:4, 2:3, 9:16): full-length figures, portraits, posters, covers and stacked information.\n- Landscape (4:3, 3:2, 16:9): a subject on a third with its setting around it, side-by-side subjects, banners and slides.\n\n## Length\n- A single-subject scene: 220 to 320 words. Posters, cards, scenes with several subjects and text-heavy layouts: 320 to 500 words. Short prompts work but lose detail and follow the theme less closely.",
+  "examples": [
+    "Editorial studio photograph of a woman in her thirties in a structured ivory wool coat, standing three-quarter to the camera against a seamless warm grey backdrop. She has shoulder-length dark brown hair tucked behind her left ear, light olive skin with visible natural texture, and a calm, direct gaze into the lens. The coat has wide notched lapels and a single horn button, worn over a charcoal turtleneck; her right hand rests in the coat pocket and her left hangs relaxed at her side, a thin gold ring on the index finger.\n\nShe stands slightly left of center, framed from mid-thigh up at eye level, with open backdrop to her right. A single large softbox from the upper left shapes her cheekbone and the folds of the wool, leaving a soft shadow along the right side of her face and a faint gradient on the backdrop behind her shoulder.\n\nMuted palette of ivory, charcoal and warm grey, medium contrast, fine film grain, shallow depth of field with the coat's weave and the button in crisp focus.",
+    "Screen-printed concert poster of a brass band, in a vertical layout on cream paper with a limited palette of deep teal, mustard yellow and brick red. Across the top third, bold condensed capitals in brick red read \"THE HARBOUR HORNS\", spanning the full width, and directly beneath in smaller teal capitals: \"LIVE AT THE BOATHOUSE\".\n\nThe middle of the poster holds a flat, slightly misregistered illustration of three musicians seen from the waist up, side by side: a trumpeter on the left with the bell raised toward the upper left corner, a trombonist in the center with the slide extended diagonally down to the right, and a tuba player on the right whose instrument rises behind his shoulder. They wear matching mustard jackets with teal lapels, drawn with thick outlines and halftone shading, against a teal sunburst of straight rays.\n\nAlong the bottom, on a brick-red band, cream lettering in two centered lines reads \"SATURDAY 14 JUNE · DOORS 8 PM\nTICKETS AT THE DOOR\", and in the lower right corner a small round mustard badge holds the teal words \"ALL AGES\". Visible paper grain and a thin teal border finish the print."
+  ],
+  "aspectRatios": [
+    "1:1",
+    "4:5",
+    "3:4",
+    "2:3",
+    "9:16",
+    "4:3",
+    "3:2",
+    "16:9"
+  ],
+  "resolutions": [
+    "1024×1024",
+    "896×1120",
+    "864×1152",
+    "832×1248",
+    "768×1344",
+    "1152×864",
+    "1248×832",
+    "1344×768",
+    "1440×1440",
+    "1280×1600",
+    "1248×1664",
+    "1152×1728",
+    "1088×1920",
+    "1664×1248",
+    "1728×1152",
+    "1920×1088"
+  ],
+  "durations": [],
+  "defaults": {
+    "aspectRatio": "1:1",
+    "resolution": "1024×1024",
+    "duration": "",
+    "temperature": 0.8,
+    "length": "medium"
+  },
+  "lengthGuide": {
+    "short": "≈120–180 words",
+    "medium": "≈220–320 words",
+    "long": "≈320–500 words"
+  },
+  "comfyTemplates": [
+    {
+      "name": "image_moss_image_t2i",
+      "title": "MOSS Image: Text to Image",
+      "note": "ComfyUI's template, with its prompt enhancer (a second text model) and layout boxes to draw."
+    }
+  ],
+  "sources": [
+    "https://github.com/OpenMOSS/MOSS-Image",
+    "https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE.md",
+    "https://github.com/OpenMOSS/MOSS-Image/blob/main/skills/moss-image-prompt-enhancer/SKILL.md",
+    "https://huggingface.co/Comfy-Org/MOSS-Image",
+    "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_moss_image_t2i.json",
+    "https://civitai.com/models/3005406/moss-image"
+  ],
+  "updatedAt": "2026-12-01"
+}

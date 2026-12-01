@@ -217,3 +217,58 @@ test('ComfyUI gets CUDA_HOME from its own venv when the computer has no CUDA too
   assert.equal(await cudaHomeFor(python, { CUDA_HOME: '/opt/cuda' }), null, 'a CUDA_HOME of your own stays');
   assert.equal(await cudaHomeFor(python, { CUDA_PATH: 'C:\\CUDA' }), null, 'and CUDA_PATH too');
 });
+test('MOSS Image and Dirty-Moss ship scrubbed, at the template settings, each variant with its own files', async () => {
+  const wf = await import('../lib/workflows.js');
+  const read = file => fs.readFile(new URL(`../workflows/${file}`, import.meta.url), 'utf8').then(JSON.parse);
+  const flows = { 'moss-image/text-to-image.json': ['moss_image_sft_int8_convrot.safetensors', 'qwen3.5_9b_w4a8_gptq.safetensors'], 'moss-image/text-to-image-bf16.json': ['moss_image_sft_bf16.safetensors', 'qwen3.5_9b_bf16.safetensors'],
+    'dirty-moss/text-to-image.json': ['Dirty-MossV2-CONVROT8.safetensors', 'qwen3.5_9b_w4a8_gptq.safetensors'], 'dirty-moss/text-to-image-bf16.json': ['Dirty-MossV2.safetensors', 'qwen3.5_9b_bf16.safetensors'],
+    'dirty-moss/text-to-image-v1.json': ['Dirty-Moss-CONVROT8.safetensors', 'qwen3.5_9b_w4a8_gptq.safetensors'], 'dirty-moss/text-to-image-v1-bf16.json': ['Dirty-Moss.safetensors', 'qwen3.5_9b_bf16.safetensors'] };
+  const names = [];
+  for (const [file, [unet, clip]] of Object.entries(flows)) {
+    const w = await read(file);
+    names.push(w.name);
+    assert.equal(w.comfyui, '0.43.0', `${file}: the ComfyUI that brought MOSS Image`);
+    assert.equal(w.prompt['1'].inputs.unet_name, unet); assert.equal(w.prompt['2'].inputs.clip_name, clip); assert.equal(w.prompt['2'].inputs.type, 'moss_image');
+    assert.deepEqual([w.prompt['7'].inputs.steps, w.prompt['7'].inputs.cfg, w.prompt['7'].inputs.sampler_name, w.prompt['7'].inputs.scheduler, w.prompt['7'].inputs.seed], [25, 2.5, 'er_sde', 'simple', 0]);
+    assert.equal(w.prompt['4'].inputs.text, ''); assert.equal(w.prompt['5'].inputs.text, '');
+    assert.deepEqual(w.prompt['7'].inputs.model, ['10', 0], 'sampled through skip layer guidance, as the template does');
+    assert.equal(w.prompt['10'].inputs.single_layers, '22');
+    for (const n of Object.values(w.prompt)) for (const v of Object.values(n.inputs)) if (Array.isArray(v)) assert(w.prompt[v[0]], `${file}: missing node ${v[0]}`);
+    assert.deepEqual(w.models.map(m => m.name), [unet, clip, 'flux2-vae_small.safetensors'], `${file}: a link for every file it loads`);
+    const main = w.models[0].url;
+    if (file.startsWith('dirty-moss/')) assert.match(main, /^https:\/\/civitai\.com\/api\/download\/models\/\d+\?fileId=\d+$/, 'Dirty-Moss lives on Civitai');
+    else assert.match(main, /^https:\/\/huggingface\.co\/Comfy-Org\/MOSS-Image\/resolve\/main\/diffusion_models\//);
+    // The size picked goes in, snapped to the 16 the model needs.
+    const built = wf.buildPrompt({ ...w, id: 'x', overrides: {} }, { text: 'a sign that says "OPEN"', resolution: '1152×1440', aspectRatio: '4:5', seed: 7 }, null);
+    assert.deepEqual([built.prompt['6'].inputs.width, built.prompt['6'].inputs.height, built.prompt['7'].inputs.seed, built.prompt['4'].inputs.text, built.prompt['5'].inputs.text], [1152, 1440, 7, 'a sign that says "OPEN"', '']);
+    assert.equal(built.applied.size, '1152×1440');
+  }
+  // The 8-bit one, the newest, is the one a model starts with (workflows list by name).
+  const sorted = [...names].sort((a, b) => a.localeCompare(b));
+  assert.equal(sorted[0], 'Dirty-Moss · 8-bit: text to image'); assert.equal(sorted[4], 'MOSS Image · 8-bit: text to image');
+  for (const id of ['moss-image', 'dirty-moss']) {
+    const m = JSON.parse(await fs.readFile(new URL(`../playbooks/${id}.json`, import.meta.url), 'utf8'));
+    assert(m.resolutions.includes(m.defaults.resolution) && m.aspectRatios.includes(m.defaults.aspectRatio));
+    for (const r of m.resolutions) assert(r.split('×').every(n => Number(n) % 16 === 0), `${id}: ${r} is a size the model takes (multiples of 16)`);
+  }
+});
+test('loaded render models are grouped per workflow, a part in one group only', async () => {
+  const { groupRenderModels } = await import('../lib/gpu.js');
+  const part = (id, name, role, gb) => ({ id, name, role, bytes: gb * 2 ** 30, device: 'cuda:0' });
+  const moss = { id: 'a', name: 'MOSS Image · 8-bit: text to image', modelName: 'MOSS Image', files: ['moss.safetensors', 'qwen.safetensors', 'vae.safetensors'], usedAt: 9 };
+  const dirty = { id: 'b', name: 'Dirty-Moss · 8-bit: text to image', modelName: 'Dirty-Moss', files: ['dirty.safetensors', 'qwen.safetensors', 'vae.safetensors'], usedAt: 1 };
+  const edit = { id: 'c', name: 'MOSS Image Edit: change a picture', modelName: 'MOSS Image Edit', files: [...moss.files], usedAt: 3 };
+  // One model loaded: its three parts are one group, main model first, though another workflow shares two of the files and rendered later.
+  let groups = groupRenderModels([part('v', 'vae.safetensors', 'vae', 0.1), part('m', 'dirty.safetensors', 'main', 5), part('t', 'qwen.safetensors', 'text', 5)], [moss, dirty]);
+  assert.deepEqual(groups.map(g => [g.name, g.models.map(m => m.id).join(''), g.bytes]), [['Dirty-Moss · 8-bit: text to image', 'mtv', 10.1 * 2 ** 30]]);
+  // Two workflows that load the very same files: the one rendered last is named.
+  groups = groupRenderModels([part('m', 'moss.safetensors', 'main', 5), part('t', 'qwen.safetensors', 'text', 5)], [edit, moss]);
+  assert.deepEqual(groups.map(g => g.workflowId), ['a']);
+  // Two main models at once: the shared parts go to the one used last, the other keeps its own; what no workflow loads comes last.
+  groups = groupRenderModels([part('m1', 'moss.safetensors', 'main', 5), part('m2', 'dirty.safetensors', 'main', 5), part('t', 'qwen.safetensors', 'text', 5), part('x', 'AutoencoderKL', null, 1), part('two', 'clip_l.safetensors + t5.safetensors', 'text', 2)], [moss, dirty]);
+  assert.deepEqual(groups.map(g => [g.workflowId, g.models.map(m => m.id).join(',')]), [['a', 'm1,t'], ['b', 'm2'], [null, 'two,x']]);
+  // Neither has rendered: the plainer workflow (the model itself, not its Edit version) is named.
+  groups = groupRenderModels([part('m', 'moss.safetensors', 'main', 5)], [{ ...edit, usedAt: 0, nodes: 14 }, { ...moss, usedAt: 0, nodes: 10 }]);
+  assert.deepEqual(groups.map(g => g.workflowId), ['a']);
+  assert.deepEqual(groupRenderModels([], [moss]), []);
+});

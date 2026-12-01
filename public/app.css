@@ -1488,7 +1488,7 @@ h2.panel-toggle, legend.panel-toggle { display: flex; align-items: center; gap: 
 .reel-empty .btn { margin-left: 6px; }
 .reel-grid { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
 .reel-grid > .rtile, .reel-cell { --ar: 1; flex: 0 0 auto; width: min(100%, calc(var(--tile-h) * var(--ar))); }
-.reel-grid > .rtile { aspect-ratio: var(--ar); }
+.reel-grid > .rtile { aspect-ratio: var(--ar); align-self: flex-start; } /* a render still going: the picture's shape, not stretched to the row (cards with a caption are taller) */
 .reel-cell { --cap-h: 0px; position: relative; display: flex; flex-direction: column; }
 .reel-cell > .rtile { --ar: inherit; display: block; width: 100%; height: auto; } /* (the cell's shape, not the tile's own --ar: 1) */
 /* Under every picture: the first words of its idea and the model, so it can be told apart and found again.

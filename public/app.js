@@ -7280,8 +7280,21 @@ $('#deleteWarnBack').addEventListener('click', () => {
 
 let memoryRequest = 0;
 let releasingModel = false;
-// ComfyUI holds one render model in parts; each row says which part it is.
+// ComfyUI holds one render model in parts (main model, text encoder, VAE): they show as one box per workflow, named
+// after the workflow that loads them, with one Release for all of it; each part says what it does inside.
 const MEMORY_PARTS = { main: 'Main model', text: 'Reads your prompt', vae: 'Finishes the picture or video' };
+const memoryDevice = d => d?.replace(/^(cuda|xpu|mps)(?::(\d+))?$/, (_, type, index) => index ? `GPU ${index}` : 'GPU');
+const memoryGb = bytes => bytes > 0 && `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB`;
+function memoryGroupHtml(g) {
+  const name = g.workflowId ? g.name : 'Other models';
+  const devices = [...new Set(g.models.map(m => memoryDevice(m.device)).filter(Boolean))];
+  const detail = [g.workflowId ? '' : 'Loaded outside your workflows', `${g.models.length} part${g.models.length > 1 ? 's' : ''}`, ...devices, memoryGb(g.bytes)].filter(Boolean).join(' · ');
+  const parts = g.models.map(m => `<li><span class="mem-file">${esc(m.name)}</span><span class="svc-state">${esc([MEMORY_PARTS[m.role], memoryGb(m.bytes)].filter(Boolean).join(' · '))}</span>
+    ${g.models.length > 1 ? `<button type="button" class="btn small" data-release="${esc(m.id)}" data-kind="render" aria-label="Release ${esc(m.name)} only" title="Free this part only">Release</button>` : ''}</li>`).join('');
+  return `<li class="svc mem-group"><span class="svc-text"><b>${esc(name)}</b><span class="svc-state">${esc(detail)}</span></span>
+    <button type="button" class="btn small" data-release-group="${esc(g.models.map(m => m.id).join(' '))}" data-kind="render" aria-label="Release ${esc(name)}">Release</button>
+    <ul class="mem-parts">${parts}</ul></li>`;
+}
 async function refreshMemory() {
   const request = ++memoryRequest;
   const list = $('#memoryList');
@@ -7290,14 +7303,13 @@ async function refreshMemory() {
     const groups = await api('/api/loaded-models');
     if (request !== memoryRequest) return;
     list.innerHTML = Object.entries({ brain: 'LM Studio', render: 'ComfyUI' }).map(([kind, service]) => {
-      const { models, message, restart } = groups[kind];
-      const rows = models.map(m => {
-        const device = m.device?.replace(/^(cuda|xpu|mps)(?::(\d+))?$/, (_, type, index) => index ? `GPU ${index}` : 'GPU');
-        const detail = [MEMORY_PARTS[m.role], m.detail, device, m.bytes > 0 && `${(m.bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB`].filter(Boolean).join(' · ');
+      const { models, message, restart, groups: flows } = groups[kind];
+      const rows = flows ? flows.map(memoryGroupHtml).join('') : models.map(m => {
+        const detail = [MEMORY_PARTS[m.role], m.detail, memoryDevice(m.device), memoryGb(m.bytes)].filter(Boolean).join(' · ');
         return `<li class="svc"><span class="svc-text"><b>${esc(m.name)}</b>${detail ? `<span class="svc-state">${esc(detail)}</span>` : ''}</span>
           ${m.id ? `<button type="button" class="btn small" data-release="${esc(m.id)}" data-kind="${kind}" aria-label="Release ${esc(m.name)}">Release</button>` : ''}</li>`;
       }).join('');
-      const parts = kind === 'render' && models.length > 1 ? '<p class="hint">One render model is held in parts, so it takes several rows. Each row is one part, not another copy of the model.</p>' : '';
+      const parts = kind === 'render' && models.length ? '<p class="hint">One box per workflow, with the parts ComfyUI holds for it. Release frees all of them.</p>' : '';
       return `<h3>${kind === 'brain' ? 'Brains' : 'Render models'} · ${service}</h3>
         ${parts}${rows ? `<ul class="svc-list">${rows}</ul>` : ''}${message || !rows ? `<p class="hint">${esc(message || 'No models loaded.')}${restart ? ' <button type="button" class="btn small" data-act="memory-restart">↻ Restart ComfyUI</button>' : ''}</p>` : ''}`;
     }).join('');
@@ -7317,13 +7329,13 @@ $('#memoryList').addEventListener('click', async e => {
     await restartComfyUi();
     await refreshMemory();
   });
-  const button = e.target.closest('[data-release]');
+  const button = e.target.closest('[data-release], [data-release-group]');
   if (!button || releasingModel) return;
   releasingModel = true;
   button.disabled = true;
   button.textContent = 'Releasing…';
   try {
-    await api('/api/loaded-models/release', { method: 'POST', body: { kind: button.dataset.kind, id: button.dataset.release } });
+    await api('/api/loaded-models/release', { method: 'POST', body: button.dataset.releaseGroup ? { kind: 'render', ids: button.dataset.releaseGroup.split(' ') } : { kind: button.dataset.kind, id: button.dataset.release } });
     toast('Model released');
     if (button.dataset.kind === 'brain') loadLlms();
     loadServices();
@@ -8104,7 +8116,7 @@ $('#ffmpegSetupDlg').addEventListener('close', () => { clearTimeout(fsu.poll); i
 // One list for every model: each file its workflows load (the model, its text encoder, VAE, LoRA…), ✓ when ComfyUI
 // has it, its size and ⬇ Get when it doesn't, a bar while it downloads; ⬇ Get all per model, and for everything.
 // The downloads are the same as Fine-tune → Rendering's (they run in the server and go on through a reload).
-const mf = { data: null, updates: null, checking: false, seq: 0, loading: null, focus: null, scrolled: false, hfForm: false, hfToken: '', hfTokenVisible: false, hfChecking: false, hfError: '' };
+const mf = { data: null, updates: null, checking: false, seq: 0, loading: null, focus: null, scrolled: false, hfForm: false, hfToken: '', hfTokenVisible: false, hfChecking: false, hfError: '', cvForm: false, cvChecking: false, cvError: '' };
 
 async function openModelFiles({ modelId = null } = {}) {
   const dlg = $('#modelFilesDlg');
@@ -8173,15 +8185,17 @@ function renderModelFiles() {
     stateEl.innerHTML = 'Looking at what ComfyUI has, and asking Hugging Face how big the rest is…';
     list.innerHTML = '';
     $('#mfHf').hidden = true;
+    $('#mfCivitai').hidden = true;
     $('#mfTotal').textContent = '';
     $('#mfAll').hidden = true;
     $('#mfCheck').hidden = true;
     return;
   }
   const startable = state.comfy && !state.comfy.ok && state.comfy.local !== false && state.comfy.found !== false;
-  stateEl.innerHTML = d.comfy ? '✓ = already in ComfyUI. Sizes are from Hugging Face; nothing is downloaded until you click.'
+  stateEl.innerHTML = d.comfy ? '✓ = already in ComfyUI. Sizes are as Hugging Face and Civitai list them; nothing is downloaded until you click.'
     : `ComfyUI isn't answering, so it can't be told which files are here yet.${startable ? ' <button type="button" class="btn small primary" data-act="mf-start">▶ Start ComfyUI</button>' : ' Start it, then open this again.'}`;
   renderModelFilesHf(d);
+  renderModelFilesCivitai(d);
   const hf = d.huggingface?.connected;
   const row = (f, m) => {
     const dl = mfDownload(f);
@@ -8194,6 +8208,7 @@ function renderModelFiles() {
     else if (f.have === true && !progress) act = `<span class="mm-ok">✓ Here</span>${up?.skipped ? `<button type="button" class="btn small" data-act="mf-unskip" data-file="${esc(f.file)}" title="You said “not now” to a newer version: show it again">🆕 newer one out</button>` : ''}`;
     else if (progress) act = `<span class="mm-prog"><span class="mm-bar" style="width:${dl.total ? Math.round((dl.received / dl.total) * 100) : 0}%"></span></span><span class="mm-pct">${dl.total ? `${Math.round((dl.received / dl.total) * 100)}% of ${sizeLabel(dl.total)}` : 'Starting…'}</span><button type="button" class="icon-btn" data-act="mf-cancel" data-id="${esc(dl.id)}" aria-label="Stop downloading ${esc(f.file)}">✕</button>`;
     else if (dl?.state === 'done') act = '<span class="mm-ok">✓ Downloaded</span>';
+    else if (f.gated === 'civitai') act = `<span class="mm-none">${d.civitai?.connected ? `Civitai won't hand this one to your account. <a href="${esc(mfCivitaiPage(f.url))}" target="_blank" rel="noopener noreferrer">Its page</a> says why.` : 'Needs a free Civitai account: see the top of this screen.'}</span>`;
     else if (f.gated === 'terms') act = '<span class="mm-none">Accept its terms first (one step left: see the top of this screen).</span>';
     else if (f.gated) act = `<span class="mm-none">${hf ? 'Hugging Face no longer accepts your token: see the top of this screen.' : 'Needs a free Hugging Face account: see the top of this screen.'}</span>`;
     else if (f.download) act = `${dl?.state === 'error' ? `<span class="mm-err">${linkify(dl.error)}</span>` : ''}<button type="button" class="btn small primary" data-act="mf-get" data-file="${esc(f.file)}" ${d.comfy ? '' : 'disabled title="Start ComfyUI first"'}>${dl?.state === 'error' ? '↻ Try again' : '⬇ Get'}</button>`;
@@ -8246,7 +8261,7 @@ const mfRepoPage = url => { try { const u = new URL(url); return u.pathname.incl
 // need it. terms: the connected account hasn't agreed there yet (Hugging Face said so when asked).
 const mfGatedRepos = d => {
   const repos = new Map();
-  for (const m of d.models) for (const f of mfMissing(m).filter(f => f.gated)) {
+  for (const m of d.models) for (const f of mfMissing(m).filter(f => f.gated && f.gated !== 'civitai')) {
     const page = mfRepoPage(f.url);
     const r = repos.get(page) || { page, name: mfRepoName(f.url), models: [], terms: false };
     if (!r.models.includes(m.name)) r.models.push(m.name);
@@ -8298,6 +8313,61 @@ function renderModelFilesHf(d) {
   if (mf.hfError) { input.focus(); input.select(); } // the next paste replaces the rejected token
   else if (!mf.hfChecking) input.focus();
 }
+// A model that lives on Civitai only (Dirty-Moss): Civitai hands its file to a signed-in account, so the key is
+// taken here, once (the same one ⬇ Get more LoRAs uses). Shown while a model still waits for it, and once connected
+// while Civitai files are on the list.
+const mfCivitaiPage = url => { try { const u = new URL(url); const id = /\/models\/(\d+)/.exec(u.pathname)?.[1]; return id ? `https://civitai.com/model-versions/${id}` : 'https://civitai.com'; } catch { return 'https://civitai.com'; } };
+const mfFromCivitai = f => f.from === 'civitai';
+function renderModelFilesCivitai(d) {
+  const box = $('#mfCivitai');
+  const c = d.civitai || {};
+  const waiting = d.models.filter(m => mfMissing(m).some(f => f.gated === 'civitai')).map(m => m.name);
+  const refused = state.downloads.some(x => x.needs === 'civitai' && x.state === 'error' && !x.lora);
+  const any = d.models.some(m => m.files.some(mfFromCivitai));
+  box.hidden = c.connected ? !any : !waiting.length && !refused;
+  if (box.hidden) return;
+  box.classList.toggle('on', Boolean(c.connected));
+  if (c.connected) {
+    mf.cvForm = mf.cvChecking = false;
+    box.innerHTML = `<p>Civitai: connected${c.user ? ` as <b>${esc(c.user)}</b>` : ''}. Its files download like the rest. <button type="button" class="btn small" data-act="mf-cv-off">Disconnect</button></p>`;
+    return;
+  }
+  const who = esc(waiting.join(', ') || 'This model');
+  if (!mf.cvForm) {
+    box.innerHTML = `<p>${who}'s own file comes from Civitai, which hands it only to a free account. Two short steps, once: <button type="button" class="btn small primary" data-act="mf-cv-on">Connect Civitai</button></p>`;
+    return;
+  }
+  const had = $('#mfCvKey', box)?.value || '';
+  box.innerHTML = `<p><b>Connect Civitai</b></p>
+    <ol>
+      <li><a href="https://civitai.com/login" target="_blank" rel="noopener noreferrer"><b>Sign in to Civitai</b></a> (making an account is free).</li>
+      <li>Open <a href="https://civitai.com/user/account" target="_blank" rel="noopener noreferrer"><b>your account settings</b></a>, scroll down to <b>API Keys</b>, click <b>Add API key</b>, name it, and copy the key it shows. Paste it below.</li>
+    </ol>
+    <label class="mf-hf-label" for="mfCvKey">Civitai API key</label>
+    <div class="row"><input id="mfCvKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key" aria-describedby="mfCvPrivacy"><button type="button" class="btn small primary" data-act="mf-cv-save" ${mf.cvChecking ? 'disabled' : ''}>${mf.cvChecking ? 'Checking…' : 'Connect account'}</button><button type="button" class="btn small" data-act="mf-cv-cancel">Not now</button></div>
+    <p id="mfCvPrivacy" class="hint">Saved only in Prompt Maker's data folder, readable only by you. It is sent only to civitai.com.</p>
+    ${mf.cvError ? `<span class="mm-err">${linkify(mf.cvError)}</span>` : ''}`;
+  const input = $('#mfCvKey');
+  input.value = had; // (kept through the redraws a running download makes)
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-act="mf-cv-save"]', box).click(); } }); // (Enter would close the dialog)
+  if (!mf.cvChecking && document.activeElement !== input && !box.contains(document.activeElement)) input.focus();
+}
+async function connectCivitai(key) {
+  mf.cvChecking = true;
+  mf.cvError = '';
+  renderModelFilesCivitai(mf.data);
+  try {
+    const got = await api('/api/loras/civitai', { method: 'POST', body: { key } });
+    mf.cvForm = mf.cvChecking = false;
+    state.downloads = state.downloads.filter(x => !(x.needs === 'civitai' && x.state === 'error' && !x.lora)); // (asked again now, signed in)
+    toast(`🔓 Civitai connected${got.user ? ` as ${got.user}` : ''}`);
+    await reloadModelFiles({ fresh: true });
+  } catch (err) {
+    mf.cvChecking = false;
+    mf.cvError = friendly(err);
+    renderModelFilesCivitai(mf.data);
+  }
+}
 async function connectHuggingFace(token) {
   mf.hfToken = token;
   mf.hfChecking = true;
@@ -8333,6 +8403,10 @@ $('#modelFilesDlg').addEventListener('click', async e => {
   else if (b.dataset.act === 'mf-hf-save') connectHuggingFace($('#mfHfToken')?.value || '');
   else if (b.dataset.act === 'mf-hf-off') { b.disabled = true; await api('/api/huggingface', { method: 'DELETE' }).catch(err => toast(friendly(err), true)); await reloadModelFiles(); }
   else if (b.dataset.act === 'mf-recheck') { b.disabled = true; await reloadModelFiles({ fresh: true }); }
+  else if (b.dataset.act === 'mf-cv-on') { mf.cvForm = true; mf.cvError = ''; renderModelFilesCivitai(mf.data); }
+  else if (b.dataset.act === 'mf-cv-cancel') { mf.cvForm = false; mf.cvError = ''; renderModelFilesCivitai(mf.data); }
+  else if (b.dataset.act === 'mf-cv-save') connectCivitai($('#mfCvKey')?.value || '');
+  else if (b.dataset.act === 'mf-cv-off') { b.disabled = true; await api('/api/loras/civitai', { method: 'DELETE' }).catch(err => toast(friendly(err), true)); await reloadModelFiles({ fresh: true }); }
   else if (b.dataset.act === 'mf-replace' || b.dataset.act === 'mf-keep') {
     const f = files.find(x => x.file === b.dataset.file);
     if (f) downloadModels([{ ...f, name: f.at || f.name, replace: b.dataset.act === 'mf-keep' ? 'keep' : 'replace' }]);
@@ -10119,9 +10193,13 @@ setInterval(() => { if (state.workflows.length && state.comfy && !state.comfy.ok
 // ---------- renders on a take ----------
 
 const ASPECT_CSS = ratio => {
-  const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(String(ratio || ''));
+  const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(String(ratio || '').trim());
   return m ? `${m[1]} / ${m[2]}` : '1';
 };
+// The shape a size renders in: an exact size's own (1376×768 wins over a Shape that doesn't match it), else the Shape.
+const SIZE_CSS = size => ASPECT_CSS(/^\d+\s*[×x]\s*\d+$/.test(String(size?.resolution || '').trim()) ? size.resolution : size?.aspectRatio);
+// The shape a render came out in (its own size), for its tile; null when it has none (sound, or an old render).
+const RENDER_CSS = it => (it.file.kind !== 'audio' && /^\d+\s*[×x]\s*\d+$/.test(String(it.render.size || '').trim()) ? ASPECT_CSS(it.render.size) : null);
 
 function mediaTag(file, { hover = false, controls = false } = {}) {
   const src = `/renders/${encodeURIComponent(file.file)}`;
@@ -10531,7 +10609,7 @@ function renderTiles(card) {
   const box = $('.renders', card.el);
   if (!box) return;
   const items = takeRenders(card).slice().reverse().flatMap(r => r.files.map(f => ({ entry: state.entry, index: card.index, render: r, file: f })));
-  const ar = ASPECT_CSS(state.entry?.aspectRatio);
+  const ar = SIZE_CSS(state.entry);
   const video = animateTarget();
   const picking = pickStep() != null;
   // The same tiles as last time: left as they are (a redraw replays their entrance, so they'd jump up under the
@@ -10544,7 +10622,7 @@ function renderTiles(card) {
     b.type = 'button';
     b.className = `rtile${it.file.kind === 'audio' ? ' audio' : ''}`;
     b.dataset.key = galleryKey(it);
-    b.style.setProperty('--ar', ar);
+    b.style.setProperty('--ar', RENDER_CSS(it) || ar); // its own shape: a take can render at a size of its own
     b.setAttribute('aria-label', `Open render ${n + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`);
     b.innerHTML = `${mediaTag(it.file, { hover: true })}${it.file.kind === 'video' ? '<span class="rt-kind">▶ video</span>' : ''}<span class="rt-meta">${it.render.seed != null ? `seed ${it.render.seed}` : ''}${it.render.secs ? ` · ${it.render.secs}s` : ''}</span>`;
     b.addEventListener('click', () => {
@@ -10597,15 +10675,16 @@ function renderTiles(card) {
 function pendingTile() {
   const t = document.createElement('div');
   t.className = 'rtile running pending';
-  t.style.setProperty('--ar', ASPECT_CSS(state.entry?.aspectRatio));
+  t.style.setProperty('--ar', SIZE_CSS(state.entry));
   t.innerHTML = '<div class="rt-live"><span class="rt-stage">🎨 Renders when it\'s written</span></div>';
   return t;
 }
 
-function runningTile(card) {
+// shape: the shape of the size it renders at (CSS aspect-ratio), so the tile is the picture's shape from the start.
+function runningTile(shape) {
   const t = document.createElement('div');
   t.className = 'rtile running';
-  t.style.setProperty('--ar', ASPECT_CSS(state.entry?.aspectRatio));
+  t.style.setProperty('--ar', shape || SIZE_CSS(state.entry));
   t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage">Waiting for ComfyUI…</span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" aria-label="Cancel render" title="Cancel this render (a page reload keeps it going)">✕ Cancel</button>';
   return t;
 }
@@ -10630,7 +10709,9 @@ async function startRender(card, { quiet = false, setup = null } = {}) {
     if (err.missing) noteMissingModels(flow.id, err.missing); // Fine-tune → Rendering offers to download them
     throw err;
   });
-  return followRender(card, entry, { count: card.rb.count, flowName: flow.name, quiet, open: (onEvent, signal) => watchRender(runId, onEvent, signal, start) });
+  // The size this render uses (the take's own, or what Create says now), which may not be the one it was written for.
+  const shape = SIZE_CSS({ aspectRatio: size?.aspectRatio || entry.aspectRatio, resolution: size?.resolution || entry.resolution });
+  return followRender(card, entry, { count: card.rb.count, flowName: flow.name, quiet, shape, open: (onEvent, signal) => watchRender(runId, onEvent, signal, start) });
 }
 
 // Every render this page follows shares one connection to the server (a browser only opens a few to one server:
@@ -10701,7 +10782,7 @@ async function resumeRenders(entry) {
     if (following && (!following.runId || state.cards.includes(following.card))) continue;
     following?.detach(); // its tiles were on a stage that's gone: this one shows them now
     const card = state.cards.find(c => c.index === job.index && !c.interrupted);
-    if (card) followRender(card, entry, { count: job.count, flowName: job.workflowName, runId: job.runId, open: (onEvent, signal) => watchRender(job.runId, onEvent, signal) });
+    if (card) followRender(card, entry, { count: job.count, flowName: job.workflowName, runId: job.runId, shape: job.aspectRatio ? ASPECT_CSS(job.aspectRatio) : null, open: (onEvent, signal) => watchRender(job.runId, onEvent, signal) });
   }
 }
 
@@ -10716,14 +10797,14 @@ async function resumeAfterReload() {
 }
 
 let runTileSeq = 0;
-async function followRender(card, entry, { count, flowName, quiet = false, runId = null, open }) {
+async function followRender(card, entry, { count, flowName, quiet = false, runId = null, shape = null, open }) {
   const controller = new AbortController();
   const run = { controller, runId, entryId: entry.id, card, cancelled: false, detached: false };
   // Another view of this take took over its live tiles: this one just lets go, quietly.
   run.detach = () => { run.detached = true; controller.abort(); };
   state.renderRuns.add(run);
   const keys = Array.from({ length: count }, () => `run-${++runTileSeq}`); // (a time would repeat when several start at once)
-  const tiles = keys.map(() => runningTile(card));
+  const tiles = keys.map(() => runningTile(shape));
   keys.forEach((k, i) => card.running.set(k, tiles[i]));
   card.slots = keys; // the run's tiles in order: a render that lands takes its own tile's place (see renderTiles)
   card.pending = false;
@@ -10744,6 +10825,7 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
   };
   const done = new Set();
   let failed = null;
+  let sized = false; // the workflow said the size it renders at
   let nodeTitle = '';
   const nodesSeen = new Map();
   announce(`Rendering with ${flowName}`);
@@ -10759,8 +10841,12 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
       else if (ev.type === 'queued' && ev.position != null) {
         const ahead = ev.position - 1;
         setTile(i, null, ahead > 0 ? `Waiting: ${ahead} job${ahead > 1 ? 's' : ''} ahead in ComfyUI` : 'Next up in ComfyUI', `#${ev.position}`);
-      } else if (ev.type === 'queued') setTile(i, null, 'Sent to ComfyUI…', '⏳');
-      else if (ev.type === 'running') setTile(i, 0, 'Starting…');
+      } else if (ev.type === 'queued') {
+        setTile(i, null, 'Sent to ComfyUI…', '⏳');
+        // The size the workflow really uses (it may round what was asked): this tile and the ones still to come.
+        sized = Boolean(ev.applied?.size);
+        if (sized) tiles.slice(i).forEach(t => t.style.setProperty('--ar', ASPECT_CSS(ev.applied.size)));
+      } else if (ev.type === 'running') setTile(i, 0, 'Starting…');
       else if (ev.type === 'node') {
         nodeTitle = ev.title;
         if (!nodesSeen.has(i)) nodesSeen.set(i, new Set());
@@ -10775,6 +10861,8 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
         let img = t && $('img.rt-preview', t);
         if (t && !img) {
           img = Object.assign(document.createElement('img'), { className: 'rt-preview', alt: '' });
+          // A workflow that takes its shape from your picture (an edit) sets no size: the tile follows the live picture.
+          img.addEventListener('load', () => { if (!sized && img.naturalWidth > 0 && img.naturalHeight > 0) tiles.slice(i).forEach(x => x.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`)); });
           t.prepend(img);
         }
         if (img) img.src = ev.src;
@@ -10784,10 +10872,16 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
         (card.slotOf ??= new Map()).set(ev.render.id, keys[i]);
         const job = rendersNow.find(j => j.runId === run.runId); // Your renders fills the tile right now, not at the next poll
         if (job) job.finished = Math.max(job.finished, done.size);
-        const v = entry.variations?.[card.index];
-        if (v && !(v.renders || []).some(r => r.id === ev.render.id)) (v.renders ||= []).push(ev.render); // (replayed when picked up again)
+        // Every copy of the set the page holds gets it, not only the one this run started from: saving an edit, a
+        // tweak or a new take puts a fresh copy on the stage while the run goes on (1.84.1 and before: its renders
+        // then showed nowhere until the whole run was done).
+        const live = sessionEntry(entry.id) || entry;
+        for (const e of new Set([entry, ...copiesOf(entry.id)])) {
+          const v = e.variations?.[card.index];
+          if (v && !(v.renders || []).some(r => r.id === ev.render.id)) (v.renders ||= []).push(ev.render); // (replayed when picked up again)
+        }
         renderTiles(card);
-        noteSession(entry);
+        noteSession(live);
         announce(`Render ${i + 1} of ${count} done`);
         if (done.size === 1 && isView('create') && stageTab !== 'renders') $('#tabRenders').classList.add('fresh'); // (never switches the tab by itself: the dot says a render landed)
         if (state.batchRun) {

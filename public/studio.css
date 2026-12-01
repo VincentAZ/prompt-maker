@@ -310,6 +310,11 @@ body:has(.director.manual) .studio-look { display: none; }
 #memoryList h3 { margin: 16px 0 8px; }
 #memoryList .svc-text { overflow-wrap: anywhere; }
 #memoryList .hint + .svc-list { margin-top: 8px; }
+/* One box per workflow: its name and one Release, then the parts ComfyUI holds for it. */
+#memoryList .mem-parts { flex: 1 0 100%; list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+#memoryList .mem-parts li { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+#memoryList .mem-file { flex: 1 1 220px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+#memoryList .mem-parts .btn { padding: 3px 10px; font-size: 12px; }
 .settings .hint { font-size: 13px; line-height: 1.65; }
 .settings-foot { background: var(--ink); position: sticky; bottom: 0; padding: 18px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; backdrop-filter: none; flex-wrap: wrap; gap: 10px; z-index: 2; }
 .settings-foot #sDataDir { flex-basis: 100%; overflow-wrap: anywhere; }

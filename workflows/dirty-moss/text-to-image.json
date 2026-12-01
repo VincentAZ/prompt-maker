@@ -1,0 +1,175 @@
+{
+  "format": "prompt-maker-workflow",
+  "name": "Dirty-Moss · 8-bit: text to image",
+  "comfyui": "0.43.0",
+  "note": "Makes a photo that looks taken, not generated, from your prompt, at the size in step ④. Dirty-Moss V2, the 8-bit model with the small text encoder: 13 GB of files, and about 11 GB of graphics memory, so it fits a 16 GB card. A fine-tune of MOSS Image by Sateluco on Civitai, at its maker’s settings (25 steps, CFG 2.5, ER SDE), with MOSS Image’s text encoder and VAE; only ComfyUI’s own nodes. The model file comes from Civitai, which asks for a free account (⬇ Model files connects it). Needs ComfyUI 0.43.0 or newer (⬆ Update ComfyUI brings it).",
+  "prompt": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "Dirty-MossV2-CONVROT8.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae_small.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "",
+        "clip": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Positive Prompt"
+      }
+    },
+    "5": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "",
+        "clip": [
+          "2",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Negative Prompt"
+      }
+    },
+    "6": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      }
+    },
+    "10": {
+      "class_type": "SkipLayerGuidanceDiTSimple",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "double_layers": "",
+        "single_layers": "22",
+        "start_percent": 0,
+        "end_percent": 0.5
+      },
+      "_meta": {
+        "title": "Skip Layer Guidance (keeps details whole)"
+      }
+    },
+    "7": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "10",
+          0
+        ],
+        "positive": [
+          "4",
+          0
+        ],
+        "negative": [
+          "5",
+          0
+        ],
+        "latent_image": [
+          "6",
+          0
+        ],
+        "seed": 0,
+        "steps": 25,
+        "cfg": 2.5,
+        "sampler_name": "er_sde",
+        "scheduler": "simple",
+        "denoise": 1
+      }
+    },
+    "8": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "7",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "9": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "8",
+          0
+        ],
+        "filename_prefix": "PromptMaker/dirty_moss"
+      }
+    }
+  },
+  "mapping": {
+    "prompt": [
+      {
+        "node": "4",
+        "input": "text"
+      }
+    ],
+    "width": {
+      "node": "6",
+      "input": "width"
+    },
+    "height": {
+      "node": "6",
+      "input": "height"
+    },
+    "seed": [
+      {
+        "node": "7",
+        "input": "seed"
+      }
+    ]
+  },
+  "options": {
+    "snap": 16,
+    "frameRule": "exact",
+    "fps": 24,
+    "randomizeSeed": true,
+    "seedMode": "random"
+  },
+  "models": [
+    {
+      "name": "Dirty-MossV2-CONVROT8.safetensors",
+      "url": "https://civitai.com/api/download/models/3473330?fileId=3378046",
+      "directory": "diffusion_models"
+    },
+    {
+      "name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+      "directory": "text_encoders"
+    },
+    {
+      "name": "flux2-vae_small.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+      "directory": "vae"
+    }
+  ]
+}

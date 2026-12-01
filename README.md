@@ -3,7 +3,7 @@
 # ✦ Prompt Maker
 
 **Say what you want to see, in plain words, and get pictures and videos made on your own computer.**
-Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Seventeen models are ready to go, more are on the way, and you can add your own. It's free, and it **runs on your own computer**: no account, no cloud, unless you add one.
+Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Nineteen models are ready to go, more are on the way, and you can add your own. It's free, and it **runs on your own computer**: no account, no cloud, unless you add one.
 
 ![Node 20.11+](https://img.shields.io/badge/node-%E2%89%A520.11-339933?logo=node.js&logoColor=white)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -64,6 +64,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.85.0 — MOSS Image and Dirty-Moss, and renders that show as they land.** Two new picture models, under **Make a picture**. **MOSS Image** (OpenMOSS, free for paid work too) puts words on a picture spelled right, in English or Chinese: posters, covers, signs, menus, cards. **Dirty-Moss** is a fine-tune of it for photos that look taken, not generated: natural skin, ordinary light, unposed moments. Each starts with an **8-bit** workflow (13 GB of files, about 11 GB of graphics memory, a picture in about 8 seconds on an RTX PRO 6000) and has a **Full** one; both need ComfyUI 0.43.0 or newer (**⬆ Update ComfyUI**). Dirty-Moss lives on Civitai only, so **⬇ Model files** now gets a model from Civitai too: the file says it needs a free Civitai account, and a box at the top connects it once (the same account ⬇ Get more LoRAs uses).
+
+Also: with several renders on a take, **each one now shows the moment it lands**, on its take, in Your renders and in the Library (when the prompt had been edited or tweaked around the render, they all appeared only once the last was done). **The tile with the percentage has the shape of the size being rendered**, also when a take renders at a size of its own, and a finished render keeps its own shape on its take instead of being cropped. And **Settings → Loaded models** shows ComfyUI's models as **one box per workflow**, named after the workflow, with its parts inside and one **Release** for all of it.
 
 **1.84.0 — release a loaded model.** Open **Settings → Loaded models** to see the Brains in LM Studio and the render models on ComfyUI’s graphics card. Choose **Release** beside one model to free its memory. Its files stay on disk and it can load again when needed. **Refresh list** picks up changes made in either service. A ComfyUI that was already running when you updated needs one restart before its models show: the list says so and has a **↻ Restart ComfyUI** button, and each render row now says which part of the model it is, such as **Reads your prompt** (1.84.1). [See the loaded models](docs/screenshots/loaded-models.png).
 
@@ -207,7 +211,7 @@ Once the app and your models are installed you can unplug the internet and keep 
 
 You need a computer with a good graphics card. Linux is where it's tested every day. The Windows installer and launcher have been tried on one Windows 11 PC so far; if something doesn't work there, please tell us.
 
-Seventeen models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows), and **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only). [Add your own](docs/guide.md#adding-or-updating-a-model).
+Nineteen models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows), **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only), **MOSS Image**, OpenMOSS's picture model for words on a picture in English or Chinese, and **Dirty-Moss**, its fine-tune for photos that look taken. [Add your own](docs/guide.md#adding-or-updating-a-model).
 
 ## More
 

@@ -1,0 +1,76 @@
+{
+  "id": "dirty-moss",
+  "name": "Dirty-Moss",
+  "kind": "image",
+  "task": "picture",
+  "description": "Photos that look taken, not generated: everyday moments, natural skin and imperfect light. A fine-tune of MOSS Image.",
+  "guide": {
+    "bestFor": "Believable photographs: casual portraits, snapshots, everyday scenes, lived-in rooms and streets. Natural skin and expressions, ordinary light, nothing over-polished.",
+    "youNeed": "An idea, and a free Civitai account for its model file (⬇ Model files connects it once). Its three files are 13 GB; two are MOSS Image's. Needs ComfyUI 0.43.0 or newer (⬆ Update ComfyUI).",
+    "steps": [
+      "In step ②, say who or what is in the photo and where. Everyday moments work best.",
+      "Press Generate. The app describes it as a real snapshot: the light the place gives, natural skin, an unposed moment.",
+      "Render. It starts at 1152×1440, the size its maker uses; step ④ has smaller ones for quick tries.",
+      "Compare the takes side by side and keep the best."
+    ],
+    "tryThese": [
+      "a woman laughing at a kitchen table late in the evening, phone photo",
+      "a man outside a corner shop at night, taken with flash",
+      "two friends on a train looking out of the window, afternoon sun"
+    ]
+  },
+  "color": "#b08d57",
+  "instructions": "# Dirty-Moss\n\n## What it is\n- A fine-tune of MOSS Image by Sateluco, made for one thing: photographs that look taken, not generated. Ordinary moments, imperfect light, natural skin, lived-in places, snapshots that feel caught rather than staged.\n- It reads the prompt the way MOSS Image does (a Qwen3.5 text encoder that follows long, exact descriptions), so it is written for the same way: a long caption of what is visible. What changes is the look to describe.\n- It is a general-purpose model: portraits, everyday scenes, streets, interiors, food, animals, landscapes. It still spells requested text well on signs, labels and screens.\n\n## Prompt format\n- Flowing English prose, present tense, in one to three paragraphs. No headings, lists, tags or weights.\n- Open with the kind of photograph and the subject, and make it an ordinary camera: \"Candid smartphone photo of…\", \"Flash snapshot of…\", \"Casual 35mm film photo of…\", \"Unposed documentary photograph of…\". Never open with a verb.\n- The prompt describes the finished photo as it looks. It is never an instruction and never mentions a reference or a change.\n- Then, in the order the eye travels:\n  1. Subject: apparent age, build, hair as it really sits (flyaways, a loose strand, damp at the temples), each garment and its fabric, creases, wear, accessories.\n  2. Skin and face as a camera sees them: visible pores, uneven tone, freckles, faint under-eye shadows, a little shine on the forehead, no retouching. An expression caught between moments: mid-laugh, glancing off frame, eyes half on the camera.\n  3. Action and pose: weight on one leg, a hand halfway to the face, shoulders relaxed. Nothing arranged for the camera.\n  4. Setting: a real, used place with its clutter and wear: a mug ring on the table, a jacket over a chair, scuffed floor, cables, receipts, condensation on a glass.\n  5. Framing: how a person actually holds a camera. Slightly off-center, a little tilted, a bit too close or too far, something cropped by the frame edge, something out of focus in the foreground.\n  6. Light: what the place gives. Overhead kitchen light, a window on one side, direct on-camera flash with hard shadows on the wall behind, mixed warm and cool sources, a blown-out window, deep shadow where the light doesn't reach.\n  7. Camera feel: phone-camera sharpness and depth, slight motion blur in a moving hand, grain or sensor noise in the dark areas, mild lens distortion at the edges, colors as they come out of the camera, not graded.\n\n## Write what can be seen\n- Preserve everything the theme specifies: who, how many, what they do and wear, where, when, and any wording it quotes.\n- Imperfection is described, not named: say \"a strand of hair across her cheek and a faint crease in the shirt\", not \"imperfect\" or \"realistic\".\n- Text the theme asks for goes inside double quotes, exactly as spelled, with the surface it is on (a shop sign, a label, a phone screen, a T-shirt) and how it looks.\n- Add only plausible detail the theme left open. Never add people, plot or dialogue.\n\n## What to avoid\n- Words that pull toward a polished look: cinematic, masterpiece, flawless, perfect skin, studio lighting, professional photoshoot, 8K, ultra-detailed, bokeh as a goal. Use them only when the theme asks for that look.\n- Quality tags, weights like (word:1.3), keyword lists.\n- Sizes, resolutions or aspect ratios in words: the workflow sets the size.\n- If the theme asks for something that is not a photograph (an illustration, a poster), write it for MOSS Image's usual format: medium and subject first, then the layout and every text in quotes.\n\n## Image roles\n- reference: carry the reference's photographic look into words (the kind of camera, the light, the color, the grain, how it is framed) and apply it to the theme's subject. Don't copy its subject unless the theme asks for it.\n- recreate: describe the image specifically enough to rebuild it as a photograph: subject (hair, eyes, face, build), every garment, props, pose, framing, background, light and camera feel, and every readable text in quotes. Apply the theme's changes in place; where the theme and the image disagree, the theme wins.\n\n## Composition by aspect ratio\n- 4:5 and 3:4: the natural shape of a phone portrait or a handheld snapshot; one person from the waist or chest up, or a table seen from a seat.\n- 1:1: a close, centered subject.\n- 2:3 and 9:16: full-length figures, mirrors, doorways, tall streets.\n- Landscape (4:3, 3:2, 16:9): a room, a street, a group, a view from a car or a train window.\n\n## Length\n- 180 to 300 words for most photos. More only when the theme has several people or a lot of readable text.",
+  "examples": [
+    "Candid smartphone photo of a woman in her late twenties sitting at a small kitchen table late in the evening, caught mid-laugh as she looks at someone just out of frame to the right. Her dark blonde hair is pulled into a loose knot with several strands fallen around her face, her skin shows fine pores, a few freckles across the nose and a slight shine on her forehead, and she wears an oversized grey sweatshirt with one sleeve pushed up. Her left hand is wrapped around a chipped blue mug and her right is half raised, fingers blurred by movement.\n\nThe table is cluttered: an open laptop pushed to one side, a plate with crumbs, a phone charger trailing off the edge, a ring of tea on the wood. Behind her, a fridge covered in magnets and a paper calendar is slightly out of focus, and the edge of a doorway cuts into the left side of the frame.\n\nA single overhead ceiling light gives a warm, flat glow with a soft shadow under her chin, while the window behind is a dark blue rectangle. Shot from across the table, slightly tilted and a little too close, with phone-camera sharpness, mild noise in the darker corners and colors straight out of the camera.",
+    "Flash snapshot of a man in his fifties standing outside a corner shop at night, holding a paper bag against his chest with his left arm and squinting slightly into the camera. He has short grey hair, a few days of stubble, deep lines at the corners of his eyes, and wears a navy rain jacket, wet at the shoulders, zipped halfway over a checked shirt. His right hand is in the jacket pocket.\n\nDirect on-camera flash lights him hard and flat, with a sharp shadow thrown onto the shop's roller shutter behind him and a bright reflection on the wet pavement at his feet. Above the door a lit sign reads \"OPEN 24 HOURS\" in red block letters, one tube dimmer than the rest, and a handwritten paper notice taped to the glass says \"Back in 5 min\". A parked bicycle and a crate of empty bottles sit at the left edge, partly cropped by the frame.\n\nHe is a little right of center, framed from the knees up from chest height. The background beyond the flash falls off into dark orange streetlight, with grain in the shadows and a slight softness at the edges of the lens."
+  ],
+  "aspectRatios": [
+    "4:5",
+    "3:4",
+    "2:3",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:2",
+    "16:9"
+  ],
+  "resolutions": [
+    "1152×1440",
+    "1104×1472",
+    "1024×1536",
+    "1008×1792",
+    "1280×1280",
+    "1472×1104",
+    "1536×1024",
+    "1792×1008",
+    "896×1120",
+    "864×1152",
+    "832×1248",
+    "768×1344",
+    "1024×1024",
+    "1152×864",
+    "1248×832",
+    "1344×768"
+  ],
+  "durations": [],
+  "defaults": {
+    "aspectRatio": "4:5",
+    "resolution": "1152×1440",
+    "duration": "",
+    "temperature": 0.8,
+    "length": "medium"
+  },
+  "lengthGuide": {
+    "short": "≈100–160 words",
+    "medium": "≈180–300 words",
+    "long": "≈300–450 words"
+  },
+  "sources": [
+    "https://civitai.com/models/3015644/dirty-moss",
+    "https://civitai.com/models/3005406/moss-image",
+    "https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE.md",
+    "https://huggingface.co/Comfy-Org/MOSS-Image"
+  ],
+  "updatedAt": "2026-12-01"
+}

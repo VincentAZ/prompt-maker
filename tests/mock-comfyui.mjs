@@ -145,6 +145,17 @@ const CIVITAI = [
   { id: 104, name: 'Motion Boost Plus', nsfw: false, creator: { username: 'mover' }, stats: { downloadCount: 5000, thumbsUpCount: 88 }, modelVersions: [civitaiVersion(1041, 'v1.0', 'LTXV 2.3', '2026-04-01T10:00:00.000Z', 'motion_boost_plus.safetensors')] },
 ];
 
+// And one model that lives on Civitai only, the way Dirty-Moss does: two versions, each with an 8-bit and a full
+// file (the ids and sizes its shipped workflows link to), handed to a signed-in account only.
+const civitaiModelVersion = (id, name, files) => ({
+  id, name, baseModel: 'MOSS Image', publishedAt: '2026-11-15T10:00:00.000Z', availability: 'Public', trainedWords: [], images: [],
+  files: files.map(([fileId, file, sizeKB], i) => ({ id: fileId, name: file, type: 'Model', primary: i === 1, sizeKB, hashes: { SHA256: crypto.createHash('sha256').update(civitaiBytes(id)).digest('hex').toUpperCase() }, downloadUrl: `/api/download/models/${id}?fileId=${fileId}` })),
+});
+CIVITAI.push({ id: 3015644, name: 'Dirty-Moss', type: 'Checkpoint', nsfw: false, gated: true, creator: { username: 'maker' }, stats: { downloadCount: 1, thumbsUpCount: 1 }, modelVersions: [
+  civitaiModelVersion(3473330, 'Dirty-MossV2', [[3378046, 'Dirty-MossV2-CONVROT8.safetensors', 5286831.49], [3378062, 'Dirty-MossV2.safetensors', 9926439.125]]),
+  civitaiModelVersion(3423156, 'Dirty-Moss', [[3317587, 'Dirty-Moss-CONVROT8.safetensors', 5286831.49], [3317613, 'Dirty-Moss.safetensors', 9926439.22]]),
+] });
+
 // Files in a folder and its subfolders, as ComfyUI lists them ("sub/name.safetensors").
 function filesIn(dir, prefix = '') {
   let out = [];
@@ -258,9 +269,10 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
   // The LoRAs it offers: the fixed ones, plus whatever is in root/models/loras (a LoRA just downloaded).
   const lorasNow = () => [...new Set([...OBJECT_INFO.LoraLoaderModelOnly.input.required.lora_name[0], ...(root ? filesIn(path.join(root, 'models', 'loras')) : [])])];
 
+  // What it holds in memory: the parts of one render model (Z-Image Turbo's files, so Loaded models can name its workflow).
   const resident = [
-    { id: 'image', name: 'example_image_model.safetensors', role: 'main', device: 'cuda:0', bytes: 4 * 2 ** 30 },
-    { id: 'encoder', name: 'example_text_encoder.safetensors', role: 'text', device: 'cuda:0', bytes: 2 ** 30 },
+    { id: 'image', name: 'z_image_turbo_bf16.safetensors', role: 'main', device: 'cuda:0', bytes: 4 * 2 ** 30 },
+    { id: 'encoder', name: 'qwen_3_4b.safetensors', role: 'text', device: 'cuda:0', bytes: 2 ** 30 },
   ];
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -425,6 +437,8 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     history,
     setHealthFailed(value) { healthFailed = value; },
     setMemoryExtension(value) { memoryExtension = value; },
+    // What it holds in memory; given a list, it holds that instead.
+    memory(list) { if (list) resident.splice(0, resident.length, ...list); return [...resident]; },
     setOutputDir(dir) { outputDir = dir; },
     editSaved(fn) {
       saved.json = fn(structuredClone(saved.json));

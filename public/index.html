@@ -1144,9 +1144,10 @@
   <dialog id="modelFilesDlg" class="modal cloud-dialog model-files-dlg" aria-labelledby="modelFilesTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
       <h2 id="modelFilesTitle">⬇ Model files</h2>
-      <p>Each model needs a few big files in ComfyUI: the model itself, a text encoder that reads your prompt, a VAE that makes the pixels, sometimes a LoRA or a vision encoder. Get them here, one model at a time or all at once. They come from Hugging Face and go straight into ComfyUI's models folder; a download that stops carries on from where it was. When a model's maker puts out a newer version of a file you have, it says so here.</p>
+      <p>Each model needs a few big files in ComfyUI: the model itself, a text encoder that reads your prompt, a VAE that makes the pixels, sometimes a LoRA or a vision encoder. Get them here, one model at a time or all at once. They come from Hugging Face (a few from Civitai) and go straight into ComfyUI's models folder; a download that stops carries on from where it was. When a model's maker puts out a newer version of a file you have, it says so here.</p>
       <p class="hint" id="mfState"></p>
       <div id="mfHf" class="mf-hf" hidden></div>
+      <div id="mfCivitai" class="mf-hf" hidden></div>
       <div id="mfList" class="mf-list"></div>
       <p id="mfResult" class="test-result" hidden></p>
       <div class="row cloud-dialog-acts">

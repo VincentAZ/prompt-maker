@@ -498,6 +498,11 @@ esac
   const gatedModel = structuredClone(SAVED_WORKFLOW);
   Object.assign(gatedModel.nodes.find(n => n.type === 'CheckpointLoaderSimple'), { widgets_values: ['locked_model.safetensors'], properties: { models: [{ name: 'locked_model.safetensors', url: `http://127.0.0.1:${COMFY_PORT}/hf/gated/locked_model.safetensors`, directory: 'checkpoints' }] } });
   await fs.writeFile(gatedWorkflowFile, JSON.stringify(gatedModel));
+  // One whose checkpoint lives on Civitai only (Dirty-Moss is like that): Civitai hands it to a signed-in account.
+  const civitaiWorkflowFile = path.join(tmp, 'needs-civitai-model.json');
+  const civitaiModel = structuredClone(SAVED_WORKFLOW);
+  Object.assign(civitaiModel.nodes.find(n => n.type === 'CheckpointLoaderSimple'), { widgets_values: ['members_model.safetensors'], properties: { models: [{ name: 'members_model.safetensors', url: `http://127.0.0.1:${COMFY_PORT}/api/download/models/1021?fileId=10210`, directory: 'checkpoints' }] } });
+  await fs.writeFile(civitaiWorkflowFile, JSON.stringify(civitaiModel));
   // The tests set up their own workflows: the starters count as added already (one test takes this back).
   const starterModels = await fs.readdir(path.join(ROOT, 'workflows'));
   const starterKeys = Object.fromEntries(await Promise.all(starterModels.map(async id => [id, (await fs.readdir(path.join(ROOT, 'workflows', id))).map(f => `${id}/${f}`)])));
@@ -1524,13 +1529,20 @@ esac
 
   await test('loaded models: release one Brain or render model', async () => {
     mock.resetLoaded();
+    // The workflow whose files ComfyUI holds (the mock's two parts are Z-Image Turbo's).
+    const prep = await fetch(`${APP}/api/workflows/prepare`, { method: 'POST', headers: { 'content-type': 'application/json', Origin: APP }, body: JSON.stringify({ starter: 'z-image-turbo/text-to-image.json' }) }).then(r => r.json());
+    const held = await fetch(`${APP}/api/workflows`, { method: 'POST', headers: { 'content-type': 'application/json', Origin: APP }, body: JSON.stringify({ modelId: 'z-image-turbo', name: prep.name, source: prep.source, prompt: prep.prompt, mapping: prep.mapping, options: prep.options, models: prep.models }) }).then(r => r.json());
     try {
       await click('.tabs button[data-view="settings"]');
       await click('[data-settings-tab="memory"]');
       await waitFor('document.querySelectorAll("#memoryList [data-release]").length === 6', 'loaded models from both services');
-      const renderRows = await text('#memoryList');
-      assert(renderRows.includes('Main model · GPU 0 · 4 GB') && renderRows.includes('Reads your prompt · GPU 0 · 1 GB'), `each part says what it does: ${renderRows}`);
-      assert(renderRows.includes('not another copy of the model'), 'says that the rows are parts of one model');
+      // ComfyUI's parts are one box, named after the workflow that loads them, with one Release for all of it.
+      eq(await count('#memoryList .mem-group'), 1, 'one box for the render model, not a row per part');
+      eq(await text('#memoryList .mem-group .svc-text b'), 'Z-Image Turbo: text to image', 'named after its workflow');
+      const renderRows = await text('#memoryList .mem-group');
+      assert(renderRows.includes('2 parts · GPU 0 · 5 GB'), `the box says how much it holds in all: ${renderRows}`);
+      assert(renderRows.includes('z_image_turbo_bf16.safetensors') && renderRows.includes('Main model · 4 GB') && renderRows.includes('Reads your prompt · 1 GB'), `each part inside says what it does: ${renderRows}`);
+      eq(await js('document.querySelector("#memoryList [data-release-group]")?.dataset.releaseGroup'), 'image encoder', 'its Release frees every part');
       await viewport(1440, 1050);
       await js("document.querySelector('#sDataDir').hidden = true");
       await shot('loaded-models');
@@ -1538,12 +1550,20 @@ esac
       await click('[data-release="mock/small-room"]');
       await waitFor(`!document.querySelector('[data-release="mock/small-room"]')`, 'released Brain disappears');
       eq(mock.loadedKeys().length, 3, 'the other Brains are still loaded');
-      eq(await js('document.querySelectorAll("#memoryList [data-kind=render]").length'), 2, 'render models are still loaded');
+      eq(await js('document.querySelectorAll("#memoryList .mem-parts [data-kind=render]").length'), 2, 'render models are still loaded');
       await click('[data-release="image"]');
-      await waitFor(`!document.querySelector('[data-release="image"]')`, 'released render model disappears');
-      eq(await js('document.querySelectorAll("#memoryList [data-release]").length'), 4, 'other models still available');
+      await waitFor(`!document.querySelector('[data-release="image"]')`, 'a part released on its own disappears');
+      eq(await text('#memoryList .mem-group .svc-text .svc-state'), '1 part · GPU 0 · 1 GB', 'the box keeps what is left');
+      eq(await js('document.querySelectorAll("#memoryList [data-release]").length'), 3, 'the Brains are still there; a box with one part has only its own Release');
+      // The box's Release frees all of it (the mock is given its parts back for the tests that follow).
+      const comfyBefore = comfy.memory();
+      await click('#memoryList [data-release-group]');
+      await waitFor('!document.querySelector("#memoryList .mem-group")', 'the whole box goes');
+      eq(comfy.memory().length, 0, 'nothing left in ComfyUI');
+      comfy.memory(comfyBefore);
     } finally {
       mock.resetLoaded();
+      await fetch(`${APP}/api/workflows/${held.id}`, { method: 'DELETE', headers: { Origin: APP } });
       await click('[data-settings-tab="services"]');
       await click('.tabs button[data-view="create"]');
     }
@@ -3315,6 +3335,73 @@ esac
     await fs.writeFile(file, JSON.stringify(all.slice(1)));
     await fs.rm(mp4);
     await click('.tabs button[data-view="create"]');
+  });
+
+  // 1.84.1 and before: a prompt edited (or tweaked, or a take added) around a render put a new copy of the set on
+  // the page, and the run kept adding its renders to the old one: nothing showed until every render was done.
+  await test('render: each render shows the moment it lands, also when the prompt was edited just before or tweaked meanwhile', async () => {
+    await click('.tabs button[data-view="create"]');
+    await click('.model-card[data-id="krea2-raw"]');
+    await type('#theme', 'SLOWRENDER a kite over a dune');
+    await click('#generateBtn');
+    await genDone();
+    const landed = n => `(() => { const box = document.querySelector(".take .renders"); return !!box && box.querySelectorAll(".rtile.running").length === ${3 - n} && box.querySelectorAll(".rtile:not(.running) img").length === ${n}; })()`;
+    const inReel = n => `document.querySelectorAll("#reelGrid .reel-cell:not(.reel-job)").length === ${n}`;
+    const reelBefore = await count('#reelGrid .reel-cell:not(.reel-job)');
+    await type('.take .prompt-text', ' SLOWRENDER, at dusk.', { clear: false }); // saved as a new version by Render
+    await click('.take .rb-count button[data-value="3"]');
+    await click('.take .rb-go');
+    await waitFor('document.querySelectorAll(".take .rtile.running").length === 3', 'three running tiles');
+    await waitFor(landed(1), 'the first render is on its take while two still run', 15000);
+    await waitFor(inReel(reelBefore + 1), 'and in Your renders');
+    // A tweak while the rest renders puts a fresh copy of the set on the page: the run still fills it.
+    await type(".take .refine input", "warmer light");
+    await press('Enter');
+    await waitFor('document.querySelector(".take .vlabel")?.textContent === "v3/3"', 'tweaked meanwhile', 15000);
+    await waitFor(`${landed(2)} || ${landed(3)}`, 'the next render shows as it lands, after the tweak', 20000);
+    await click('.tabs button[data-view="gallery"]');
+    await waitFor('document.querySelectorAll("#galleryHome .reel-cell:not(.reel-job)").length >= 2', 'the Library has them while the last one renders');
+    await click('.tabs button[data-view="create"]');
+    await waitFor('!document.querySelector(".take .rtile.running")', 'all done', 30000);
+    eq(await count('.take .rtile img'), 3, 'three renders on the take');
+    await click('.take .rb-count button[data-value="1"]');
+  });
+
+  // 1.84.1 and before: the tile took the shape the prompt was written for, also when the render used another size.
+  await test('render: the tile with the percentage has the shape of the size being rendered, on the take and in Your renders', async () => {
+    await click('.tabs button[data-view="create"]');
+    await click('.model-card[data-id="krea2-raw"]');
+    const [aspect0, res0] = [await value('#aspect'), await value('#resolution')];
+    await choose('#aspect', '16:9');
+    await type('#theme', 'SLOWRENDER a tall lighthouse');
+    await click('#generateBtn');
+    await genDone();
+    const ratio = sel => js(`(r => r.width / r.height)(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
+    const near = (a, b) => Math.abs(a / b - 1) < 0.03;
+    // The take gets a size of its own: upright, though the set was written for a wide picture.
+    await click('.take .rb-tune');
+    await waitFor('!!document.querySelector(".take .rb-panel .rb-aspect")', 'the take\'s settings open');
+    await choose('.take .rb-panel .rb-aspect', '9:16');
+    const [w, h] = (await value('.take .rb-panel .rb-size')).split('×').map(Number);
+    assert(w > 0 && h > w, `the take renders upright: ${w}×${h}`);
+    await click('.take .rb-go');
+    await waitFor('/\\d+%/.test(document.querySelector(".take .rtile.running .rt-pct")?.textContent || "")', 'rendering, with its percentage');
+    const live = await ratio('.take .rtile.running');
+    assert(near(live, w / h), `the take's tile is ${w}×${h}'s shape (${(w / h).toFixed(3)}): ${live.toFixed(3)}`);
+    await click('#tabRenders');
+    await waitFor('!!document.querySelector("#reelGrid .reel-job")', 'its live card in Your renders');
+    const card = await ratio('#reelGrid .reel-job');
+    assert(near(card, w / h), `and so is its card in Your renders: ${card.toFixed(3)}`);
+    await click('#tabTakes');
+    await waitFor('!document.querySelector(".take .rtile.running") && !!document.querySelector(".take .rtile img")', 'rendered', 20000);
+    // Done, the tile is the picture's own shape (the mock's picture is square whatever was asked): nothing cropped.
+    if (await videotools.hasFfmpeg()) {
+      await waitFor('document.querySelector(".take .rtile img").naturalWidth > 0', 'picture loaded');
+      const own = await js('(i => i.naturalWidth / i.naturalHeight)(document.querySelector(".take .rtile img"))');
+      const done = await ratio('.take .rtile');
+      assert(near(done, own), `the finished tile has its picture's shape (${own.toFixed(3)}): ${done.toFixed(3)}`);
+    }
+    await choose('#aspect', aspect0); await choose('#resolution', res0);
   });
 
   await test('render: a render that lands takes its own tile\'s place (take and Your renders) and never switches the tab', async () => {
@@ -6167,6 +6254,73 @@ esac
     if (was) await choose('#wfpSelect', was);
   });
 
+  await test('⬇ Model files: a model that lives on Civitai: connect the account once, then ⬇ Get, checked against the file Civitai lists', async () => {
+    await click('.tabs button[data-view="create"]');
+    if (await visible('.dz-preview')) await click('#imageClear');
+    await click('.model-card[data-id="krea2-raw"]');
+    const was = (await visible('#wfpAddFirst')) ? '' : await value('#wfpSelect');
+    await click(was ? '#wfpAdd' : '#wfpAddFirst');
+    await waitFor('document.querySelector("#wfDialog").open', 'dialog open');
+    await click('.wf-tabs button[data-value="upload"]');
+    await setFiles('#wfFile', [civitaiWorkflowFile]);
+    await waitFor('!document.querySelector("#wfSetup").hidden', 'setup step');
+    await type('#wfName', 'From Civitai');
+    await click('#wfSave');
+    await toastText('is ready');
+    const got = path.join(comfyRoot, 'models', 'checkpoints', 'members_model.safetensors');
+    const section = `[...document.querySelectorAll("#mfList .mf-model")].find(s => s.querySelector("h3").textContent.includes("Krea 2 RAW"))`;
+    const row = `[...${section}.querySelectorAll("li")].find(li => li.textContent.includes("members_model"))`;
+    try {
+      await click('.tabs button[data-view="models"]');
+      if (!(await visible('#catalogFiles'))) await click('#backToModels'); // (a model was open: back to the list, where ⬇ Model files is)
+      await click('#catalogFiles');
+      await waitFor(`document.querySelector("#modelFilesDlg").open && ${row} && ${row}.textContent.includes("Needs a free Civitai account")`, 'the file says it needs a Civitai account', 10000);
+      assert(!(await js(`${row}.querySelector('[data-act="mf-get"]')`)), 'no ⬇ Get for it yet');
+      assert((await js(`${row}.querySelector(".mf-size").textContent`)).length > 0, `with the size Civitai lists: ${await js(`${row}.textContent`)}`);
+      assert(await js('document.querySelector("#mfHf").hidden'), 'nothing about Hugging Face: this one is Civitai\'s');
+      assert(!(await js('document.querySelector("#mfCivitai").hidden')) && (await text('#mfCivitai')).includes('Krea 2 RAW') && (await text('#mfCivitai')).includes('Connect Civitai'), `the dialog says which model waits and offers to connect: ${await text('#mfCivitai')}`);
+      await click('#mfCivitai [data-act="mf-cv-on"]');
+      await waitFor('document.querySelector("#mfCvKey")', 'the key field, with two steps');
+      assert((await text('#mfCivitai')).includes('Sign in to Civitai') && (await text('#mfCivitai')).includes('API Keys') && (await text('#mfCivitai')).includes("Saved only in Prompt Maker's data folder"), `the steps, and where the key stays: ${await text('#mfCivitai')}`);
+      await type('#mfCvKey', 'civitai_wrong_key_0000000');
+      await click('#mfCivitai [data-act="mf-cv-save"]');
+      await waitFor('(document.querySelector("#mfCivitai .mm-err")?.textContent || "").includes("didn\'t accept that key")', 'a wrong key is refused, in words');
+      assert(!(await fileExists(path.join(dataDir, 'civitai.json'))), 'and not kept');
+      await type('#mfCvKey', CIVITAI_KEY);
+      await click('#mfCivitai [data-act="mf-cv-save"]');
+      await toastText('Civitai connected as tester');
+      await waitFor(`${row} && ${row}.querySelector('[data-act="mf-get"]')`, 'now with ⬇ Get', 10000);
+      assert((await text('#mfCivitai')).includes('connected as tester'), `the box says who: ${await text('#mfCivitai')}`);
+      eq((await fs.stat(path.join(dataDir, 'civitai.json'))).mode & 0o777, 0o600, 'the key file is readable by its owner only');
+      await js(`${row}.querySelector('[data-act="mf-get"]').click()`);
+      await toastText('is in ComfyUI now');
+      await waitFor(`${row}.textContent.includes("✓ Here")`, 'here', 10000);
+      assert((await fs.readFile(got)).equals(civitaiBytes(1021)), 'the file Civitai lists is in ComfyUI\'s checkpoints folder, whole');
+      // Disconnected, a file that isn't here asks for the account again; nothing is fetched without it.
+      await fs.rm(got, { force: true });
+      await click('#mfCivitai [data-act="mf-cv-off"]');
+      await waitFor(`${row} && ${row}.textContent.includes("Needs a free Civitai account")`, 'Disconnect forgets it', 10000);
+      assert(!(await fileExists(path.join(dataDir, 'civitai.json'))), 'and the key file is gone');
+      const refused = await fetch(`${APP}/api/comfy/downloads`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: APP }, body: JSON.stringify({ name: 'members_model.safetensors', folder: 'checkpoints', url: `http://127.0.0.1:${COMFY_PORT}/api/download/models/1021?fileId=10210` }) }).then(r => r.json());
+      await waitFor(`fetch("/api/comfy/downloads").then(r => r.json()).then(l => l.find(d => d.id === ${JSON.stringify(refused.id)})?.state === "error")`, 'asked for anyway, it is refused', 8000);
+      const why = (await fetch(`${APP}/api/comfy/downloads`).then(r => r.json())).find(d => d.id === refused.id);
+      assert(why.needs === 'civitai' && why.error.includes('only to a signed-in account') && why.error.includes('⬇ Model files'), `and says why, and where to connect: ${why.error}`);
+      assert(!(await fileExists(got)), 'nothing was saved');
+      await click('#mfClose');
+    } finally {
+      await js('document.querySelector("#modelFilesDlg").close(); 1');
+      await js('fetch("/api/loras/civitai", { method: "DELETE" })');
+      await fs.rm(got, { force: true });
+    }
+    await click('.tabs button[data-view="create"]');
+    await click('#wfpEdit');
+    await waitFor('document.querySelector("#wfDialog").open && !document.querySelector("#wfSetup").hidden', 'editing it');
+    await click('#wfDelete');
+    await click('#wfDelete');
+    await toastText('Workflow removed');
+    if (was) await choose('#wfpSelect', was);
+  });
+
   await test('render: ComfyUI skipping part of a workflow stops the render, with its reasons', async () => {
     await type('#theme', 'SKIPOUT a red kite over the dunes');
     await click('#generateBtn');
@@ -6741,7 +6895,7 @@ esac
           }
           if (node.class_type === 'LoadImage') eq(node.inputs.image, 'example.png', `${model}/${f} loads no one's picture`);
         }
-        assert(w.models.every(m => /^https:\/\/huggingface\.co\//.test(m.url)), `${model}/${f}: every model file has a Hugging Face link`);
+        assert(w.models.every(m => /^https:\/\/huggingface\.co\//.test(m.url) || /^https:\/\/civitai\.com\/api\/download\/models\/\d+\?fileId=\d+$/.test(m.url)), `${model}/${f}: every model file has a Hugging Face link (or Civitai's, for a model that lives there only)`);
       }
     }
     assert(shippedCount > 0, 'a workflow ships');
@@ -6765,7 +6919,7 @@ esac
     await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE', headers: { Origin: APP } });
 
     // Every built-in model comes with its workflows, each added by itself, next to the ones you have.
-    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'qwen-image-edit', 'nemotron-image']) {
+    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'qwen-image-edit', 'nemotron-image', 'moss-image', 'dirty-moss']) {
       assert((await fs.readdir(path.join(dir, id)).catch(() => [])).length, `${id} ships with a workflow`);
     }
     const startersFile = path.join(dataDir, 'starters.json');

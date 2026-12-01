@@ -1548,13 +1548,14 @@ async function modelFiles(settings, { sizes = false, fresh = false } = {}) {
         }
       }
     }
+    for (const f of files.values()) if (models.sourceOf(f.url)) f.from = models.sourceOf(f.url); // (Civitai's: its own account box)
     if (files.size) out.push({ id: model.id, name: model.name, kind: model.kind, workflows: flows.filter(f => f.modelId === model.id).length, files: [...files.values()] });
   }
   if (sizes) {
     const got = await models.fileSizes(out.flatMap(m => m.files.filter(f => f.have !== true && f.download).map(f => f.url)), { fresh });
     for (const m of out) for (const f of m.files) Object.assign(f, f.url && f.have !== true && got[f.url] ? got[f.url] : { size: null, gated: false });
   }
-  return { comfy: Boolean(info), downloads: models.listDownloads(), huggingface: await models.hfStatus(), models: out };
+  return { comfy: Boolean(info), downloads: models.listDownloads(), huggingface: await models.hfStatus(), civitai: await loras.status(), models: out };
 }
 // The files of ⬇ Model files that are here and came from Hugging Face (one per file), with ComfyUI's model folders:
 // what the check for newer versions looks at. folders null: ComfyUI is off, or on another computer.
@@ -1571,6 +1572,27 @@ function comfyAnswered(settings, ok) {
   health.comfyOk = ok;
   if (came) adoptRenders(settings).catch(() => {});
   if (ok && (came || Date.now() - health.at > 10 * 60_000)) checkAllWorkflows(settings, { fresh: came }).catch(() => {});
+}
+
+// Settings → Loaded models lists ComfyUI's models per workflow: every workflow with the files it loads and when it
+// last rendered.
+const renderedAt = new Map(); // workflow id → time
+async function loadedFlows() {
+  // What each rendered last, as your renders say (a model and its Edit version load the same files: the one you
+  // used is the one named).
+  const last = new Map();
+  for (const e of await store.listHistory().catch(() => [])) for (const v of e.variations || []) for (const r of v.renders || []) {
+    const at = Date.parse(r.createdAt || '') || 0;
+    if (r.workflowId && at > (last.get(r.workflowId) || 0)) last.set(r.workflowId, at);
+  }
+  const out = [];
+  for (const sum of await wf.listWorkflows()) {
+    const w = await wf.getWorkflow(sum.id).catch(() => null);
+    if (!w) continue;
+    const model = await store.getModel(w.modelId).catch(() => null);
+    out.push({ id: w.id, name: w.name, modelName: model?.name || '', files: models.workflowFiles(w.prompt, null).map(f => f.file), usedAt: Math.max(renderedAt.get(w.id) || 0, last.get(w.id) || 0), nodes: Object.keys(w.prompt || {}).length });
+  }
+  return out;
 }
 
 // The size a render uses: the take's own (⚙ on the take), else the set's. Strings as the form sends them.
@@ -1670,7 +1692,7 @@ async function renderTake(req, res) {
   const fixedSeed = body.seed && typeof body.seed === 'object' && body.seed.mode === 'fixed' && Number.isSafeInteger(Number(body.seed.value)) && Number(body.seed.value) >= 0 ? Number(body.seed.value) : null;
   const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true });
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
-  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: entry.aspectRatio }, body.runId);
+  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
   if (body.runId) sendJson(res, 200, { runId: stream.runId, count, workflowName: workflow.name });
@@ -1703,11 +1725,13 @@ async function renderTake(req, res) {
         gpuMemory,
       }, info);
       const { prompt, applied, parts } = built;
+      if (applied.size) stream.job.aspectRatio = applied.size; // the shape its live tile takes: the size it renders at
       // Which LoRA files it used (size and date), so a file replaced under the same name later shows.
       loraFileInfo ??= await comfy.loraFiles(base, (applied.loras || []).map(l => l.name)).catch(() => ({}));
       if (applied.loras?.length) applied.loras = applied.loras.map(l => (loraFileInfo[l.name] ? { ...l, file: loraFileInfo[l.name] } : l));
       models.applyFixes(prompt, models.checkModels(prompt, info).fixes); // files ComfyUI keeps in a subfolder
       promptId = await comfy.queuePrompt(base, prompt, clientId);
+      renderedAt.set(workflow.id, Date.now());
       await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, text, clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
@@ -1860,7 +1884,7 @@ async function adoptRender(settings, promptId, rec) {
     return store.doneRendering(promptId);
   }
   const versionIndex = variation.versions[rec.versionIndex] ? rec.versionIndex : variation.versions.length - 1;
-  const stream = openRenderJob({ historyId: entry.id, index: rec.index, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: entry.aspectRatio });
+  const stream = openRenderJob({ historyId: entry.id, index: rec.index, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: rec.applied?.size || entry.aspectRatio });
   stream.send({ type: 'start', runId: stream.runId, count: 1, workflowName: rec.workflowName });
   const onAbort = () => comfy.cancel(base, promptId);
   stream.signal.addEventListener('abort', onAbort, { once: true });
@@ -2116,7 +2140,7 @@ async function route(req, res) {
     return sendJson(res, 200, await loadedModels(settings, { comfyHost: async () => {
       const local = services.isLocalUrl(settings.comfyUrl);
       return { local, restart: local && !comfyUpdating && ((await services.comfyAgeMs()) !== null || Boolean(await services.comfyProcess(settings.comfyUrl))) };
-    } }));
+    }, flows: loadedFlows }));
   }
   if (p === '/api/loaded-models/release' && m === 'POST') {
     await releaseModel(await store.getSettings(), await readBody(req));
