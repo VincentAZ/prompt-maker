@@ -199,6 +199,19 @@ fieldset legend { padding: 0 6px; }
 .llm-faces { display: flex; flex: none; align-self: start; margin: -3px -6px 0 0; }
 .llm-faces button { padding: 2px 2px; border: 0; background: none; font-size: 17px; line-height: 1; filter: grayscale(1); opacity: 0.4; }
 .llm-faces button.on, .llm-faces button:hover { filter: none; opacity: 1; transform: scale(1.15); }
+/* 📌 Your picks: the Brains you keep for a model. On a row of the Brain menu, on a Brain's card, beside the Brain in the top bar. */
+.llm-keep { flex: none; align-self: start; margin: -3px 0 0; padding: 2px 3px; border: 0; background: none; font-size: 16px; line-height: 1; filter: grayscale(1); opacity: 0.4; }
+.llm-keep.on, .llm-keep:hover { filter: none; opacity: 1; }
+.llm-keep.on { transform: scale(1.15); }
+.llm-kept { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--hot) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--hot) 8%, var(--panel)); color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.llm-kept:hover { border-color: var(--hot); }
+.llm-pick.kept span::before { content: "📌 "; }
+.brain-keep.on, .lb-brain-keep.on { border-color: color-mix(in srgb, var(--hot) 55%, var(--line)); background: color-mix(in srgb, var(--hot) 10%, var(--panel)); color: var(--text); }
+.brain-picks { margin: 0; font-size: 13px; color: var(--text-2); }
+.brain-picks b { color: var(--text); font-weight: 700; }
+.lb-brain-keep { padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 999px; background: none; color: var(--text-2); font: 700 12px var(--font); }
+.lb-brain-keep:hover { color: var(--text); border-color: var(--hot); }
+@media (max-width: 900px) { .llm-kept-label { display: none; } .llm-kept { padding: 4px 6px; } }
 .llm-list [role="option"].active { border-color: var(--line-2); background: var(--panel-3); }
 .llm-list [role="option"][aria-selected="true"] { border-color: color-mix(in srgb, var(--hot) 55%, var(--line)); background: color-mix(in srgb, var(--hot) 6%, var(--panel)); }
 .llm-list [role="option"][aria-selected="true"] .llm-option-check { border-color: var(--hot); background: var(--hot); color: var(--white); }
@@ -458,7 +471,8 @@ body.narrow .create .scroll-floor { display: none; }
 .size-advice { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 .size-advice b { font-weight: 700; color: var(--ok); }
 .size-advice.off b { color: var(--warn); }
-.size-advice .link-btn { margin-left: 2px; white-space: nowrap; }
+.size-advice .btn { display: inline-flex; margin: 4px 0 0 2px; padding: 4px 11px; font-size: 12.5px; vertical-align: middle; white-space: nowrap; border-color: color-mix(in srgb, var(--hot) 45%, var(--line)); color: var(--text); }
+.size-advice .btn:hover { border-color: var(--hot); }
 .dial.off-rec select { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .dial-note { font-style: normal; font-size: 12px; font-weight: 700; color: var(--m); margin-top: -2px; white-space: nowrap; }
 .seg { display: flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); }
@@ -767,7 +781,7 @@ body.narrow .error-card { --stick-top: calc(var(--topbar-h, 76px) + 8px); }
 .brain.current { border-color: var(--line-2); box-shadow: inset 3px 0 0 var(--hot); }
 .brain-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .brain-name { font-weight: 750; font-size: 15.5px; overflow-wrap: anywhere; }
-.brain-actions { margin-left: auto; display: flex; gap: 6px; }
+.brain-actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .brain-fit { margin: 0; font-size: 13px; color: var(--ok); }
 .brain-fit.muted { color: var(--muted); }
 .brain-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 20px; font-size: 13.5px; }

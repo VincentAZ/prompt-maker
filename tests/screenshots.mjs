@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker brains voices comfy-setup lms-setup model-files hugging-face ask desktop-shortcut   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files hugging-face ask desktop-shortcut   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files ask)
@@ -57,7 +57,7 @@ const steps = {
   async create() {
     await open(`${DEMO}/#create`);
     await js(`document.querySelector('.model-card[data-id="dirty-moss"]').click(); const shape = document.querySelector('#aspect'); shape.value = '1:1'; shape.dispatchEvent(new Event('change', { bubbles: true })); 1`);
-    if (await js(`document.querySelector('#resolution').selectedOptions[0]?.textContent`) !== 'Recommended · 1280×1280') throw new Error('Expected the recommended square size.');
+    if (await js(`document.querySelector('#resolution').selectedOptions[0]?.textContent`) !== '★ Recommended · 1280×1280') throw new Error('Expected the recommended square size.');
     await sleep(1200);
     await js(`document.querySelector('#theme').value=''; document.querySelector('#theme').dispatchEvent(new Event('input',{bubbles:true})); 1`);
     await js("document.querySelector('#tabRenders').click(); 1");
@@ -131,6 +131,18 @@ const steps = {
     await open(`${DEMO}/#create`);
     await js("document.querySelector('#llmPick').click(); const sort = document.querySelector('#llmSort'); sort.value = 'creator'; sort.dispatchEvent(new Event('change', { bubbles: true })); 1");
     await sleep(500); await shot('brain-picker');
+  },
+  // 📌 Your picks: a Brain kept for the model on Create leads the menu. The pick is let go again afterwards.
+  async ['your-picks']() {
+    await open(`${DEMO}/#create`);
+    await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); document.querySelector('#llmPick').click(); const sort = document.querySelector('#llmSort'); sort.value = 'smart'; sort.dispatchEvent(new Event('change', { bubbles: true })); 1`);
+    await sleep(300);
+    const pin = `document.querySelector('#llmList [data-id="mock/thinker"] [data-keep]')`;
+    await js(`${pin}.click(); 1`); await sleep(700);
+    if (!await js(`[...document.querySelectorAll('#llmList .grp')].some(g => g.textContent === '📌 Your picks for Krea 2 RAW')`)) throw new Error('Expected the Your picks group.');
+    await js(`document.querySelector('#toast').hidden = true; 1`);
+    await shot('your-picks');
+    await js(`${pin}.click(); 1`); await sleep(500);
   },
   async brains() {
     await open(`${DEMO}/#brains`);

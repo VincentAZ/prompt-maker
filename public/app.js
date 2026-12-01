@@ -491,14 +491,14 @@ function sizeChoices(m, aspect) {
   return picked.sort((a, b) => a[0] * a[1] - b[0] * b[1]).map(([w, h]) => `${w}×${h}`);
 }
 
-// A size in plain words: "Full HD · 1920×1080", "Large · 1248×1248" (Small, Standard, Large, Extra large, Huge, Giant). "768p" and the like stay as they are.
+// A size in plain words: "Full HD · 1920×1080", "Large · 1248×1248" (Small, Medium, Large, Extra large, Huge, Giant; "Recommended" is the only word that means "use this one"). "768p" and the like stay as they are.
 const VIDEO_SIZES = { '1280×720': 'HD', '1920×1080': 'Full HD', '2560×1440': '2K', '3840×2160': '4K' };
 function sizeName(size, model) {
   const [w, h] = (/^(\d+)×(\d+)$/.exec(size) || []).slice(1).map(Number);
   if (!w) return size;
   const named = VIDEO_SIZES[`${w}×${h}`] || VIDEO_SIZES[`${h}×${w}`];
   const mp = (w * h) / (1024 * 1024);
-  const word = named || (mp < 0.75 ? 'Small' : mp < 1.25 ? 'Standard' : mp < 1.75 ? 'Large' : mp < 2.5 ? 'Extra large' : mp < 3.5 ? 'Huge' : 'Giant');
+  const word = named || (mp < 0.75 ? 'Small' : mp < 1.25 ? 'Medium' : mp < 1.75 ? 'Large' : mp < 2.5 ? 'Extra large' : mp < 3.5 ? 'Huge' : 'Giant');
   return `${word} · ${size}`;
 }
 
@@ -542,7 +542,8 @@ function sizeOptionsHtml(m, choices, own, current, best) {
   if (!best) return named(choices) + yours;
   const others = choices.filter(v => v !== best);
   const outside = others.filter(v => ['small', 'big'].includes(sizeVerdict(m, v)));
-  return opt(best, `Recommended · ${best}`)
+  // The recommendation gets a heading of its own, as heavy as the ones below it, and a star that shows in the closed menu too.
+  return group(`${m.maker} recommends`, opt(best, `★ Recommended · ${best}`))
     + group(outside.length ? 'Also in range' : 'Other sizes', named(others.filter(v => !outside.includes(v))))
     + group(`Outside ${m.maker}’s range`, named(outside))
     + group('Your sizes', yours);
@@ -558,7 +559,7 @@ function renderSizeAdvice() {
   el.classList.toggle('off', off);
   const warning = off ? `<b>${verdict === 'big' ? 'Bigger' : 'Smaller'} than ${esc(m.maker)} recommends.</b> ${verdict === 'big' ? 'It can repeat or stretch things.' : 'It can lose fine detail.'}` : '';
   const resized = verdict === 'shrunk' ? `Drawn at the size ${esc(m.maker)} recommends, then shrunk to this size.` : '';
-  const use = !field.hidden && best && best !== sel.value ? `<button type="button" class="link-btn" data-size="${esc(best)}">Use recommended · ${esc(best)}</button>` : '';
+  const use = !field.hidden && best && best !== sel.value ? `<button type="button" class="btn small" data-size="${esc(best)}">★ Use recommended · ${esc(best)}</button>` : '';
   el.innerHTML = [warning || resized, use].filter(Boolean).join(' ');
   el.hidden = !el.innerHTML;
 }
@@ -1308,11 +1309,14 @@ function renderLlmSelect() {
   const model = currentModel();
   const suggested = suggestedBrains(model, Boolean(state.image));
   const reasons = new Map(suggested.map(x => [x.m.id, x.why]));
-  const rest = state.llms.filter(m => !reasons.has(m.id));
+  const picks = keptBrains(model);
+  for (const m of picks) reasons.delete(m.id);
+  const rest = state.llms.filter(m => !reasons.has(m.id) && !picks.includes(m));
   sel.innerHTML =
     '<option value="">Use LM Studio\'s loaded model</option>' +
     (current && !known ? `<option value="${esc(current)}">${esc(current)} (missing)</option>` : '') +
-    group(`Suggested for ${model?.name}`, suggested.map(x => x.m), m => ` — ${reasons.get(m.id)}`) +
+    group(`📌 Your picks for ${model?.name}`, picks) +
+    group(`Suggested for ${model?.name}`, suggested.filter(x => reasons.has(x.m.id)).map(x => x.m), m => ` — ${reasons.get(m.id)}`) +
     group('Loaded now', rest.filter(m => !m.cloud && m.loaded)) +
     group('Vision models 👁 (can see images)', rest.filter(m => !m.cloud && !m.loaded && m.vision)) +
     group('Text-only models', rest.filter(m => !m.cloud && !m.loaded && !m.vision)) +
@@ -1441,6 +1445,14 @@ function renderLlmPick() {
   $('#llmPickName').textContent = !state.llmOk ? (current ? m?.name || current : state.appDown ? 'Not connected' : 'LM Studio offline')
     : !current ? (selectedLlm() ? `Automatic · ${brainDisplayName(selectedLlm())}` : 'Choose a Brain')
     : m ? `${m.cloud ? '☁️ ' : ''}${brainDisplayName(m)}` : `${current} (missing)`;
+  // 📌 Your pick: shown when you keep Brains for the model on Create and the one in use isn't among them.
+  const model = currentModel();
+  const picks = state.llmOk && model && !wordForWord(model) ? keptBrains(model) : [];
+  const hint = $('#llmKept');
+  hint.hidden = !picks.length || picks.some(x => x.id === brain?.id);
+  if (!hint.hidden) hint.title = picks.length === 1 ? `Your pick for ${model.name}: ${brainDisplayName(picks[0])}. Click to use it.` : `You keep ${picks.length} Brains for ${model.name}. Click to choose one.`;
+  if (!hint.hidden) hint.setAttribute('aria-label', hint.title); // (its words are hidden on a narrow window)
+  $('#llmPick').classList.toggle('kept', Boolean(brain && picks.includes(brain)));
   if (!$('#llmMenu').hidden) renderLlmMenu();
 }
 
@@ -1552,11 +1564,13 @@ function llmMenuGroups(q, suggested) {
       { title: 'Not used yet', items: others.filter(m => !lastUsedAt(m)).sort(byName) },
     ];
   }
-  const fitting = suggested.filter(x => others.includes(x.m));
-  const ids = new Set(fitting.map(x => x.m.id));
+  const picks = keptBrains(currentModel()).filter(m => others.includes(m));
+  const fitting = suggested.filter(x => others.includes(x.m) && !picks.includes(x.m));
+  const ids = new Set([...picks, ...fitting.map(x => x.m)].map(m => m.id));
   const rest = others.filter(m => !ids.has(m.id));
   return [
     ...head,
+    { title: `📌 Your picks for ${currentModel()?.name}`, items: picks },
     { title: `Suggested for ${currentModel()?.name}`, items: fitting.map(x => x.m) },
     { title: 'Loaded now', items: rest.filter(m => !m.cloud && m.loaded) },
     { title: 'Vision 👁 (can see images)', items: rest.filter(m => !m.cloud && !m.loaded && m.vision) },
@@ -1570,6 +1584,27 @@ function llmMenuGroups(q, suggested) {
 function llmFaces(m) {
   const rating = Number(m.rating || 0);
   return `<span class="llm-faces" role="group" aria-label="Your rating for ${esc(m.name)}">${BRAIN_RATINGS.filter(([v]) => v).map(([v, label]) => `<button type="button" tabindex="-1" data-rate="${v}" class="${rating === v ? 'on' : ''}" aria-pressed="${rating === v}" title="${esc(label)}${rating === v ? ' (click again to remove)' : ''}">${label.slice(0, 2)}</button>`).join('')}</span>`;
+}
+
+// 📌 on a Brain's row: keep it for the model on Create, or let it go. Kept Brains lead the menu for that model.
+function llmKeepButton(m) {
+  const model = currentModel();
+  if (!model) return '';
+  const on = isKept(m, model);
+  return `<button type="button" tabindex="-1" class="llm-keep${on ? ' on' : ''}" data-keep aria-pressed="${on}" aria-label="Keep ${esc(m.name)} for ${esc(model.name)}" title="${on ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep for ${esc(model.name)}: it stays at the top of this menu whenever you make something with ${esc(model.name)}`}">📌</button>`;
+}
+
+async function keepLlmInMenu(btn) {
+  const m = llmById(btn.closest('[role="option"]')?.dataset.id);
+  const model = currentModel();
+  if (!m || !model) return;
+  try {
+    await keepBrain(m, model, !isKept(m, model));
+    setLlmActive(Math.max(0, $$('#llmList [role="option"]').findIndex(o => o.dataset.id === m.id))); // it moved: stay on it
+  } catch (err) {
+    toast(err.message, true);
+  }
+  $('#llmSearch').focus();
 }
 
 async function rateLlmInMenu(btn) {
@@ -1621,7 +1656,7 @@ function renderLlmMenu() {
     const provider = m.id ? (m.cloud || 'LM Studio') : '';
     const badges = [provider, m.id && writesDarkScenes(m) && 'Dark scenes'].filter(Boolean)
       .map((text, k) => `<span class="llm-meta${k === 0 ? ' provider' : ''}">${esc(text)}</span>`).join('');
-    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${m.id ? llmFaces(m) : ''}</li>`;
+    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${m.id ? llmKeepButton(m) + llmFaces(m) : ''}</li>`;
   };
   const html = llmMenuGroups(q, suggested).filter(g => g.items.length)
     .map(g => (g.title ? `<li class="grp" role="presentation">${esc(g.title)}</li>` : '') + g.items.map(option).join('')).join('');
@@ -1664,6 +1699,12 @@ function pickLlm(id) {
 }
 
 $('#llmPick').addEventListener('click', () => ($('#llmMenu').hidden ? openLlmMenu() : closeLlmMenu()));
+// 📌 Your pick: one pick is used at once; with several, the menu opens on them.
+$('#llmKept').addEventListener('click', () => {
+  const picks = keptBrains(currentModel());
+  if (picks.length === 1) setBrain(picks[0].id);
+  else openLlmMenu();
+});
 $('#llmSearch').addEventListener('input', () => {
   llmActive = 0;
   renderLlmMenu();
@@ -1690,6 +1731,8 @@ $('#llmBox').addEventListener('focusout', e => {
   if (e.relatedTarget && !$('#llmBox').contains(e.relatedTarget)) closeLlmMenu({ focus: false });
 });
 $('#llmList').addEventListener('click', e => {
+  const keep = e.target.closest('button[data-keep]');
+  if (keep) return keepLlmInMenu(keep);
   const star = e.target.closest('button[data-rate]');
   if (star) return rateLlmInMenu(star);
   const el = e.target.closest('[role="option"]');
@@ -1806,6 +1849,20 @@ function brainFit(m, model) {
     : r.takes ? `wrote ${r.takes} take${r.takes > 1 ? 's' : ''}` : '';
   // solid: enough of your own renders to call it good, not one lucky try.
   return { score, why, proven: Boolean(r.fav || r.rendered || k.fav || k.rendered), solid: Boolean(r.fav || k.fav || (r.rendered || 0) + (k.rendered || 0) >= 3) };
+}
+
+// ---------- 📌 Your picks ----------
+// A Brain you keep for a model: your own word that it writes well for it, apart from what the app works out from
+// your runs. Your picks lead the Brain menu whenever that model is on Create, and one click brings one back.
+const isKept = (m, model) => Boolean(model && m?.keptFor?.includes(model.id));
+// Your picks for a model: the best rated first, then by name.
+const keptBrains = model => (model ? state.llms.filter(m => isKept(m, model)).sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0) || byName(a, b)) : []);
+async function keepBrain(m, model, on) {
+  Object.assign(m, await api('/api/brains', { method: 'PUT', body: { id: m.id, keep: { model: model.id, on } } }));
+  renderLlmSelect();
+  renderBrains();
+  toast(on ? `📌 ${brainDisplayName(m)} is your pick for ${model.name}: it leads the Brain menu for that model` : `${brainDisplayName(m)} is no longer your pick for ${model.name}`);
+  return m;
 }
 
 // Up to 3 Brains worth suggesting for a model, best first (only ones that see images when there's an image).
@@ -6552,7 +6609,7 @@ function renderBrains() {
   const q = $('#brainSearch').value.trim();
   renderBrainSortButtons('.brain-sort button', brainSort, brainSortDirection);
   const order = {
-    fit: (a, b) => (b.m.id === inUse) - (a.m.id === inUse) || b.fit.score - a.fit.score || (b.m.stats?.runs || 0) - (a.m.stats?.runs || 0) || byName(a.m, b.m),
+    fit: (a, b) => (b.m.id === inUse) - (a.m.id === inUse) || isKept(b.m, model) - isKept(a.m, model) || b.fit.score - a.fit.score || (b.m.stats?.runs || 0) - (a.m.stats?.runs || 0) || byName(a.m, b.m),
     recent: (a, b) => byBrainSort('recent', brainSortDirection)(a.m, b.m),
     name: (a, b) => byBrainSort('name', brainSortDirection)(a.m, b.m),
     creator: (a, b) => byBrainSort('creator', brainSortDirection)(a.m, b.m),
@@ -6566,7 +6623,7 @@ function renderBrains() {
     .map(m => ({ m, fit: brainFit(m, model) }))
     .sort(order);
   // Ranked by fit, Brains with no record yet wait in a fold; searching or sorting another way shows them all.
-  const fresh = brainSort === 'fit' && !q && !isFiltered(brainFilter) ? ranked.filter(x => isNewBrain(x.m) && x.m.id !== inUse) : [];
+  const fresh = brainSort === 'fit' && !q && !isFiltered(brainFilter) ? ranked.filter(x => isNewBrain(x.m) && x.m.id !== inUse && !isKept(x.m, model)) : [];
   $('#brainList').innerHTML = ranked.filter(x => !fresh.includes(x)).map(x => brainCard(x.m, x.fit, model, inUse, q)).join('');
   $('#brainListNew').innerHTML = fresh.map(x => brainCard(x.m, x.fit, model, inUse)).join('');
   $('#brainsNew').hidden = !fresh.length;
@@ -6607,6 +6664,8 @@ function brainCard(m, fit, model, inUse, q = '') {
   };
   const checking = state.brainCheck?.id === m.id;
   const note = thinkNote(m);
+  const kept = isKept(m, model);
+  const picks = (m.keptFor || []).map(modelById).filter(x => x && x !== model); // the other models you keep it for (the button says this one)
   return `<li class="brain${m.id === inUse ? ' current' : ''}" data-id="${esc(m.id)}">
     <div class="brain-head">
       <span class="brain-name">${highlight(m.name, q)}</span>
@@ -6618,12 +6677,14 @@ function brainCard(m, fit, model, inUse, q = '') {
       ${size ? `<span class="muted small">${esc(size)}</span>` : ''}${(fit => (fit ? `<span class="muted small brain-size"><i class="fit-dot ${fit.level}" aria-hidden="true"></i>${esc(fit.text)}</span>` : ''))(brainCardFit(m))}
       ${lastUsedAt(m) ? `<span class="muted small">· used ${timeAgo(lastUsedAt(m))}</span>` : ''}
       <span class="brain-actions">
+        ${model ? `<button type="button" class="btn small brain-keep${kept ? ' on' : ''}" data-act="keep" aria-pressed="${kept}" title="${kept ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep this Brain for ${esc(model.name)}: it stays at the top of the Brain menu whenever you make something with ${esc(model.name)}`}">📌 ${kept ? 'Your pick for' : 'Keep for'} ${esc(model.name)}</button>` : ''}
         <button type="button" class="btn small" data-act="system-prompt" aria-haspopup="dialog">System prompt</button>
         ${m.id === inUse ? '' : '<button type="button" class="btn small" data-act="use">▶ Use</button>'}
         ${checking ? '<button type="button" class="btn small" data-act="stop">■ Stop</button>'
           : `<button type="button" class="btn small" data-act="check" title="Loads it in LM Studio (unloading the model there now), writes an image and a video prompt${m.vision !== false ? ' and looks at a test image' : ''}"${state.brainCheck ? ' disabled' : ''}>⚡ Quick check</button>`}
       </span>
     </div>
+    ${picks.length ? `<p class="brain-picks">📌 ${kept ? 'Also your' : 'Your'} pick for ${picks.map(x => `<b>${esc(x.name)}</b>`).join(', ')}</p>` : ''}
     ${fit.why ? `<p class="brain-fit${fit.proven ? '' : ' muted'}">${fit.proven && fit.solid ? `✓ Good for ${esc(model.name)}: ` : `For ${esc(model.name)}: `}${esc(fit.why)}</p>` : ''}
     <div class="brain-facts">
       <div><span class="k">Your rating</span><select data-act="rating" aria-label="Rating for ${esc(m.name)}">${brainRatingOptions(m)}</select></div>
@@ -6672,7 +6733,11 @@ $('#brainsPane').addEventListener('click', e => {
   const id = b?.closest('.brain')?.dataset.id;
   if (!id) return;
   if (b.dataset.act === 'use') setBrain(id);
-  else if (b.dataset.act === 'system-prompt') openSystemPrompt('brain', llmById(id));
+  else if (b.dataset.act === 'keep') {
+    const model = modelById($('#brainTarget').value);
+    const m = llmById(id);
+    if (m && model) keepBrain(m, model, !isKept(m, model)).catch(err => toast(err.message, true));
+  } else if (b.dataset.act === 'system-prompt') openSystemPrompt('brain', llmById(id));
   else if (b.dataset.act === 'check') quickCheck(id);
   else if (b.dataset.act === 'stop') stopQuickCheck();
 });
@@ -11932,10 +11997,13 @@ function brainForRender(entry, render, takeIndex) {
   return { name, model };
 }
 
-function brainFactHtml(brain) {
+function brainFactHtml(brain, model) {
   if (!brain.model) return esc(brain.name);
   const m = brain.model;
-  return `<span class="lb-brain"><a href="#brains" data-lb-brain="${esc(m.id)}" title="Open ${esc(m.name)} on the Brains page">${esc(brain.name)}</a><label><span class="sr-only">Your rating for ${esc(m.name)}</span><select class="lb-brain-rating" data-lb-brain-rating aria-label="Rating for ${esc(m.name)}">${brainRatingOptions(m)}</select></label></span>`;
+  const kept = isKept(m, model);
+  // 📌 Like what it wrote? Keep this Brain for the model the prompt was written for.
+  const keep = model ? `<button type="button" class="lb-brain-keep${kept ? ' on' : ''}" data-lb-brain-keep aria-pressed="${kept}" title="${kept ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep this Brain for ${esc(model.name)}: it stays at the top of the Brain menu whenever you make something with ${esc(model.name)}`}">📌 ${kept ? 'Your pick for' : 'Keep for'} ${esc(model.name)}</button>` : '';
+  return `<span class="lb-brain"><a href="#brains" data-lb-brain="${esc(m.id)}" title="Open ${esc(m.name)} on the Brains page">${esc(brain.name)}</a><label><span class="sr-only">Your rating for ${esc(m.name)}</span><select class="lb-brain-rating" data-lb-brain-rating aria-label="Rating for ${esc(m.name)}">${brainRatingOptions(m)}</select></label>${keep}</span>`;
 }
 
 function openBrainFromLightbox(m) {
@@ -11976,7 +12044,7 @@ function lbRender() {
   $('#lbPrev').disabled = $('#lbNext').disabled = lb.items.length < 2;
   const facts = [
     ['Model', renderModel.name],
-    ['Brain', brainFactHtml(brain), true],
+    ['Brain', brainFactHtml(brain, modelById(entry.modelId)), true],
     entry.source ? ['From', takeLabel(entry.source)] : null,
     ['Workflow', render.workflowName],
     entry.line?.text ? ['Says', `“${entry.line.text}”${entry.line.voice?.name ? ` · 🎙 ${entry.line.voice.name}` : ''}`] : null,
@@ -12039,6 +12107,18 @@ function lbRender() {
   $('[data-lb-brain]', $('#lbInfo'))?.addEventListener('click', e => {
     e.preventDefault();
     openBrainFromLightbox(brain.model);
+  });
+  $('[data-lb-brain-keep]', $('#lbInfo'))?.addEventListener('click', async () => {
+    const model = modelById(entry.modelId);
+    try {
+      await keepBrain(brain.model, model, !isKept(brain.model, model));
+      if (!$('#lightbox').hidden && lb.items[lb.index]?.render.id === render.id) {
+        lbRender();
+        $('[data-lb-brain-keep]', $('#lbInfo'))?.focus();
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
   });
   $('[data-lb-brain-rating]', $('#lbInfo'))?.addEventListener('change', async e => {
     const select = e.currentTarget;

@@ -648,7 +648,7 @@ esac
     assert(!(await js('document.querySelector("#writingOptions").open')), 'precise dials start folded');
     eq(await text('#genLabel'), 'Write prompt', 'review is the safe existing default');
     assert(await visible('#resolution'), 'Size sits in view, next to Shape');
-    eq(await text('#resolution option:checked'), 'Standard · 1024×1024', 'it starts on the model\'s usual size, in plain words');
+    eq(await text('#resolution option:checked'), 'Medium · 1024×1024', 'it starts on the model\'s usual size, in plain words');
     eq(await js('[...document.querySelectorAll("#resolution option")].map(o => o.value).join("|")'), '736×736|1024×1024|1248×1248|1440×1440|1760×1760|2048×2048|__custom', 'small to about 4 megapixels, all square, then your own');
     await choose('#aspect', '16:9');
     eq(await value('#resolution'), '1344×768', 'the size follows the shape, the model\'s own first');
@@ -770,21 +770,26 @@ esac
     assert(!(await text('#resolution')).includes('Recommended') && !(await visible('#sizeAdvice')), 'no recommendation without published guidance');
     await pick('dirty-moss');
     await choose('#aspect', '1:1');
-    eq(await first(), 'Recommended · 1280×1280', 'the square menu leads with one concrete choice');
+    eq(await first(), '★ Recommended · 1280×1280', 'the square menu leads with one concrete choice');
+    eq(await js('document.querySelector("#resolution").firstElementChild.label'), 'Sateluco recommends', 'under a heading of its own, like the groups below it');
+    assert(!(await text('#resolution')).includes('Standard'), 'no size is called Standard: only Recommended means "use this one"');
     eq(await text('#resolution option:checked'), await first(), 'the recommendation follows the shape');
     eq(await js('[...document.querySelector("#resolution").options].filter(o => o.value === "1280×1280").length'), 1, 'the size appears only once');
     await choose('#resolution', '2048×2048');
     await pick('moss-image');
     await pick('dirty-moss');
     eq(await value('#resolution'), '2048×2048', 'a saved alternative stays selected');
-    eq(await text('#sizeAdvice button'), 'Use recommended · 1280×1280', 'the recommended size is visible even with the menu closed');
+    eq(await text('#sizeAdvice button'), '★ Use recommended · 1280×1280', 'the recommended size is visible even with the menu closed');
+    assert(await js('document.querySelector("#sizeAdvice button").classList.contains("btn")'), 'as a button, not a line of small text');
+    await shot('size-use-recommended');
     await click('#sizeAdvice button');
     eq(await value('#resolution'), '1280×1280', 'one click restores the recommended pick');
     assert(!(await visible('#sizeAdvice')), 'the shortcut disappears once selected');
     await choose('#aspect', '4:5');
-    eq(await text('#resolution option:checked'), 'Recommended · 1152×1440', 'portrait gets its own model preset');
+    eq(await text('#resolution option:checked'), '★ Recommended · 1152×1440', 'portrait gets its own model preset');
     await pick('moss-image');
-    eq(await first(), 'Recommended · 1024×1024', 'MOSS starts at its own default');
+    eq(await first(), '★ Recommended · 1024×1024', 'MOSS starts at its own default');
+    eq(await text('#resolution option:checked'), await first(), 'a model you have not set a size for starts on its recommended size');
     eq(await js(`Array.from(document.querySelector('#resolution optgroup[label="Also in range"]').children, o => o.value).join("|")`), '1248×1248|1440×1440', 'the other in-range sizes are still available');
     for (const [size, warning] of [['2048×2048', 'Bigger'], ['736×736', 'Smaller']]) {
       await choose('#resolution', size);
@@ -793,7 +798,8 @@ esac
       eq(await value('#resolution'), '1024×1024', 'both shortcuts use the same first choice');
     }
     await pick('minimax-h3-image');
-    eq(await first(), 'Recommended · 2048×2048', 'a model with smaller exports starts with its native size');
+    eq(await first(), '★ Recommended · 2048×2048', 'a model with smaller exports starts with its native size');
+    eq(await text('#resolution option:checked'), await first(), 'and that size is the one picked');
     await choose('#resolution', '1024×1024');
     assert((await text('#sizeAdvice')).includes('Drawn at the size MiniMax recommends'), 'a small export explains the resize');
     await click('#sizeAdvice button');
@@ -4146,6 +4152,91 @@ esac
     assert(!(await js('document.querySelector("#brainList .brain:last-child .brain-creator")')), 'unknown creator cards stay last');
     await click('.brain-sort button[data-sort="fit"]');
     await click('.tabs button[data-view="models"]');
+  });
+
+  await test('your picks: keep a Brain for a model, find it first in the menu, get back to it in one click', async () => {
+    const pick = async id => { await js(`document.querySelector('.model-card[data-id="${id}"]').click()`); await sleep(200); };
+    const keptFor = id => fetch(`${APP}/api/llms`).then(r => r.json()).then(r => r.models.find(m => m.id === id).keptFor.join());
+    const groups = () => js('[...document.querySelectorAll("#llmList .grp")].map(g => g.textContent)');
+    await click('.tabs button[data-view="create"]');
+    await pick('krea2-raw');
+    eq(await value('#llmSelect'), 'mock/vision-8b', 'starts on the vision Brain');
+    assert(!(await visible('#llmKept')), 'no pick yet, so nothing in the top bar');
+
+    // 📌 on a row keeps that Brain for the model on Create, without picking it
+    await click('#llmPick');
+    await choose('#llmSort', 'smart');
+    assert(!(await groups()).some(g => g.startsWith('📌')), 'no picks group before the first pick');
+    eq(await js('document.querySelector(\'#llmList [data-id="mock/text-only"] [data-keep]\').getAttribute("aria-pressed")'), 'false', 'every row has a pin, off');
+    await click('#llmList [data-id="mock/text-only"] [data-keep]');
+    await toastText('📌 Mock Text 7B is your pick for Krea 2 RAW');
+    eq(await keptFor('mock/text-only'), 'krea2-raw', 'saved in the data folder');
+    assert(await visible('#llmMenu'), 'keeping leaves the menu open');
+    eq(await value('#llmSelect'), 'mock/vision-8b', 'keeping does not pick the Brain');
+    assert((await groups()).includes('📌 Your picks for Krea 2 RAW'), `your picks get their own group: ${await groups()}`);
+    eq(await js('[...document.querySelectorAll("#llmList .grp")].find(g => g.textContent.startsWith("📌")).nextElementSibling.dataset.id'), 'mock/text-only', 'with the kept Brain in it');
+    assert((await groups()).findIndex(g => g.startsWith('📌')) < ((await groups()).findIndex(g => g.startsWith('Suggested')) + 1 || 99), 'ahead of the suggestions');
+    eq(await js('document.querySelector(\'#llmList [data-id="mock/text-only"] [data-keep]\').getAttribute("aria-pressed")'), 'true', 'its pin is on');
+    eq(await js('document.activeElement.id'), 'llmSearch', 'focus back in the search box');
+    eq(await js('document.querySelector("#llmSelect optgroup").label'), '📌 Your picks for Krea 2 RAW', 'first in the plain list too');
+    await shot('picks-menu');
+    await press('Escape');
+
+    // the top bar offers the pick while another Brain is in use: one click
+    assert(await visible('#llmKept'), 'Your pick shows beside the Brain');
+    assert((await js('document.querySelector("#llmKept").title')).includes('Your pick for Krea 2 RAW: Mock Text 7B'), 'and names it');
+    await shot('picks-topbar');
+    await click('#llmKept');
+    await toastText('Brain: Mock Text 7B');
+    eq(await value('#llmSelect'), 'mock/text-only', 'one click uses it');
+    assert(!(await visible('#llmKept')), 'nothing to offer once it is in use');
+    assert(await js('document.querySelector("#llmPick").classList.contains("kept")'), 'the Brain in use carries the pin');
+
+    // picks belong to one model
+    await pick('ltx-2-3');
+    assert(!(await js('document.querySelector("#llmPick").classList.contains("kept")')) && !(await visible('#llmKept')), 'another model has its own picks');
+    await click('#llmPick');
+    assert(!(await groups()).some(g => g.startsWith('📌')), 'no picks group for a model with none');
+    eq(await js('document.querySelector(\'#llmList [data-id="mock/text-only"] [data-keep]\').getAttribute("aria-pressed")'), 'false', 'and its pin is off there');
+    await press('Escape');
+
+    // the Brains page: keep from a card, for the model in Best for
+    await click('.tabs button[data-view="brains"]');
+    await type('#brainSearch', '');
+    await choose('#brainTarget', 'krea2-raw');
+    await js('document.querySelector("#brainsNew").open = true');
+    eq(await text('.brain[data-id="mock/text-only"] [data-act="keep"]'), '📌 Your pick for Krea 2 RAW', 'the card of a kept Brain says so on its button');
+    eq(await count('.brain[data-id="mock/text-only"] .brain-picks'), 0, 'once, not twice');
+    eq(await text('.brain[data-id="mock/thinker"] [data-act="keep"]'), '📌 Keep for Krea 2 RAW', 'other cards offer it');
+    await click('.brain[data-id="mock/thinker"] [data-act="keep"]');
+    await toastText('📌 Mock Thinker 9B is your pick for Krea 2 RAW');
+    eq(await keptFor('mock/thinker'), 'krea2-raw', 'saved');
+    eq(await js('[...document.querySelectorAll("#brainList .brain")].slice(0, 2).map(b => b.dataset.id).join()'), 'mock/text-only,mock/thinker', 'your picks lead Best fit, after the Brain in use');
+    await js('document.querySelector(\'.brain[data-id="mock/text-only"]\').scrollIntoView({ block: "start" })');
+    await shot('picks-brains');
+    await choose('#brainTarget', 'ltx-2-3');
+    eq(await text('.brain[data-id="mock/thinker"] [data-act="keep"]'), '📌 Keep for LTX 2.3', 'the button follows Best for');
+    eq(await text('.brain[data-id="mock/thinker"] .brain-picks'), '📌 Your pick for Krea 2 RAW', 'and the card still names the other models it is kept for');
+
+    // two picks: the top bar opens the menu on them
+    await click('.brain[data-id="mock/vision-8b"] button[data-act="use"]');
+    await toastText('Brain: Mock Vision 8B');
+    await click('.tabs button[data-view="create"]');
+    await pick('krea2-raw');
+    assert((await js('document.querySelector("#llmKept").title')).includes('You keep 2 Brains for Krea 2 RAW'), 'two picks: it says so');
+    await click('#llmKept');
+    assert(await visible('#llmMenu'), 'and opens the menu');
+    eq(await js('(g => [g.nextElementSibling.dataset.id, g.nextElementSibling.nextElementSibling.dataset.id].sort().join())([...document.querySelectorAll("#llmList .grp")].find(g => g.textContent.startsWith("📌")))'), 'mock/text-only,mock/thinker', 'both picks lead it');
+
+    // let them go
+    await click('#llmList [data-id="mock/thinker"] [data-keep]');
+    await toastText('Mock Thinker 9B is no longer your pick for Krea 2 RAW');
+    await click('#llmList [data-id="mock/text-only"] [data-keep]');
+    await toastText('Mock Text 7B is no longer your pick for Krea 2 RAW');
+    eq(await keptFor('mock/text-only') + (await keptFor('mock/thinker')), '', 'nothing kept');
+    assert(!(await groups()).some(g => g.startsWith('📌')), 'the group is gone');
+    await press('Escape');
+    assert(!(await visible('#llmKept')), 'and so is the top bar button');
   });
 
   await test('workflows: upload an API file, pick between two, export, delete', async () => {
@@ -8130,6 +8221,12 @@ esac
     await choose('#lbInfo [data-lb-brain-rating]', '2');
     await waitFor(`fetch('/api/llms').then(r=>r.json()).then(r=>r.models.find(m=>m.id==='mock/thinker').rating===2)`, 'viewer saves the changed Brain rating');
     eq(await value('#lbInfo [data-lb-brain-rating]'), '2', 'changed Brain rating stays in the viewer');
+    assert((await text('#lbInfo [data-lb-brain-keep]')).startsWith('📌 Keep for '), 'the viewer offers to keep this Brain for the model');
+    await click('#lbInfo [data-lb-brain-keep]');
+    await waitFor(`fetch('/api/llms').then(r=>r.json()).then(r=>r.models.find(m=>m.id==='mock/thinker').keptFor.length===1)`, 'the viewer saves the pick');
+    await waitFor('document.querySelector("#lbInfo [data-lb-brain-keep]")?.getAttribute("aria-pressed") === "true" && document.querySelector("#lbInfo [data-lb-brain-keep]").textContent.startsWith("📌 Your pick for ")', 'and shows it');
+    await click('#lbInfo [data-lb-brain-keep]');
+    await waitFor(`fetch('/api/llms').then(r=>r.json()).then(r=>r.models.find(m=>m.id==='mock/thinker').keptFor.length===0)`, 'the same button lets it go');
     const first = await js('document.querySelector("#lbStage img").src');
     await click('#lbNext');
     assert(await js(`document.querySelector('#lbStage img').src !== ${q(first)}`), 'next reaches the other take');

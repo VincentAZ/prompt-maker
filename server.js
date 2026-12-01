@@ -944,7 +944,7 @@ async function servicesStatus() {
 // ---------- Brains ----------
 
 // What the app knows about a Brain beyond LM Studio's facts (see store.getBrainNotes).
-const brainView = (n = {}) => ({ systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
+const brainView = (n = {}) => ({ systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
 
 // Quick check: a short test of one Brain on this machine. It writes an image prompt and a video prompt, and looks
 // at a test image if it's a vision model. It uses the Brain's own Thinking level, so the times match Create.
@@ -2294,6 +2294,8 @@ async function route(req, res) {
     if (!body.id) throw store.httpError(400, 'Which Brain?');
     if (Object.hasOwn(body, 'systemPrompt')) return sendJson(res, 200, brainView(await store.setBrainSystemPrompt(String(body.id), body.systemPrompt)));
     if (Object.hasOwn(body, 'rating')) return sendJson(res, 200, brainView(await store.setBrainRating(String(body.id), body.rating)));
+    // 📌 Keep this Brain for a model, or let it go: { keep: { model, on } }.
+    if (Object.hasOwn(body, 'keep')) return sendJson(res, 200, brainView(await store.setBrainKept(String(body.id), body.keep?.model, body.keep?.on !== false)));
     return sendJson(res, 200, brainView(await store.setBrainThinking(String(body.id), body.thinking || '')));
   }
   if (p === '/api/brains/check' && m === 'POST') return checkBrain(req, res);
