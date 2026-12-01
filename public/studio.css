@@ -449,6 +449,11 @@ main:has(#view-create.active) { padding: 20px 28px; }
 }
 
 .director .shape-dial { grid-column: auto; }
+/* Give the shape and recommended dimensions a whole line in the narrow Create panel. */
+.director .dials:has(#resolution[data-recommended]:not([data-recommended=""])) :is(#aspectField, #resolutionField) {
+  grid-column: 1 / -1; display: grid; grid-template-columns: max(52px, 21%) minmax(0, 1fr); align-items: center;
+}
+.director .shape-dial > span { flex-wrap: wrap; }
 
 .director-steps .prompt-options[open] .manual-row { margin-top: 10px; }
 

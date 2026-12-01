@@ -762,34 +762,41 @@ esac
   });
 
 
-  await test('size: the sizes a model\'s makers recommend are marked, only where they publish them', async () => {
+  await test('size: one recommended choice per shape, including Dirty-Moss when every size fits', async () => {
     const pick = async id => { await js(`document.querySelector('.model-card[data-id="${id}"]').click()`); await sleep(200); };
-    const menu = () => js('[...document.querySelector("#resolution").children].map(c => c.tagName === "OPTGROUP" ? c.label + ": " + [...c.children].map(o => o.value).join(" ") : c.value).join(" | ")');
+    const first = () => text('#resolution option:first-of-type'); // the first option in the menu
     const was = await js('JSON.parse(localStorage.getItem("pm.modelId"))');
     await pick('krea2-raw');
-    assert(!(await visible('#sizeNote')) && !(await visible('#sizeAdvice')), 'a model whose makers publish no size advice shows no mark');
-    assert(!(await menu()).includes('Recommended'), 'and its Size menu has no groups');
-    await pick('moss-image');
-    eq(await menu(), '★ Recommended by OpenMOSS: 1024×1024 1248×1248 1440×1440 | Other sizes: 736×736 1760×1760 2048×2048 | __custom', 'the makers\' sizes come first, under their name');
-    eq(await text('#sizeNote'), '★ recommended', 'the size in use is one of theirs');
-    assert(await visible('#sizeNote') && !(await visible('#sizeAdvice')), 'said beside Size, taking no room');
-    assert((await js('document.querySelector("#sizeNote").title')).includes('OpenMOSS recommends sizes of about 1 to 2 megapixels'), 'hovering it gives the range');
+    assert(!(await text('#resolution')).includes('Recommended') && !(await visible('#sizeAdvice')), 'no recommendation without published guidance');
+    await pick('dirty-moss');
+    await choose('#aspect', '1:1');
+    eq(await first(), 'Recommended · 1280×1280', 'the square menu leads with one concrete choice');
+    eq(await text('#resolution option:checked'), await first(), 'the recommendation follows the shape');
+    eq(await js('[...document.querySelector("#resolution").options].filter(o => o.value === "1280×1280").length'), 1, 'the size appears only once');
     await choose('#resolution', '2048×2048');
-    assert(!(await visible('#sizeNote')), 'a bigger size is not marked recommended');
-    assert((await text('#sizeAdvice')).startsWith('▲ Bigger than OpenMOSS recommends.'), 'a line says it is bigger than they recommend');
+    await pick('moss-image');
+    await pick('dirty-moss');
+    eq(await value('#resolution'), '2048×2048', 'a saved alternative stays selected');
+    eq(await text('#sizeAdvice button'), 'Use recommended · 1280×1280', 'the recommended size is visible even with the menu closed');
     await click('#sizeAdvice button');
-    eq(await value('#resolution'), '1440×1440', 'one click goes to the nearest recommended size');
-    assert(await visible('#sizeNote') && !(await visible('#sizeAdvice')), 'and the line gives way to the mark');
-    await choose('#resolution', '736×736');
-    assert((await text('#sizeAdvice')).startsWith('▼ Smaller than OpenMOSS recommends.'), 'or smaller');
-    await click('#sizeAdvice button');
-    eq(await value('#resolution'), '1024×1024', 'back to the nearest recommended one');
+    eq(await value('#resolution'), '1280×1280', 'one click restores the recommended pick');
+    assert(!(await visible('#sizeAdvice')), 'the shortcut disappears once selected');
+    await choose('#aspect', '4:5');
+    eq(await text('#resolution option:checked'), 'Recommended · 1152×1440', 'portrait gets its own model preset');
+    await pick('moss-image');
+    eq(await first(), 'Recommended · 1024×1024', 'MOSS starts at its own default');
+    eq(await js(`Array.from(document.querySelector('#resolution optgroup[label="Also in range"]').children, o => o.value).join("|")`), '1248×1248|1440×1440', 'the other in-range sizes are still available');
+    for (const [size, warning] of [['2048×2048', 'Bigger'], ['736×736', 'Smaller']]) {
+      await choose('#resolution', size);
+      assert((await text('#sizeAdvice')).includes(`${warning} than OpenMOSS recommends.`), 'out-of-range sizes explain the tradeoff');
+      await click('#sizeAdvice button');
+      eq(await value('#resolution'), '1024×1024', 'both shortcuts use the same first choice');
+    }
     await pick('minimax-h3-image');
-    assert(!(await menu()).includes('Other sizes'), 'MiniMax H3 Image draws every size at a recommended one: no size is set apart');
-    const h3 = await value('#resolution');
+    eq(await first(), 'Recommended · 2048×2048', 'a model with smaller exports starts with its native size');
     await choose('#resolution', '1024×1024');
-    assert((await text('#sizeAdvice')).startsWith('★ Drawn at the size MiniMax recommends'), 'a small size says it is drawn big and shrunk');
-    await choose('#resolution', h3);
+    assert((await text('#sizeAdvice')).includes('Drawn at the size MiniMax recommends'), 'a small export explains the resize');
+    await click('#sizeAdvice button');
     await pick(was);
   });
 

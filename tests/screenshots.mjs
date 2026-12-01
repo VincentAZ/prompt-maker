@@ -56,13 +56,15 @@ const pictures = async size => {
 const steps = {
   async create() {
     await open(`${DEMO}/#create`);
-    await js(`[...document.querySelectorAll('.model-card')].find(e => e.textContent.includes('Krea 2 RAW') && !e.textContent.includes('Edit'))?.click(); 1`);
+    await js(`document.querySelector('.model-card[data-id="dirty-moss"]').click(); const shape = document.querySelector('#aspect'); shape.value = '1:1'; shape.dispatchEvent(new Event('change', { bubbles: true })); 1`);
+    if (await js(`document.querySelector('#resolution').selectedOptions[0]?.textContent`) !== 'Recommended · 1280×1280') throw new Error('Expected the recommended square size.');
     await sleep(1200);
     await js(`document.querySelector('#theme').value=''; document.querySelector('#theme').dispatchEvent(new Event('input',{bubbles:true})); 1`);
     await js("document.querySelector('#tabRenders').click(); 1");
     await pictures(240);
     await js(`document.querySelector('#modelGuide').open = false; document.querySelector('#modelChoice').open = false; document.querySelector('.director-steps').scrollTop = 0; 1`);
     await sleep(1200); await shot('create');
+    await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`); // the demo workflow used by later shots
   },
   async ['fine-tune']() {
     await open(`${DEMO}/#create`);

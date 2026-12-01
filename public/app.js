@@ -503,12 +503,7 @@ function sizeName(size, model) {
 }
 
 // ---------- the sizes a model's makers recommend ----------
-// Some makers publish the sizes they recommend (OpenMOSS: 1 to 2 megapixels). Their playbook then names the maker, and
-// the range in megapixels when it isn't just the span of the model's own sizes. The Size menu also offers smaller and
-// bigger sizes, so it says which are which: a "★ Recommended by …" group in the menu, and a line under Shape / Size
-// about the size in use. A playbook that names no maker marks nothing: the app never invents a recommendation.
-// A size counts as recommended when it is one of the model's own, or within the range (with the same ~15% give the
-// menu uses to tell two sizes apart).
+// Maker guidance comes from the model's playbook. Use its usual pixel count to pick one starting size for the shape.
 const sizePixels = s => { const x = /^(\d+)\s*[×x]\s*(\d+)$/.exec(String(s || '')); return x ? x[1] * x[2] : null; };
 function sizeRange(m) {
   if (Array.isArray(m?.megapixels) && m.megapixels.length === 2) return m.megapixels.map(mp => mp * 1024 * 1024);
@@ -527,45 +522,45 @@ function sizeVerdict(m, size) {
   const flow = state.workflows?.find(f => f.id === activeWorkflowId(m.id));
   return m.anySize && (!flow || flow.source?.startsWith('starter:')) ? 'shrunk' : 'small';
 }
-const sizeIsRecommended = (m, size) => ['ok', 'shrunk'].includes(sizeVerdict(m, size));
-const recommendedLabel = m => `★ Recommended by ${m.maker}`;
-// The Size menu's options: the recommended sizes in their own group when the menu has others too, then your own.
-function sizeOptionsHtml(m, choices, own, current) {
+function recommendedSize(m, choices) {
+  if (!m?.maker) return null;
+  const eligible = choices.filter(v => sizeVerdict(m, v) === 'ok');
+  const presets = eligible.filter(v => m.resolutions.includes(v));
+  const candidates = presets.length ? presets : eligible;
+  if (candidates.includes(m.defaults.resolution)) return m.defaults.resolution;
+  const target = sizePixels(m.defaults.resolution);
+  if (!target) return candidates[0] || null;
+  const distance = v => Math.abs(Math.log(sizePixels(v) / target));
+  return candidates.sort((a, b) => distance(a) - distance(b))[0] || null;
+}
+
+function sizeOptionsHtml(m, choices, own, current, best) {
   const opt = (v, label) => `<option value="${esc(v)}"${v === current ? ' selected' : ''}>${esc(label)}</option>`;
   const named = list => list.map(v => opt(v, sizeName(v, m))).join('');
+  const group = (label, options) => options ? `<optgroup label="${esc(label)}">${options}</optgroup>` : '';
   const yours = own.map(v => opt(v, `Your size: ${v}`)).join('');
-  const rec = choices.filter(v => sizeIsRecommended(m, v));
-  const rest = choices.filter(v => !rec.includes(v));
-  if (!rec.length || !rest.length) return named(choices) + yours; // all of them are (or nothing says): no groups needed
-  return `<optgroup label="${esc(recommendedLabel(m))}">${named(rec)}</optgroup><optgroup label="Other sizes">${named(rest)}</optgroup>${yours ? `<optgroup label="Your sizes">${yours}</optgroup>` : ''}`;
+  if (!best) return named(choices) + yours;
+  const others = choices.filter(v => v !== best);
+  const outside = others.filter(v => ['small', 'big'].includes(sizeVerdict(m, v)));
+  return opt(best, `Recommended · ${best}`)
+    + group(outside.length ? 'Also in range' : 'Other sizes', named(others.filter(v => !outside.includes(v))))
+    + group(`Outside ${m.maker}’s range`, named(outside))
+    + group('Your sizes', yours);
 }
-// Whether the size in use is one the makers recommend: "★ recommended" beside the Size label when it is (no room
-// taken), and a line under Shape / Size when it isn't, with one click back to the nearest one that is.
+
 function renderSizeAdvice() {
-  const el = $('#sizeAdvice'), note = $('#sizeNote');
-  if (!el || !note) return;
   const m = currentModel();
-  const sel = $('#resolution');
-  const v = m && !$('#resolutionField').hidden ? sizeVerdict(m, sel.value) : null;
-  const off = v === 'small' || v === 'big';
-  note.hidden = v !== 'ok';
-  el.hidden = !v || v === 'ok';
+  const sel = $('#resolution'), field = $('#resolutionField'), el = $('#sizeAdvice');
+  const verdict = field.hidden ? null : sizeVerdict(m, sel.value);
+  const best = sel.dataset.recommended;
+  const off = verdict === 'small' || verdict === 'big';
+  field.classList.toggle('off-rec', off);
   el.classList.toggle('off', off);
-  $('#resolutionField').classList.toggle('off-rec', off);
-  if (!v) return;
-  const best = off ? nearestRecommended(m, sel.value) : null;
-  const range = sizeRangeWords(m);
-  el.title = note.title = range ? `${m.maker} recommends ${range}. The ★ group in the Size menu lists the ones in this shape.` : `A size ${m.maker} recommends.`;
-  if (v === 'ok') el.innerHTML = '';
-  else if (v === 'shrunk') el.innerHTML = `<b>★ Drawn at the size ${esc(m.maker)} recommends</b>, then shrunk to this one`;
-  else el.innerHTML = `<b>${v === 'big' ? '▲ Bigger' : '▼ Smaller'} than ${esc(m.maker)} recommends.</b> ${v === 'big' ? 'It can repeat or stretch things.' : 'It can lose fine detail.'}${best ? ` <button type="button" class="link-btn" data-size="${esc(best)}">Use ★ ${esc(best)}</button>` : ''}`;
-}
-// The recommended size on the menu closest to one that isn't.
-function nearestRecommended(m, size) {
-  const px = sizePixels(size);
-  const rec = sizeChoices(m, $('#aspect').value).filter(v => sizeVerdict(m, v) === 'ok' && sizePixels(v));
-  if (!px || !rec.length) return null;
-  return rec.sort((a, b) => Math.abs(Math.log(sizePixels(a) / px)) - Math.abs(Math.log(sizePixels(b) / px)))[0];
+  const warning = off ? `<b>${verdict === 'big' ? 'Bigger' : 'Smaller'} than ${esc(m.maker)} recommends.</b> ${verdict === 'big' ? 'It can repeat or stretch things.' : 'It can lose fine detail.'}` : '';
+  const resized = verdict === 'shrunk' ? `Drawn at the size ${esc(m.maker)} recommends, then shrunk to this size.` : '';
+  const use = !field.hidden && best && best !== sel.value ? `<button type="button" class="link-btn" data-size="${esc(best)}">Use recommended · ${esc(best)}</button>` : '';
+  el.innerHTML = [warning || resized, use].filter(Boolean).join(' ');
+  el.hidden = !el.innerHTML;
 }
 // "about 1 to 2 megapixels" (a megapixel is a million dots: 1024×1024 is about one).
 function sizeRangeWords(m) {
@@ -681,8 +676,12 @@ function fillResolution(choices, value) {
     value = resolutionFor({ ...m, resolutions: choices }, $('#aspect').value, isSize(value) ? value : m.defaults.resolution) ?? value;
   }
   const all = [...choices, ...own];
-  const picked = all.includes(value) ? value : (m && all.find(v => sizeIsRecommended(m, v))) || all[0] || '';
-  sel.innerHTML = `${sizeOptionsHtml(m, choices, own, picked)}<option value="${CUSTOM_RES}">✎ Type your own size…</option>`;
+  const best = recommendedSize(m, choices);
+  const picked = all.includes(value) ? value : best || all[0] || '';
+  sel.dataset.recommended = best || '';
+  const range = best && sizeRangeWords(m);
+  sel.title = range ? `${m.maker} recommends ${range}.` : '';
+  sel.innerHTML = `${sizeOptionsHtml(m, choices, own, picked, best)}<option value="${CUSTOM_RES}">✎ Type your own size…</option>`;
   sel.value = picked;
   sel.dataset.last = sel.value;
   showCustomRes(own.includes(sel.value));
@@ -714,13 +713,11 @@ function syncResolution() {
   const cur = sel.value; // its size picks the nearest new one
   const fits = s => ratioDist(ratioOf(aspect) || 1, s.split('×').reduce((w, h) => w / h)) < 0.01;
   if (isOwnSize(cur, choices) && fits(cur)) { fillResolution(choices, cur); return; } // a typed size stays as typed in its own shape
-  if (choices.join() !== [...sel.options].map(o => o.value).filter(v => v !== CUSTOM_RES).join()) fillResolution(choices, cur);
-  // A typed size of another shape can't stay once the shape changed (a square picture, say): a model with named sizes
-  // (768p, 2K), where no W×H of the new shape can be found, goes back to its usual size.
-  const r = resolutionFor({ ...m, resolutions: choices }, aspect, cur) ?? (isOwnSize(cur, choices) ? (choices.includes(m.defaults?.resolution) ? m.defaults.resolution : choices[0]) : null);
-  if (r) sel.value = r;
-  sel.dataset.last = sel.value;
-  renderSizeAdvice();
+  const follow = cur && cur === sel.dataset.recommended ? recommendedSize(m, choices) : null;
+  const nearest = resolutionFor({ ...m, resolutions: choices }, aspect, cur);
+  // A saved custom size in another shape may need to fall back to a named size like 768p.
+  const fallback = isOwnSize(cur, choices) ? m.defaults.resolution : cur;
+  fillResolution(choices, follow || nearest || fallback);
 }
 
 // The image roles a model offers: its own list (e.g. only "character" for Wan Animate 2), else reference and recreate,
@@ -2634,10 +2631,11 @@ $('#resForget').addEventListener('click', () => {
 });
 for (const id of ['#resolution', '#duration']) $(id).addEventListener('change', savePrefs);
 $('#resolution').addEventListener('change', renderSizeAdvice);
-// "Use ★ 1024×1024": back to the recommended size nearest the one in use.
+// Use the same recommendation shown first in the menu.
 $('#sizeAdvice').addEventListener('click', e => {
   const size = e.target.closest('button[data-size]')?.dataset.size;
   if (!size) return;
+  $('#resolution').focus();
   $('#resolution').value = size;
   $('#resolution').dispatchEvent(new Event('change', { bubbles: true }));
 });
@@ -10590,6 +10588,7 @@ async function renderTakePanel(card) {
   const size = takeRenderSize(card);
   const aspects = [...new Set([...(m.aspectRatios || []), size.aspectRatio].filter(Boolean))];
   const shapeSizes = sizeChoices(m, size.aspectRatio);
+  const best = recommendedSize(m, shapeSizes);
   const yours = ownSizes(m).filter(r => !shapeSizes.includes(r)); // the sizes you typed in your inputs, in any shape
   const sizes = [...new Set([...shapeSizes, size.resolution, ...yours].filter(Boolean))];
   const seedInputs = Boolean(flow.seed?.inputs);
@@ -10619,7 +10618,7 @@ async function renderTakePanel(card) {
     </div>
     <div class="rb-row rb-size-row">
       ${flow.maps?.size ? `<label>Shape<select class="rb-aspect" aria-label="Shape for this take">${aspects.map(a => opt(a, a, size.aspectRatio)).join('')}</select></label>
-      <label>Size<select class="rb-size" aria-label="Size for this take">${sizeOptionsHtml(m, sizes.filter(r => !yours.includes(r)), sizes.filter(r => yours.includes(r)), size.resolution)}</select></label>` : ''}
+      <label>Size<select class="rb-size" aria-label="Size for this take">${sizeOptionsHtml(m, sizes.filter(r => !yours.includes(r)), yours, size.resolution, best)}</select></label>` : ''}
       ${m.kind === 'video' && flow.maps?.duration ? `<label>Duration<span class="rb-dur"><input type="number" class="rb-duration" min="1" max="20" step="1" value="${Number.parseFloat(size.duration) || 5}" aria-label="Seconds for this take"> s</span></label>` : ''}
       ${seedInputs ? `<label>Seed<span class="rb-seedwrap"><span class="seg rb-seedmode" role="radiogroup" aria-label="Seed for this take"><button type="button" role="radio" data-value="random" aria-checked="${seed.mode === 'random'}" class="${seed.mode === 'random' ? 'active' : ''}">🎲 New each render</button><button type="button" role="radio" data-value="fixed" aria-checked="${seed.mode === 'fixed'}" class="${seed.mode === 'fixed' ? 'active' : ''}">🔒 Fixed</button></span><input type="number" class="rb-seedval" min="0" step="1" value="${seed.value ?? 0}" aria-label="Seed number for this take"${seed.mode === 'fixed' ? '' : ' disabled'}></span></label>` : ''}
     </div>
@@ -10635,7 +10634,8 @@ async function renderTakePanel(card) {
   $('.rb-aspect', panel)?.addEventListener('change', () => {
     const next = sizeNow();
     const choices = sizeChoices(m, next.aspectRatio);
-    next.resolution = resolutionFor({ ...m, resolutions: choices }, next.aspectRatio, next.resolution) ?? choices[0] ?? next.resolution; // about the same size, in the new shape
+    const follow = best && next.resolution === best ? recommendedSize(m, choices) : null;
+    next.resolution = follow ?? resolutionFor({ ...m, resolutions: choices }, next.aspectRatio, next.resolution) ?? choices[0] ?? next.resolution;
     rb.size = next;
     renderTakePanel(card);
     refresh({ sizeKeys: ['aspectRatio', 'resolution'] });
@@ -13862,7 +13862,10 @@ const TOOL_IMPL = {
       keepOwnSize(String(args.resolution).replace(/\s*[×x]\s*/, '×'));
       useSizeShape(String(args.resolution).replace(/\s*[×x]\s*/, '×'));
       done.push(`resolution ${$('#resolution').value}`);
-    } else choose('resolution', '#resolution', options('#resolution'), 'resolution');
+    } else if (args.resolution) {
+      choose('resolution', '#resolution', options('#resolution'), 'resolution');
+      $('#resolution').dispatchEvent(new Event('change', { bubbles: true }));
+    }
     if (m.kind === 'video' && !$('#durationField').hidden && args.duration != null && args.duration !== '') {
       const n = clampInt(Number.parseFloat(args.duration) || 0, 1, 20);
       if (!n) throw new Error(`Duration is whole seconds from 1 to 20, not “${args.duration}”.`);

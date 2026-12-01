@@ -456,7 +456,6 @@ body.narrow .create .scroll-floor { display: none; }
 .shape-dial { grid-column: 1 / -1; }
 /* Under Shape / Size: whether the size in use is one the model's makers recommend. */
 .size-advice { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
-.dial-note.rec { color: var(--ok); cursor: help; }
 .size-advice b { font-weight: 700; color: var(--ok); }
 .size-advice.off b { color: var(--warn); }
 .size-advice .link-btn { margin-left: 2px; white-space: nowrap; }
