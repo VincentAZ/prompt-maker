@@ -206,9 +206,13 @@ fieldset legend { padding: 0 6px; }
 .llm-kept { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--hot) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--hot) 8%, var(--panel)); color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .llm-kept:hover { border-color: var(--hot); }
 .llm-pick.kept span::before { content: "📌 "; }
-.brain-keep.on, .lb-brain-keep.on { border-color: color-mix(in srgb, var(--hot) 55%, var(--line)); background: color-mix(in srgb, var(--hot) 10%, var(--panel)); color: var(--text); }
-.brain-picks { margin: 0; font-size: 13px; color: var(--text-2); }
-.brain-picks b { color: var(--text); font-weight: 700; }
+.lb-brain-keep.on { border-color: color-mix(in srgb, var(--hot) 55%, var(--line)); background: color-mix(in srgb, var(--hot) 10%, var(--panel)); color: var(--text); }
+.brain-picks { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--text-2); }
+.brain-picks-label { font-weight: 700; color: var(--text); }
+.pick-chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 10px; border: 1px solid color-mix(in srgb, var(--hot) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--hot) 8%, var(--panel)); color: var(--text); font-weight: 700; }
+.pick-chip button { padding: 1px 6px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.pick-chip button:hover { background: color-mix(in srgb, var(--hot) 16%, transparent); color: var(--text); }
+.brain-picks select { width: auto; max-width: 100%; padding: 4px 26px 4px 10px; border-radius: 999px; font-size: 13px; color: var(--text-2); }
 .lb-brain-keep { padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 999px; background: none; color: var(--text-2); font: 700 12px var(--font); }
 .lb-brain-keep:hover { color: var(--text); border-color: var(--hot); }
 @media (max-width: 900px) { .llm-kept-label { display: none; } .llm-kept { padding: 4px 6px; } }

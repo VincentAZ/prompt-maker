@@ -1463,6 +1463,9 @@ function renderLlmPick() {
 // including any labeled NSFW.
 const writesDarkScenes = m => /uncensor|abliterat|heretic|unfilter|unalign|dolphin|\bderestrict|nsfw/i.test(`${m.name} ${m.id}`);
 const BRAIN_TRAITS = {
+  // 📌 My picks: in the Brain menu, the Brains you keep for the model on Create; on the Brains page (no model given),
+  // the ones you keep for any model. The chip shows once you have a pick.
+  picks: { label: '📌 My picks', test: (m, model) => (model ? isKept(m, model) : Boolean(m.keptFor?.some(id => modelById(id)))) },
   thinking: { label: '🧠 Thinking', test: m => m.reasoning || m.thinkSwitch || ['trick', 'stubborn'].includes(m.thinkOff) || /think|reason|deepseek.*r1|qwq/i.test(`${m.name} ${m.id}`) },
   vision: { label: '👁 Vision', test: m => m.vision },
   dark: { label: '🎬 Dark scenes', test: writesDarkScenes },
@@ -1487,17 +1490,17 @@ function loadBrainFilter(key) {
   };
 }
 const isFiltered = f => f.traits.length > 0 || f.providers.length > 0;
-const brainFilterTest = f => m => f.traits.every(t => BRAIN_TRAITS[t].test(m)) && (!f.providers.length || f.providers.includes(providerOf(m)));
+const brainFilterTest = (f, model) => m => f.traits.every(t => BRAIN_TRAITS[t].test(m, model)) && (!f.providers.length || f.providers.includes(providerOf(m)));
 function brainFilterLabel(f) {
   const names = new Map(brainProviders().map(p => [p.key, p.label]));
   return [...f.traits.map(t => BRAIN_TRAITS[t].label), f.providers.map(p => names.get(p) || p).join(' or ')].filter(Boolean).join(' + ');
 }
 // Traits and providers use the same chip language. Provider chips can still be combined ("A or B"), while
 // trait chips combine more narrowly ("A and B").
-function brainFilterControls(f) {
+function brainFilterControls(f, model) {
   const chip = (attrs, on, label, n) => `<button type="button" ${attrs} aria-pressed="${on}" class="${on ? 'active' : ''}">${label} <span class="n">${n}</span></button>`;
   const traits = chip('data-all', !isFiltered(f), 'All', state.llms.length) + Object.entries(BRAIN_TRAITS)
-    .map(([key, t]) => [key, t, state.llms.filter(t.test).length])
+    .map(([key, t]) => [key, t, state.llms.filter(m => t.test(m, model)).length])
     .filter(([key, , n]) => n || f.traits.includes(key))
     .map(([key, t, n]) => chip(`data-trait="${key}"`, f.traits.includes(key), t.label, n)).join('');
   const providers = brainProviders();
@@ -1529,7 +1532,7 @@ const llmFilter = loadBrainFilter('llmFilters');
 
 function llmMenuGroups(q, suggested) {
   const auto = { id: '', name: "Use LM Studio's loaded model" };
-  const pool = state.llms.filter(brainFilterTest(llmFilter));
+  const pool = state.llms.filter(brainFilterTest(llmFilter, currentModel()));
   const current = state.settings?.llmModel || '';
   const inUse = !isFiltered(llmFilter) && !q ? pool.filter(m => m.id === current) : [];
   const head = !isFiltered(llmFilter) ? [{ items: [auto] }, { title: 'In use', items: inUse }] : [];
@@ -1664,7 +1667,7 @@ function renderLlmMenu() {
   $('#llmList').innerHTML = html || `<li class="none" role="presentation">${esc(none)}</li>`;
   setLlmActive(Math.min(llmActive, i - 1));
   renderLlmSortControl();
-  $('#llmFilters').innerHTML = brainFilterControls(llmFilter);
+  $('#llmFilters').innerHTML = brainFilterControls(llmFilter, currentModel());
 }
 
 function setLlmActive(i, scroll = true) {
@@ -6664,8 +6667,11 @@ function brainCard(m, fit, model, inUse, q = '') {
   };
   const checking = state.brainCheck?.id === m.id;
   const note = thinkNote(m);
-  const kept = isKept(m, model);
-  const picks = (m.keptFor || []).map(modelById).filter(x => x && x !== model); // the other models you keep it for (the button says this one)
+  // 📌 Your picks, all in one line: a chip per model you keep this Brain for (✕ lets it go) and a menu to add one.
+  // The menu lists the model in Best for first.
+  const picks = (m.keptFor || []).map(modelById).filter(Boolean);
+  const unkept = state.models.filter(x => !picks.includes(x)).sort((a, b) => (b === model) - (a === model));
+  const keepTip = 'It stays at the top of the Brain menu whenever you make something with that model';
   return `<li class="brain${m.id === inUse ? ' current' : ''}" data-id="${esc(m.id)}">
     <div class="brain-head">
       <span class="brain-name">${highlight(m.name, q)}</span>
@@ -6677,15 +6683,21 @@ function brainCard(m, fit, model, inUse, q = '') {
       ${size ? `<span class="muted small">${esc(size)}</span>` : ''}${(fit => (fit ? `<span class="muted small brain-size"><i class="fit-dot ${fit.level}" aria-hidden="true"></i>${esc(fit.text)}</span>` : ''))(brainCardFit(m))}
       ${lastUsedAt(m) ? `<span class="muted small">· used ${timeAgo(lastUsedAt(m))}</span>` : ''}
       <span class="brain-actions">
-        ${model ? `<button type="button" class="btn small brain-keep${kept ? ' on' : ''}" data-act="keep" aria-pressed="${kept}" title="${kept ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep this Brain for ${esc(model.name)}: it stays at the top of the Brain menu whenever you make something with ${esc(model.name)}`}">📌 ${kept ? 'Your pick for' : 'Keep for'} ${esc(model.name)}</button>` : ''}
         <button type="button" class="btn small" data-act="system-prompt" aria-haspopup="dialog">System prompt</button>
         ${m.id === inUse ? '' : '<button type="button" class="btn small" data-act="use">▶ Use</button>'}
         ${checking ? '<button type="button" class="btn small" data-act="stop">■ Stop</button>'
           : `<button type="button" class="btn small" data-act="check" title="Loads it in LM Studio (unloading the model there now), writes an image and a video prompt${m.vision !== false ? ' and looks at a test image' : ''}"${state.brainCheck ? ' disabled' : ''}>⚡ Quick check</button>`}
       </span>
     </div>
-    ${picks.length ? `<p class="brain-picks">📌 ${kept ? 'Also your' : 'Your'} pick for ${picks.map(x => `<b>${esc(x.name)}</b>`).join(', ')}</p>` : ''}
-    ${fit.why ? `<p class="brain-fit${fit.proven ? '' : ' muted'}">${fit.proven && fit.solid ? `✓ Good for ${esc(model.name)}: ` : `For ${esc(model.name)}: `}${esc(fit.why)}</p>` : ''}
+    <div class="brain-picks">
+      ${picks.length ? '<span class="brain-picks-label">📌 Your pick for</span>' : ''}
+      ${picks.map(x => `<span class="pick-chip">${esc(x.name)}<button type="button" data-act="unkeep" data-model="${esc(x.id)}" aria-label="Stop keeping ${esc(m.name)} for ${esc(x.name)}" title="No longer your pick for ${esc(x.name)}">✕</button></span>`).join('')}
+      ${unkept.length ? `<select data-act="keep" aria-label="Keep ${esc(m.name)} for a model" title="${keepTip}">
+        <option value="">${picks.length ? '＋ Another model…' : '📌 Keep for a model…'}</option>
+        ${unkept.map(x => `<option value="${esc(x.id)}">${x.kind === 'video' ? '🎬' : '📷'} ${esc(x.name)}</option>`).join('')}
+      </select>` : ''}
+    </div>
+    ${fit.why ? `<p class="brain-fit${fit.proven ? '' : ' muted'}">${fit.proven && fit.solid ? `✓ From your renders: good for ${esc(model.name)} (${esc(fit.why)})` : `For ${esc(model.name)}: ${esc(fit.why)}`}</p>` : ''}
     <div class="brain-facts">
       <div><span class="k">Your rating</span><select data-act="rating" aria-label="Rating for ${esc(m.name)}">${brainRatingOptions(m)}</select></div>
       <div><span class="k">Thinking</span>
@@ -6733,10 +6745,10 @@ $('#brainsPane').addEventListener('click', e => {
   const id = b?.closest('.brain')?.dataset.id;
   if (!id) return;
   if (b.dataset.act === 'use') setBrain(id);
-  else if (b.dataset.act === 'keep') {
-    const model = modelById($('#brainTarget').value);
+  else if (b.dataset.act === 'unkeep') {
+    const model = modelById(b.dataset.model);
     const m = llmById(id);
-    if (m && model) keepBrain(m, model, !isKept(m, model)).catch(err => toast(err.message, true));
+    if (m && model) keepBrain(m, model, false).catch(err => toast(err.message, true));
   } else if (b.dataset.act === 'system-prompt') openSystemPrompt('brain', llmById(id));
   else if (b.dataset.act === 'check') quickCheck(id);
   else if (b.dataset.act === 'stop') stopQuickCheck();
@@ -6766,6 +6778,12 @@ async function setBrainRoom(m, room) {
 
 $('#brainsPane').addEventListener('change', async e => {
   if (e.target.id === 'brainTarget') return renderBrains();
+  if (e.target.matches('select[data-act="keep"]')) { // 📌 Keep for a model…
+    const m = llmById(e.target.closest('.brain')?.dataset.id);
+    const model = modelById(e.target.value);
+    if (m && model) keepBrain(m, model, true).catch(err => { toast(err.message, true); renderBrains(); });
+    return;
+  }
   if (e.target.matches('select[data-act="rating"]')) {
     const m = llmById(e.target.closest('.brain')?.dataset.id);
     if (!m) return;

@@ -4167,6 +4167,7 @@ esac
     await click('#llmPick');
     await choose('#llmSort', 'smart');
     assert(!(await groups()).some(g => g.startsWith('📌')), 'no picks group before the first pick');
+    eq(await count('#llmFilters [data-trait="picks"]'), 0, 'and no My picks filter while there is nothing to show');
     eq(await js('document.querySelector(\'#llmList [data-id="mock/text-only"] [data-keep]\').getAttribute("aria-pressed")'), 'false', 'every row has a pin, off');
     await click('#llmList [data-id="mock/text-only"] [data-keep]');
     await toastText('📌 Mock Text 7B is your pick for Krea 2 RAW');
@@ -4180,6 +4181,13 @@ esac
     eq(await js('document.activeElement.id'), 'llmSearch', 'focus back in the search box');
     eq(await js('document.querySelector("#llmSelect optgroup").label'), '📌 Your picks for Krea 2 RAW', 'first in the plain list too');
     await shot('picks-menu');
+    // 📌 My picks narrows the menu to them, in any sort
+    await choose('#llmSort', 'rating');
+    eq(await text('#llmFilters [data-trait="picks"]'), '📌 My picks 1', 'a My picks filter, with a count');
+    await click('#llmFilters [data-trait="picks"]');
+    eq(await js('[...document.querySelectorAll("#llmList [role=option]")].map(o => o.dataset.id).join()'), 'mock/text-only', 'only the Brains kept for the model on Create');
+    await click('#llmFilters [data-all]');
+    await choose('#llmSort', 'smart');
     await press('Escape');
 
     // the top bar offers the pick while another Brain is in use: one click
@@ -4200,23 +4208,35 @@ esac
     eq(await js('document.querySelector(\'#llmList [data-id="mock/text-only"] [data-keep]\').getAttribute("aria-pressed")'), 'false', 'and its pin is off there');
     await press('Escape');
 
-    // the Brains page: keep from a card, for the model in Best for
+    // the Brains page: a card lists the models its Brain is kept for, ✕ lets one go, a menu adds one
     await click('.tabs button[data-view="brains"]');
     await type('#brainSearch', '');
     await choose('#brainTarget', 'krea2-raw');
     await js('document.querySelector("#brainsNew").open = true');
-    eq(await text('.brain[data-id="mock/text-only"] [data-act="keep"]'), '📌 Your pick for Krea 2 RAW', 'the card of a kept Brain says so on its button');
-    eq(await count('.brain[data-id="mock/text-only"] .brain-picks'), 0, 'once, not twice');
-    eq(await text('.brain[data-id="mock/thinker"] [data-act="keep"]'), '📌 Keep for Krea 2 RAW', 'other cards offer it');
-    await click('.brain[data-id="mock/thinker"] [data-act="keep"]');
+    eq(await js('[...document.querySelectorAll(\'.brain[data-id="mock/text-only"] .pick-chip\')].map(c => c.firstChild.textContent).join()'), 'Krea 2 RAW', 'the card of a kept Brain names the model, once');
+    eq(await count('.brain [data-act="keep"]:not(select)'), 0, 'no button that depends on the Best for menu');
+    eq(await text('.brain[data-id="mock/thinker"] select[data-act="keep"] option:checked'), '📌 Keep for a model…', 'other cards offer a menu of models');
+    eq(await js('document.querySelector(\'.brain[data-id="mock/thinker"] select[data-act="keep"]\').options[1].value'), 'krea2-raw', 'the model in Best for is the first in it');
+    await choose('.brain[data-id="mock/thinker"] select[data-act="keep"]', 'krea2-raw');
     await toastText('📌 Mock Thinker 9B is your pick for Krea 2 RAW');
     eq(await keptFor('mock/thinker'), 'krea2-raw', 'saved');
     eq(await js('[...document.querySelectorAll("#brainList .brain")].slice(0, 2).map(b => b.dataset.id).join()'), 'mock/text-only,mock/thinker', 'your picks lead Best fit, after the Brain in use');
+    await choose('.brain[data-id="mock/thinker"] select[data-act="keep"]', 'ltx-2-3');
+    await toastText('📌 Mock Thinker 9B is your pick for LTX 2.3');
+    eq(await js('[...document.querySelectorAll(\'.brain[data-id="mock/thinker"] .pick-chip\')].map(c => c.firstChild.textContent).join()'), 'Krea 2 RAW,LTX 2.3', 'one Brain, several models, all on one line');
+    eq(await text('.brain[data-id="mock/thinker"] select[data-act="keep"] option:checked'), '＋ Another model…', 'and the menu adds more');
+    assert(!(await js('[...document.querySelector(\'.brain[data-id="mock/thinker"] select[data-act="keep"]\').options].some(o => ["krea2-raw", "ltx-2-3"].includes(o.value))')), 'without the ones already kept');
     await js('document.querySelector(\'.brain[data-id="mock/text-only"]\').scrollIntoView({ block: "start" })');
     await shot('picks-brains');
+    await click('#brainFilters [data-trait="picks"]');
+    eq(await js('[...document.querySelectorAll("#brainsPane .brain")].map(b => b.dataset.id).sort().join()'), 'mock/text-only,mock/thinker', 'on Brains, My picks shows the Brains kept for any model');
+    await click('#brainFilters [data-all]');
+    await js('document.querySelector("#brainsNew").open = true');
     await choose('#brainTarget', 'ltx-2-3');
-    eq(await text('.brain[data-id="mock/thinker"] [data-act="keep"]'), '📌 Keep for LTX 2.3', 'the button follows Best for');
-    eq(await text('.brain[data-id="mock/thinker"] .brain-picks'), '📌 Your pick for Krea 2 RAW', 'and the card still names the other models it is kept for');
+    eq(await js('[...document.querySelectorAll(\'.brain[data-id="mock/thinker"] .pick-chip\')].map(c => c.firstChild.textContent).join()'), 'Krea 2 RAW,LTX 2.3', 'the line is the same whatever Best for says');
+    await click('.brain[data-id="mock/thinker"] [data-act="unkeep"][data-model="ltx-2-3"]');
+    await toastText('Mock Thinker 9B is no longer your pick for LTX 2.3');
+    eq(await keptFor('mock/thinker'), 'krea2-raw', '✕ on a chip lets that pick go');
 
     // two picks: the top bar opens the menu on them
     await click('.brain[data-id="mock/vision-8b"] button[data-act="use"]');
