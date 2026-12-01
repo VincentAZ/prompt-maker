@@ -10,7 +10,7 @@
     "steps": [
       "In step ②, say what the picture is: who or what, where, and any words that must appear on it, in quotation marks.",
       "Press Generate. The app writes the detailed description this model was tuned on.",
-      "Render. It works at about one megapixel; step ④ offers the shapes NVIDIA recommends.",
+      "Render. It works at about one megapixel: in step ④, Size puts the sizes NVIDIA recommends first, under ★.",
       "Compare the takes side by side and keep the best."
     ],
     "tryThese": [
@@ -25,6 +25,7 @@
     "A close, highly realistic wildlife photograph of a single baby sea otter floating on its back in calm teal coastal water. The otter has damp chocolate-brown fur, a lighter cream muzzle, tiny rounded ears, glossy dark eyes and short whiskers dotted with water droplets. Both front paws rest around one smooth oval gray pebble on its belly, in the center of the frame. Soft ripples spread out from its body, small silver highlights sparkle on the water, and a band of kelp in the distance is gently blurred. Quiet early-morning light from the left, natural fur texture, eye-level framing with a shallow depth of field, no other animals, no text, no watermark.",
     "A blackboard chalk illustration in the style of a hand-drawn café menu, in a vertical composition. The background is a deep green chalkboard with faint white chalk dust and soft eraser smudges, and every element is drawn with grainy chalk lines and cross-hatching in white, pale yellow and light brown. At the top center, inside a ribbon-shaped banner, bold white chalk lettering reads 'CAFE & BAKERY', and directly beneath it a smaller handwritten line reads 'Today's Specials'. In the middle of the board sits a carefully drawn latte in a round cup on a saucer, a heart pattern traced in its foam and three curling lines of steam rising above the rim; to its lower right lies a croissant with its flaky layers shaded in pale yellow. The lower half holds a neatly lettered menu with items on the left and prices on the right, joined by dotted lines: 'Latte  $4.50', 'Croissant  $3.25', 'Blueberry Muffin  $3.75'. Along the bottom edge, small white letters read 'Open daily 7am – 6pm'."
   ],
+  "maker": "NVIDIA",
   "aspectRatios": [
     "1:1",
     "4:3",
@@ -62,5 +63,5 @@
     "https://github.com/PedroMarinhoDev/ComfyUI-Nemotron-Image",
     "https://huggingface.co/spaces/fuxiaoliu/nemotron-labs-visualcreation-gallery"
   ],
-  "updatedAt": "2026-11-27"
+  "updatedAt": "2026-12-01"
 }

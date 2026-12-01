@@ -762,6 +762,37 @@ esac
   });
 
 
+  await test('size: the sizes a model\'s makers recommend are marked, only where they publish them', async () => {
+    const pick = async id => { await js(`document.querySelector('.model-card[data-id="${id}"]').click()`); await sleep(200); };
+    const menu = () => js('[...document.querySelector("#resolution").children].map(c => c.tagName === "OPTGROUP" ? c.label + ": " + [...c.children].map(o => o.value).join(" ") : c.value).join(" | ")');
+    const was = await js('JSON.parse(localStorage.getItem("pm.modelId"))');
+    await pick('krea2-raw');
+    assert(!(await visible('#sizeNote')) && !(await visible('#sizeAdvice')), 'a model whose makers publish no size advice shows no mark');
+    assert(!(await menu()).includes('Recommended'), 'and its Size menu has no groups');
+    await pick('moss-image');
+    eq(await menu(), '★ Recommended by OpenMOSS: 1024×1024 1248×1248 1440×1440 | Other sizes: 736×736 1760×1760 2048×2048 | __custom', 'the makers\' sizes come first, under their name');
+    eq(await text('#sizeNote'), '★ recommended', 'the size in use is one of theirs');
+    assert(await visible('#sizeNote') && !(await visible('#sizeAdvice')), 'said beside Size, taking no room');
+    assert((await js('document.querySelector("#sizeNote").title')).includes('OpenMOSS recommends sizes of about 1 to 2 megapixels'), 'hovering it gives the range');
+    await choose('#resolution', '2048×2048');
+    assert(!(await visible('#sizeNote')), 'a bigger size is not marked recommended');
+    assert((await text('#sizeAdvice')).startsWith('▲ Bigger than OpenMOSS recommends.'), 'a line says it is bigger than they recommend');
+    await click('#sizeAdvice button');
+    eq(await value('#resolution'), '1440×1440', 'one click goes to the nearest recommended size');
+    assert(await visible('#sizeNote') && !(await visible('#sizeAdvice')), 'and the line gives way to the mark');
+    await choose('#resolution', '736×736');
+    assert((await text('#sizeAdvice')).startsWith('▼ Smaller than OpenMOSS recommends.'), 'or smaller');
+    await click('#sizeAdvice button');
+    eq(await value('#resolution'), '1024×1024', 'back to the nearest recommended one');
+    await pick('minimax-h3-image');
+    assert(!(await menu()).includes('Other sizes'), 'MiniMax H3 Image draws every size at a recommended one: no size is set apart');
+    const h3 = await value('#resolution');
+    await choose('#resolution', '1024×1024');
+    assert((await text('#sizeAdvice')).startsWith('★ Drawn at the size MiniMax recommends'), 'a small size says it is drawn big and shrunk');
+    await choose('#resolution', h3);
+    await pick(was);
+  });
+
   await test('studio navigation: every page, mobile menu, settings sections and pipeline keyboard', async () => {
     assert(await js('(() => { const ids = [...document.querySelectorAll("[id]")].map(el => el.id); return new Set(ids).size === ids.length; })()'), 'every control has a unique identity');
     const pages = ['create', 'gallery', 'video-editor', 'history', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings'];

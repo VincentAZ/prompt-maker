@@ -454,6 +454,13 @@ body.narrow .create .scroll-floor { display: none; }
 .res-custom button { flex: 1 1 auto; }
 .res-custom b { color: var(--muted); }
 .shape-dial { grid-column: 1 / -1; }
+/* Under Shape / Size: whether the size in use is one the model's makers recommend. */
+.size-advice { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.dial-note.rec { color: var(--ok); cursor: help; }
+.size-advice b { font-weight: 700; color: var(--ok); }
+.size-advice.off b { color: var(--warn); }
+.size-advice .link-btn { margin-left: 2px; white-space: nowrap; }
+.dial.off-rec select { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .dial-note { font-style: normal; font-size: 12px; font-weight: 700; color: var(--m); margin-top: -2px; white-space: nowrap; }
 .seg { display: flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); }
 .seg button { flex: 1; padding: 7px 4px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-weight: 650; font-size: 14px; transition: all 0.15s; }

@@ -25,6 +25,12 @@
     "The image is a bright, naturalistic documentary photograph of an elderly fisherman mending a fishing net on a wooden pier at dawn, in a cool palette of pale blue mist, weathered silver-grey planks and the warm orange of the net's floats, lit by low sun rising from the right edge of the frame. He sits front three-quarter to the camera on an overturned blue plastic crate in the lower left third, a man in his seventies with deep sun-creased skin, a short white beard and a faded navy wool cap, wearing a cream cable-knit sweater with frayed cuffs under yellow oilskin bib trousers. His left hand holds a torn section of green nylon net taut across his knee while his right hand pushes a wooden netting needle through a mesh, the twine looped once around his index finger. Coils of net spill over the planks around his rubber boots, dotted with round orange floats. Behind him the pier runs diagonally toward the upper right, where two small moored boats sit on flat water half hidden in mist, and a lone gull stands on a bollard at the far end. Shot on a 50mm lens at eye level with shallow depth of field, the fisherman and the net in crisp focus, the boats softened, fine droplets of mist catching the light, natural film grain.",
     "The image is a vintage travel poster in a flat screen-printed style with a limited palette of deep forest green, snow white, warm ochre and brick red, laid out as a vertical composition with a cream paper border. Across the top, the title \"ALPINE EXPRESS\" runs the full width in bold condensed capital letters in brick red with a thin cream outline, and directly beneath it a smaller ochre line reads \"Zermatt · Grindelwald · St. Moritz\". The hero image fills the middle: a red electric train with cream window bands crosses a curved stone viaduct of five arches from the left side of the frame toward the right, seen from a low angle, with a snow-covered pyramid-shaped peak rising behind it against a pale ochre sky and three layers of dark green fir forest stepping down to a river in the valley. Soft grain and slight misregistration of the color layers give it a printed texture. Along the bottom, on a forest-green band, cream letters read \"Daily departures from 1 June\", and in the lower right corner a small round brick-red badge holds the white words \"1st class\"."
   ],
+  "maker": "MiniMax",
+  "megapixels": [
+    4,
+    20
+  ],
+  "anySize": true,
   "aspectRatios": [
     "1:1",
     "4:3",
@@ -80,5 +86,5 @@
     "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image-PE",
     "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_minimax_h3_image_t2i.json"
   ],
-  "updatedAt": "2026-11-10"
+  "updatedAt": "2026-12-01"
 }

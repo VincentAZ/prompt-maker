@@ -24,6 +24,11 @@
   "examples": [
     "The vintage yellow taxi parked at the curb in <Picture 1> is <Subject 1>. The brick shopfront and the sidewalk behind it in <Picture 1> are <Subject 2>. The target image shows a pastel pink ice-cream truck parked in the place of <Subject 1>, in the same side profile at the curb, in front of <Subject 2>. <Subject 2> is fully preserved. The truck is a rounded 1950s step van in soft strawberry pink with a cream lower band and chrome bumpers, a scalloped white-and-mint awning over a wide service window on its side, and the window glowing warm yellow from inside, where a row of cone-shaped lamps hangs above a steel counter. Hand-painted cream letters along the side panel read 'Scoops & Co.' above a painted triple-scoop cone. Its whitewall tyres rest in the same spot on the asphalt, its reflection softly mirrored in the shop window, and its shadow falls toward the curb in the same direction as the other shadows in the street."
   ],
+  "maker": "MiniMax",
+  "megapixels": [
+    4,
+    20
+  ],
   "aspectRatios": [
     "1:1",
     "4:3",
@@ -68,5 +73,5 @@
     "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image",
     "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_minimax_h3_image_edit.json"
   ],
-  "updatedAt": "2026-11-10"
+  "updatedAt": "2026-12-01"
 }

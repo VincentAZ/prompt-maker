@@ -10,7 +10,7 @@
     "steps": [
       "In step ②, say what the picture is: who or what, where, and any words that must appear on it, in quotation marks.",
       "Press Generate. The app writes the long, exact description this model was trained on.",
-      "Render. Step ④ offers sizes from one to two megapixels, the range OpenMOSS recommends.",
+      "Render. In step ④, Size puts the sizes OpenMOSS recommends (one to two megapixels) first, under ★.",
       "Compare the takes side by side and keep the best."
     ],
     "tryThese": [
@@ -24,6 +24,11 @@
   "examples": [
     "Editorial studio photograph of a woman in her thirties in a structured ivory wool coat, standing three-quarter to the camera against a seamless warm grey backdrop. She has shoulder-length dark brown hair tucked behind her left ear, light olive skin with visible natural texture, and a calm, direct gaze into the lens. The coat has wide notched lapels and a single horn button, worn over a charcoal turtleneck; her right hand rests in the coat pocket and her left hangs relaxed at her side, a thin gold ring on the index finger.\n\nShe stands slightly left of center, framed from mid-thigh up at eye level, with open backdrop to her right. A single large softbox from the upper left shapes her cheekbone and the folds of the wool, leaving a soft shadow along the right side of her face and a faint gradient on the backdrop behind her shoulder.\n\nMuted palette of ivory, charcoal and warm grey, medium contrast, fine film grain, shallow depth of field with the coat's weave and the button in crisp focus.",
     "Screen-printed concert poster of a brass band, in a vertical layout on cream paper with a limited palette of deep teal, mustard yellow and brick red. Across the top third, bold condensed capitals in brick red read \"THE HARBOUR HORNS\", spanning the full width, and directly beneath in smaller teal capitals: \"LIVE AT THE BOATHOUSE\".\n\nThe middle of the poster holds a flat, slightly misregistered illustration of three musicians seen from the waist up, side by side: a trumpeter on the left with the bell raised toward the upper left corner, a trombonist in the center with the slide extended diagonally down to the right, and a tuba player on the right whose instrument rises behind his shoulder. They wear matching mustard jackets with teal lapels, drawn with thick outlines and halftone shading, against a teal sunburst of straight rays.\n\nAlong the bottom, on a brick-red band, cream lettering in two centered lines reads \"SATURDAY 14 JUNE · DOORS 8 PM\nTICKETS AT THE DOOR\", and in the lower right corner a small round mustard badge holds the teal words \"ALL AGES\". Visible paper grain and a thin teal border finish the print."
+  ],
+  "maker": "OpenMOSS",
+  "megapixels": [
+    1,
+    2
   ],
   "aspectRatios": [
     "1:1",
