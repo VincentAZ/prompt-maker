@@ -59,8 +59,11 @@ export function workflowGuide(flow, model) {
 
   if (starter === 'minimax-h3-image') {
     purpose = 'Make a detailed picture, poster or product layout from your words.';
-    tip = 'Any size looks its best: on a graphics card with 32 GB or more, the picture is drawn at 16 megapixels (the model\'s best) and shrunk to the size you pick, so a small size comes out just as sharp and whole, only smaller. If you changed the rendering settings, use 6 steps and CFG 1 for a comparison.';
+    tip = 'Any size looks its best: on a graphics card with 32 GB or more, the picture is drawn at 16 megapixels (the model\'s best) and shrunk to the size you pick, so a small size comes out just as sharp and whole, only smaller.';
+    if (flow.source.endsWith('-4-step.json')) tip += ' This workflow takes 4 steps where the usual one takes 6, so a picture is ready sooner. The same seed gives a different picture in each: render a take with both and keep the one you like.';
+    else tip += ' If you changed the rendering settings, use 6 steps and CFG 1 for a comparison.';
   }
+  if (starter === 'flux-3-klein-base' && flow.source.includes('-fast-')) tip = 'Fast is the quick version of the model: 16 steps where Base takes 50, about a third of the time. Use it to try ideas quickly; Base is the full model, for when detail matters most. It has a model file of its own (5.8 GB), under Model files.';
   if (starter === 'nemotron-image') {
     tip = 'The picture is drawn one row at a time, and you can watch it appear. Keep the shapes in the Size list: NVIDIA tuned it at about one megapixel.';
     if (flow.source.endsWith('-bf16.json')) tip += ' Full is NVIDIA\'s own model, unrounded: fast on a card with 80 GB or more, much slower on a smaller one. 8-bit looks the same and needs half the memory.';

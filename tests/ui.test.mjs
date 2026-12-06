@@ -8456,7 +8456,8 @@ esac
       assert(await visible('#workflowHelp[open]') && await count('#workflowHelpBody ol li') >= 3, 'the guide has actionable steps');
       const body = await text('#workflowHelpBody');
       if (flow.modelId === 'minimax-h3-image') {
-        assert(body.includes('6 steps and CFG 1'), 'the guide gives a quality baseline');
+        if (flow.source.endsWith('-4-step.json')) assert(body.includes('4 steps where the usual one takes 6') && !body.includes('6 steps and CFG 1'), 'the faster workflow says what it is, without the 6-step baseline');
+        else assert(body.includes('6 steps and CFG 1'), 'the guide gives a quality baseline');
         assert(body.includes('16 megapixels'), 'the guide says small sizes are drawn big and shrunk');
         assert(!(await text('#resolution')).includes('Small preview'), 'a small size is not called a preview: it is drawn big and shrunk');
       }

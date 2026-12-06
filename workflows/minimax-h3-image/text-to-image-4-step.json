@@ -1,0 +1,292 @@
+{
+ "format": "prompt-maker-workflow",
+ "name": "MiniMax H3 Image: faster, in 4 steps",
+ "comfyui": "0.45.0",
+ "note": "The same model in 4 steps instead of 6, about a quarter less waiting: three steps lay out the picture and a fourth, on a schedule of its own, finishes the detail (ER SDE sampler, two beta schedules, no negative prompt). The same prompt and seed give a different picture than the 6-step workflow, so try both on a scene you care about. Same files as the 6-step workflow, and only ComfyUI’s own nodes. Needs ComfyUI 0.45.0 or newer (⬆ Update ComfyUI brings it).",
+ "prompt": {
+  "1": {
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+    "weight_dtype": "default"
+   },
+   "class_type": "UNETLoader",
+   "_meta": {
+    "title": "Load Diffusion Model"
+   }
+  },
+  "2": {
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "type": "minimax",
+    "device": "default"
+   },
+   "class_type": "CLIPLoader",
+   "_meta": {
+    "title": "Load CLIP"
+   }
+  },
+  "3": {
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   },
+   "class_type": "VAELoader",
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "5": {
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "",
+    "width": 2048,
+    "height": 2048
+   },
+   "class_type": "MiniMaxH3ImageConditioning",
+   "_meta": {
+    "title": "MiniMax H3 Image Conditioning"
+   }
+  },
+  "6": {
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "conditioning": [
+     "5",
+     0
+    ]
+   },
+   "class_type": "BasicGuider",
+   "_meta": {
+    "title": "BasicGuider"
+   }
+  },
+  "7": {
+   "inputs": {
+    "sampler_name": "er_sde"
+   },
+   "class_type": "KSamplerSelect",
+   "_meta": {
+    "title": "KSamplerSelect"
+   }
+  },
+  "10": {
+   "inputs": {
+    "noise_seed": 0
+   },
+   "class_type": "RandomNoise",
+   "_meta": {
+    "title": "RandomNoise"
+   }
+  },
+  "11": {
+   "inputs": {},
+   "class_type": "DisableNoise",
+   "_meta": {
+    "title": "DisableNoise"
+   }
+  },
+  "12": {
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "steps": 4,
+    "alpha": 0.5,
+    "beta": 0.7
+   },
+   "class_type": "BetaSamplingScheduler",
+   "_meta": {
+    "title": "Schedule for steps 1 to 3 (layout)"
+   }
+  },
+  "13": {
+   "inputs": {
+    "sigmas": [
+     "12",
+     0
+    ],
+    "step": 3
+   },
+   "class_type": "SplitSigmas",
+   "_meta": {
+    "title": "Keep steps 1 to 3"
+   }
+  },
+  "14": {
+   "inputs": {
+    "noise": [
+     "10",
+     0
+    ],
+    "guider": [
+     "6",
+     0
+    ],
+    "sampler": [
+     "7",
+     0
+    ],
+    "sigmas": [
+     "13",
+     0
+    ],
+    "latent_image": [
+     "5",
+     1
+    ]
+   },
+   "class_type": "SamplerCustomAdvanced",
+   "_meta": {
+    "title": "Pass 1: layout"
+   }
+  },
+  "15": {
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "steps": 4,
+    "alpha": 0.6,
+    "beta": 0.6
+   },
+   "class_type": "BetaSamplingScheduler",
+   "_meta": {
+    "title": "Schedule for step 4 (detail)"
+   }
+  },
+  "16": {
+   "inputs": {
+    "sigmas": [
+     "15",
+     0
+    ],
+    "step": 3
+   },
+   "class_type": "SplitSigmas",
+   "_meta": {
+    "title": "Keep step 4"
+   }
+  },
+  "17": {
+   "inputs": {
+    "noise": [
+     "11",
+     0
+    ],
+    "guider": [
+     "6",
+     0
+    ],
+    "sampler": [
+     "7",
+     0
+    ],
+    "sigmas": [
+     "16",
+     1
+    ],
+    "latent_image": [
+     "14",
+     0
+    ]
+   },
+   "class_type": "SamplerCustomAdvanced",
+   "_meta": {
+    "title": "Pass 2: detail"
+   }
+  },
+  "8": {
+   "inputs": {
+    "samples": [
+     "17",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   },
+   "class_type": "VAEDecode",
+   "_meta": {
+    "title": "VAE Decode"
+   }
+  },
+  "9": {
+   "inputs": {
+    "filename_prefix": "PromptMaker/minimax_h3_image_4step",
+    "images": [
+     "8",
+     0
+    ]
+   },
+   "class_type": "SaveImage",
+   "_meta": {
+    "title": "Save Image"
+   }
+  }
+ },
+ "mapping": {
+  "prompt": [
+   {
+    "node": "5",
+    "input": "prompt"
+   }
+  ],
+  "motion": [],
+  "image": null,
+  "video": null,
+  "width": {
+   "node": "5",
+   "input": "width"
+  },
+  "height": {
+   "node": "5",
+   "input": "height"
+  },
+  "aspect": null,
+  "frames": null,
+  "seconds": null,
+  "fps": null,
+  "seed": [
+   {
+    "node": "10",
+    "input": "noise_seed"
+   }
+  ]
+ },
+ "options": {
+  "snap": 32,
+  "frameRule": "exact",
+  "fps": 24,
+  "randomizeSeed": true,
+  "seedMode": "random"
+ },
+ "models": [
+  {
+   "name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+   "directory": "diffusion_models"
+  },
+  {
+   "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+   "directory": "text_encoders"
+  },
+  {
+   "name": "minimax_h3_image_vae_fp16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
+   "directory": "vae"
+  }
+ ]
+}
