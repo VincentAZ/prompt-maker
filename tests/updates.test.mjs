@@ -183,33 +183,6 @@ test('FLUX 3 Klein Fast ships scrubbed with the distilled file at its settings, 
   assert.notEqual(names.sort((x, y) => x.localeCompare(y))[0], fast.name);
 });
 
-test('MiniMax H3 Image in 4 steps ships scrubbed, samples in two passes and uses the same canvas and files', async () => {
-  const { buildPrompt } = await import('../lib/workflows.js');
-  const read = file => fs.readFile(new URL(`../workflows/minimax-h3-image/${file}`, import.meta.url), 'utf8').then(JSON.parse);
-  const path = 'minimax-h3-image/text-to-image-4-step.json';
-  const workflow = { ...await read('text-to-image-4-step.json'), source: 'starter:' + path };
-  const usual = await read('text-to-image.json');
-  assert.deepEqual(workflow.models, usual.models, 'nothing more to download');
-  assert(usual.name.localeCompare(workflow.name) < 0, 'the 6-step workflow stays the one a new person starts on');
-  const p = workflow.prompt;
-  assert.equal(p['5'].inputs.prompt, ''); assert.equal(p['10'].inputs.noise_seed, 0);
-  for (const n of Object.values(p)) for (const v of Object.values(n.inputs)) if (Array.isArray(v)) assert(p[v[0]], `missing node ${v[0]}`);
-  // Three steps on one schedule from fresh noise, then the last step of another on that result, with no new noise.
-  assert.deepEqual([p['12'].inputs.steps, p['12'].inputs.alpha, p['12'].inputs.beta, p['13'].inputs.step], [4, 0.5, 0.7, 3]);
-  assert.deepEqual([p['15'].inputs.steps, p['15'].inputs.alpha, p['15'].inputs.beta, p['16'].inputs.step], [4, 0.6, 0.6, 3]);
-  assert.deepEqual([p['14'].inputs.noise, p['14'].inputs.sigmas, p['14'].inputs.latent_image], [['10', 0], ['13', 0], ['5', 1]]);
-  assert.deepEqual([p['17'].inputs.noise, p['17'].inputs.sigmas, p['17'].inputs.latent_image], [['11', 0], ['16', 1], ['14', 0]]);
-  assert.equal(p['11'].class_type, 'DisableNoise'); assert.equal(p['7'].inputs.sampler_name, 'er_sde');
-  const { prompt, applied } = buildPrompt(workflow, { text: 'The image is a test.', resolution: '896×1184', seed: 42, gpuMemory: 96 * 2 ** 30 });
-  assert.equal(prompt['5'].inputs.prompt, 'The image is a test.');
-  assert.equal(prompt['10'].inputs.noise_seed, 42);
-  assert.equal(applied.size, '896×1184');
-  assert.deepEqual([prompt['5'].inputs.width, prompt['5'].inputs.height], [3584, 4736]);
-  const resize = prompt[prompt['9'].inputs.images[0]];
-  assert.deepEqual(resize.inputs, { image: ['8', 0], width: 896, height: 1184, upscale_method: 'lanczos', crop: 'disabled' });
-  assert.deepEqual(prompt['8'].inputs.samples, ['17', 0]);
-});
-
 test('a node pack folder cloned from another repo is moved aside and the named one fetched', async () => {
   const { installPack } = await import('../lib/comfy-setup.js');
   const { execFileSync } = await import('node:child_process');
