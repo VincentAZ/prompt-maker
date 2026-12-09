@@ -20,7 +20,18 @@ const MOCK = 12420, COMFY = 12421;
 const mock = startMock(MOCK); await mock.start();
 // (The LoRAs shot lists the mock's made-up Civitai LoRAs, with sample renders as their previews.)
 const previews = await Promise.all(['woman-cafe', 'lighthouse-storm', 'surfer-sunset', 'mountain-lake'].map(async n => ({ type: 'image/webp', body: await fs.readFile(path.join(ROOT, 'docs/renders', `${n}.webp`)) })));
-const comfy = startMockComfy(COMFY, { png: await fs.readFile(path.join(ROOT, 'docs/screenshots/create.png')), root: path.join(BASE, 'comfy'), previews }); await comfy.start();
+const comfy = startMockComfy(COMFY, { png: await fs.readFile(path.join(ROOT, 'docs/screenshots/create.png')), root: path.join(BASE, 'comfy'), previews, parts: true }); await comfy.start();
+// Two models' files are "here", so ⬇ Model files shows what they take and 🗑 Delete: empty files of the real sizes
+// (they take no room on the disk), plus one no workflow loads.
+const GB = 1e9;
+for (const [file, size] of [['diffusion_models/Dirty-MossV2-CONVROT8.safetensors', 5.4], ['diffusion_models/Dirty-MossV2.safetensors', 10.2], ['diffusion_models/Dirty-Moss-CONVROT8.safetensors', 5.4], ['diffusion_models/Dirty-Moss.safetensors', 10.2],
+  ['diffusion_models/moss_image_sft_int8_convrot.safetensors', 5.4], ['diffusion_models/moss_image_sft_bf16.safetensors', 10.2], ['text_encoders/qwen3.5_9b_w4a8_gptq.safetensors', 7.3], ['text_encoders/qwen3.5_9b_bf16.safetensors', 19.3],
+  ['vae/flux2-vae_small.safetensors', 0.25], ['diffusion_models/example_model_v1.safetensors', 12.4]]) {
+  const full = path.join(BASE, 'comfy', 'models', file);
+  await fs.mkdir(path.dirname(full), { recursive: true });
+  await (await fs.open(full, 'w')).close();
+  await fs.truncate(full, Math.round(size * GB));
+}
 
 // DEMO: nine rated sample renders, no prompts.
 const demo = path.join(BASE, 'demo');

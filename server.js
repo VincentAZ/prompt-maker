@@ -13,7 +13,7 @@ import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
 import * as services from './lib/services.js';
 import * as voice from './lib/voice.js';
-import { loadedModels, releaseModel, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
+import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
 import * as folders from './lib/folders.js';
 import * as computer from './lib/computer.js';
@@ -1584,10 +1584,14 @@ async function checkAllWorkflows(settings, { fresh = false } = {}) {
 // The ⬇ Model files screen: for each model, every file its workflows load (the model, its VAE, text encoder, LoRA…),
 // whether ComfyUI has it (when ComfyUI answers), the link to get it and, with sizes, how big it is (asked of
 // Hugging Face once per file, for the ones not here yet; nothing is downloaded by this).
-async function modelFiles(settings, { sizes = false, fresh = false } = {}) {
+// disk: also what's on the disk (ComfyUI on this computer): where each file that's here is and how big (path,
+// bytes), the model files no workflow loads (others), and the room left (disk), for deleting what you no longer need.
+async function modelFiles(settings, { sizes = false, fresh = false, disk = false } = {}) {
   const info = await comfy.objectInfo(settings.comfyUrl, { fresh: true }).catch(() => null); // opened on purpose: what ComfyUI has right now
   const flows = await wf.listWorkflows();
   const out = [];
+  const used = new Set(); // every file a workflow names, whatever its model
+  const base = n => String(n).replace(/\\/g, '/').split('/').pop();
   for (const model of await store.listModels()) {
     const files = new Map();
     for (const sum of flows.filter(f => f.modelId === model.id)) {
@@ -1596,13 +1600,15 @@ async function modelFiles(settings, { sizes = false, fresh = false } = {}) {
       let probe;
       try { probe = wf.buildPrompt(w, { text: '' }, info).prompt; } catch { probe = w.prompt; }
       const links = await workflowLinks(w, settings.comfyUrl).catch(() => w.models || []);
+      const added = new Set((w.loras?.added || []).map(a => base(a.name))); // the LoRAs you put on it yourself
       for (const f of models.workflowFiles(probe, info, links)) {
         const had = files.get(f.file);
-        if (!had) files.set(f.file, { ...f, nodes: undefined, workflows: [w.name] });
+        if (!had) files.set(f.file, { ...f, nodes: undefined, workflows: [w.name], ...(added.has(f.file) ? { added: true } : {}) });
         else {
           if (!had.workflows.includes(w.name)) had.workflows.push(w.name);
           if (!had.url && f.url) Object.assign(had, { url: f.url, download: f.download, name: f.name, folder: f.folder, role: f.role });
           if (had.have === null && f.have !== null) had.have = f.have;
+          if (!added.has(f.file)) delete had.added; // one of its workflows loads it by itself
         }
       }
     }
@@ -1613,7 +1619,53 @@ async function modelFiles(settings, { sizes = false, fresh = false } = {}) {
     const got = await models.fileSizes(out.flatMap(m => m.files.filter(f => f.have !== true && f.download).map(f => f.url)), { fresh });
     for (const m of out) for (const f of m.files) Object.assign(f, f.url && f.have !== true && got[f.url] ? got[f.url] : { size: null, gated: false });
   }
-  return { comfy: Boolean(info), downloads: models.listDownloads(), huggingface: await models.hfStatus(), civitai: await loras.status(), models: out };
+  const answer = { comfy: Boolean(info), downloads: models.listDownloads(), huggingface: await models.hfStatus(), civitai: await loras.status(), models: out };
+  const folders = disk && info ? await comfy.modelFolders(settings.comfyUrl).catch(() => null) : null;
+  if (folders) {
+    await models.onDisk(folders, out.flatMap(m => m.files));
+    // Every workflow's files count as used, also a workflow whose model is gone and a LoRA that's switched off.
+    for (const sum of flows) {
+      const w = await wf.getWorkflow(sum.id).catch(() => null);
+      for (const f of models.workflowFiles(w?.prompt, null)) used.add(f.file);
+      for (const a of [...(w?.loras?.added || []), ...Object.values(w?.loras?.tweaks || {})]) if (a?.name) used.add(base(a.name));
+    }
+    for (const f of out.flatMap(m => m.files)) used.add(f.file);
+    Object.assign(answer, { local: true, others: await models.otherFiles(folders, used), disk: await models.diskRoom(folders), removal: models.removalStatus() });
+  }
+  return answer;
+}
+
+// 🗑 in ⬇ Model files: the files go from the disk (lib/models.js: deleteFiles). A render that's running or waiting
+// keeps the files it loads; ComfyUI drops a file from memory before it goes. Once they're gone, a LoRA you had
+// added comes off its workflows (they'd stop at "a file is missing"), and every workflow is checked again.
+let afterRemoval = Promise.resolve(); // what follows the last delete (the page waits for it before it looks again)
+async function deleteModelFiles(settings, body) {
+  const folders = await comfy.modelFolders(settings.comfyUrl);
+  const job = await models.deleteFiles(folders, body.paths, {
+    plain: body.plain === true,
+    inQueue: names => comfy.queuedFiles(settings.comfyUrl, names),
+    letGo: (file, opts) => releaseFile(settings, file, opts),
+  });
+  const after = afterRemoval = models.removalDone().then(async done => {
+    const gone = (done?.removed || []).filter(f => f.folder === 'loras').map(f => f.name);
+    if (gone.length) await forgetLoras(gone);
+    if (done?.removed.length) await checkAllWorkflows(settings, { fresh: true });
+  }).catch(err => console.warn(`After deleting model files: ${err.message}`));
+  if (job.state === 'done') await after; // an ordinary delete: the answer comes with the workflows already checked
+  return job;
+}
+// Takes LoRA files that are gone off the workflows they were added to (names as ComfyUI lists them, under loras).
+async function forgetLoras(names) {
+  const same = n => String(n).replace(/\\/g, '/');
+  const gone = new Set(names.map(same));
+  for (const sum of await wf.listWorkflows()) {
+    const w = await wf.getWorkflow(sum.id).catch(() => null);
+    if (!w?.loras) continue;
+    const added = (w.loras.added || []).filter(a => !gone.has(same(a.name)));
+    const tweaks = Object.fromEntries(Object.entries(w.loras.tweaks || {}).map(([k, t]) => [k, gone.has(same(t?.name || '')) ? { ...t, name: undefined } : t]));
+    if (added.length === (w.loras.added || []).length && JSON.stringify(tweaks) === JSON.stringify(w.loras.tweaks || {})) continue;
+    await wf.saveWorkflow({ loras: { added, tweaks } }, w).catch(err => console.warn(`Couldn't take a deleted LoRA off “${w.name}”: ${err.message}`));
+  }
 }
 // The files of ⬇ Model files that are here and came from Hugging Face (one per file), with ComfyUI's model folders:
 // what the check for newer versions looks at. folders null: ComfyUI is off, or on another computer.
@@ -2106,7 +2158,13 @@ async function route(req, res) {
   }
   if (p === '/api/models/hidden' && m === 'GET') return sendJson(res, 200, await store.hiddenBuiltins());
   // ⬇ Model files: every model file every workflow of every model needs, present or not, with its link and size.
-  if (p === '/api/models/files' && m === 'GET') return sendJson(res, 200, await modelFiles(await store.getSettings(), { sizes: url.searchParams.has('sizes'), fresh: url.searchParams.has('fresh') }));
+  if (p === '/api/models/files' && m === 'GET') return sendJson(res, 200, await modelFiles(await store.getSettings(), { sizes: url.searchParams.has('sizes'), fresh: url.searchParams.has('fresh'), disk: url.searchParams.has('disk') }));
+  // 🗑 there: delete model files from the disk, and how far a delete that takes a while is.
+  if (p === '/api/models/files/delete' && m === 'POST') return sendJson(res, 200, await deleteModelFiles(await store.getSettings(), await readBody(req)));
+  if (p === '/api/models/files/delete' && m === 'GET') {
+    if (models.removalStatus()?.state === 'done') await afterRemoval;
+    return sendJson(res, 200, models.removalStatus() || { state: 'none' });
+  }
   // Newer versions of the model files that are here (lib/models.js: fileUpdates).
   if (p === '/api/models/updates' && m === 'POST') {
     const body = await readBody(req);

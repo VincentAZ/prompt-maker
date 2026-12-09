@@ -1152,7 +1152,7 @@
   <dialog id="modelFilesDlg" class="modal cloud-dialog model-files-dlg" aria-labelledby="modelFilesTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
       <h2 id="modelFilesTitle">⬇ Model files</h2>
-      <p>Each model needs a few big files in ComfyUI: the model itself, a text encoder that reads your prompt, a VAE that makes the pixels, sometimes a LoRA or a vision encoder. Get them here, one model at a time or all at once. They come from Hugging Face (a few from Civitai) and go straight into ComfyUI's models folder; a download that stops carries on from where it was. When a model's maker puts out a newer version of a file you have, it says so here.</p>
+      <p>Each model needs a few big files in ComfyUI: the model itself, a text encoder that reads your prompt, a VAE that makes the pixels, sometimes a LoRA or a vision encoder. Get them here, one model at a time or all at once. They come from Hugging Face (a few from Civitai) and go straight into ComfyUI's models folder; a download that stops carries on from where it was. When a model's maker puts out a newer version of a file you have, it says so here. Short of disk room? <b>🗑 Delete</b> takes the files of a model you no longer use off your disk.</p>
       <p class="hint" id="mfState"></p>
       <div id="mfHf" class="mf-hf" hidden></div>
       <div id="mfCivitai" class="mf-hf" hidden></div>
@@ -1163,6 +1163,24 @@
         <button type="button" class="btn" id="mfCheck" title="Asks Hugging Face whether a newer version of a file you have is out. Nothing is downloaded until you say so" hidden>↻ Check for updates</button>
         <button type="button" class="btn primary" id="mfAll" hidden>⬇ Get everything</button>
         <button value="no" class="btn" id="mfClose">Close</button>
+      </div>
+    </form>
+  </dialog>
+  <!-- 🗑 in ⬇ Model files: which files go from the disk, ticked, before anything is deleted. -->
+  <dialog id="modelDeleteDlg" class="modal cloud-dialog model-delete-dlg" aria-labelledby="mdTitle" data-not-assistant>
+    <form method="dialog" class="modal-body">
+      <h2 id="mdTitle">🗑 Delete these files?</h2>
+      <p id="mdAbout"></p>
+      <ul id="mdList" class="md-list"></ul>
+      <p id="mdAfter" class="md-after"></p>
+      <div id="mdWipeRow" class="md-wipe" hidden>
+        <label class="check-row"><input type="checkbox" id="mdWipe" aria-describedby="mdWipeHint"> <span id="mdWipeWord">🛡 Write over them three times first (your DoD wipe is on)</span></label>
+        <p class="hint" id="mdWipeHint"></p>
+      </div>
+      <p id="mdResult" class="test-result" role="status" hidden></p>
+      <div class="row cloud-dialog-acts">
+        <button value="no" class="btn" id="mdKeep">Keep them</button>
+        <button type="button" class="btn danger" id="mdGo">🗑 Delete</button>
       </div>
     </form>
   </dialog>

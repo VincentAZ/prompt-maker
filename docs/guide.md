@@ -55,7 +55,7 @@ The full manual for [Prompt Maker](../README.md): every page, setting and trick.
 - **Delete takes the whole card.** Deleting a card removes its prompts, picture, motion video, spoken line and renders, in Prompt Maker and in ComfyUI, with a few seconds to undo. See [Saved prompts](#saved-prompts).
 - **🎨 Render with ComfyUI (optional).** Attach as many ComfyUI workflows as you like to each model, then hit **▶ Render** on any take:
   - Pick any workflow you've saved in ComfyUI. Prompt Maker reads it directly, with no "Export (API)" step, and works out where the prompt, image, size, duration and seed go.
-  - **🎁 Every model comes with a workflow**, already attached: pick a model and **▶ Render** is there. A model file you don't have yet is one **⬇ Download** away. Prefer your own? Add it and it's the one used; the one that came with the app stays in the list until you delete it.
+  - **🎁 Every model comes with a workflow**, already attached: pick a model and **▶ Render** is there. A model file you don't have yet is one **⬇ Download** away, and the files of a model you stopped using are one **🗑 Delete** away ([Making room](#making-room-deleting-model-files)). Prefer your own? Add it and it's the one used; the one that came with the app stays in the list until you delete it.
   - Watch live progress (and previews) right on the take.
   - **🎞 Your renders**, on its own tab beside the takes, holds every render you've made, newest first, with filters and a caption under each (the idea's first words and the model), so nothing gets lost below a long prompt. Drag the cards into your own order, pick several (Ctrl-click or drag a box) to download or delete them in one go, and make the box as tall as you like, or full screen.
   - Rate the good ones: **★ Pretty good**, **★★ Very good**, **★★★ Excellent**.
@@ -587,7 +587,7 @@ ffmpeg is the free tool that works with video files. Prompt Maker uses it for mo
 
 ### Getting the model files (⬇ Model files)
 
-<img src="screenshots/model-files.png" alt="The Model files dialog: each model with the files it needs, what each file is, its size, and Get buttons" width="760">
+<img src="screenshots/model-files.png" alt="The Model files dialog: a model whose files are here, each with what it takes on the disk and a delete button, and a model whose files are still to get, with their sizes" width="760">
 
 Each model needs a few big files in ComfyUI: the model itself, a text encoder that reads your prompt, a VAE that makes the pixels, sometimes a LoRA or a vision encoder. **⬇ Model files** (in **Settings → Services** on the ComfyUI row, on the **Models** page, in Settings → ComfyUI's workflow check, and at the end of the ComfyUI set-up and of the first start on Windows) lists them all, one section per model:
 
@@ -600,6 +600,24 @@ Each model needs a few big files in ComfyUI: the model itself, a text encoder th
 - **🆕 A newer version of a file you have.** A model's maker sometimes puts a better file on Hugging Face under the same name. Each time the list opens it asks Hugging Face about the files that are here (nothing is downloaded), and a file whose maker changed it after yours arrived says **🆕 A newer one is out**, with the date and its size. **Replace mine** downloads it and puts it in your file's place, under the same name, once it has all arrived and been checked against Hugging Face's fingerprint; your workflows need no change. **Keep both** does the same and keeps yours next to it, renamed `… (before 2026-11-11)` (the day's date), so you can go back; it needs the disk room for both. **Not now** keeps yours and stops offering that version (a later one is offered again; **🆕 newer one out** on the row brings it back). The bottom line says where things stand, and **↻ Check for updates** asks afresh; a file that has the same size as the newer one is read once to tell them apart, which takes up to a minute for a big one. The **⬇ Model files** buttons show **🆕** and how many when something is out (asked a few times a day while ComfyUI runs). ComfyUI uses a replaced file the next time it loads the model. Files you got elsewhere than Hugging Face, and links to one fixed version, aren't checked.
 
 ComfyUI has to be running for the list to say what's there; when it's off, the dialog offers **▶ Start ComfyUI**.
+
+### Making room: deleting model files
+
+Model files are big: one model is often 20 to 60 GB, and a dozen fill a disk. **⬇ Model files** is also where the ones you no longer need go. Each file that's here says **what it takes on your disk**, and the bottom line adds it up and says how much room is left on that disk.
+
+<img src="screenshots/model-delete.png" alt="Delete Dirty-Moss's files? The model's own four files are ticked, with their sizes; the text encoders and the VAE that MOSS Image loads too are not" width="620">
+
+- **🗑 Delete (31.2 GB)** on a model lists its files before anything goes, each with what it is and its size. The model's own files are ticked; the button says how many files and how many GB go. **Keep them** closes it with nothing deleted.
+- **A file another model loads too is not ticked.** Dirty-Moss and MOSS Image read your prompt with the same text encoder; MiniMax H3's models share one, and a model and its Edit version share nearly everything. Such a file says who else loads it (*MOSS Image loads it too*) and stays, unless you tick it because that model can go as well. The line under the list always names every model that can't render afterwards.
+- **🗑 on one file** deletes just that one, a variant you don't render with (the Full file when you use the 8-bit one), after the same question.
+- **📦 Not used by any workflow here**, at the end of the list, shows the model files in ComfyUI's models folder that no workflow in Prompt Maker loads: most often what's left of a model, a version or a workflow you stopped using. Each has **🗑**, and **🗑 Delete…** lists them all, ticked, to untick the ones to keep. Prompt Maker has no download link for these, and a workflow you run in ComfyUI itself may still need one, so look before you delete. It lists the parts of a model (models, text encoders, VAEs, vision encoders, upscalers, ControlNets); your LoRAs are yours to pick from and aren't listed there, and what a node pack keeps for itself is left alone.
+- **The model stays in your list.** Only the files go. Its workflows are marked **⚠** and its files show **⬇ Get** again, so the day you want it back it's one click (and one download) away. A file with no download link says so in red before you delete it: Prompt Maker can't get that one back for you.
+- **A LoRA you added to a workflow** is listed with the model's files too. Deleting it takes it off the workflows that use it, so they go on rendering without it. The rest of your LoRAs have their own **🗑** in [⬇ Get more → Yours](#getting-more-loras--get-more).
+- **There is no undo**, and no bin: the room is free at once. That's why this asks with a list instead of **Sure?**.
+- **A render that's running or waiting keeps its files.** A file such a render loads isn't deleted, and the toast says so; delete it once the render is done. A file ComfyUI holds in memory is released first.
+- **A shortcut** (a symlink to a file on another disk, as some set-ups share models between programs) only loses the shortcut: the file it points to stays where it is, and the toast says so.
+- **Only on this computer**, only model files, and only inside ComfyUI's model folders. With ComfyUI on another computer, the sizes and **🗑** aren't shown.
+- **With the 🛡 DoD wipe on** ([Deleting for good](#deleting-for-good)) the dialog has a ticked box: **Write over them three times first**. For a 60 GB file that means 180 GB of writing: about a minute for every 10 GB on a fast disk, far longer on a slow one, and the dialog shows which file and which pass it's on. Untick it for an ordinary delete of these files, which is fine for a file anyone can download; the switch in Settings stays as it is.
 
 ### The first start on Windows: everything in one go
 
@@ -686,9 +704,10 @@ A LoRA is made for one model: a Krea 2 LoRA does nothing good on LTX 2.3. **⬇ 
 - **Only `.safetensors` files** are downloaded (a format that can't carry a program), and each is checked against the fingerprint Civitai lists for it before it gets its name.
 - ComfyUI has to run on this computer, since the files go into its folders.
 
-**Yours** lists the LoRAs in the model's folder and tells you when one has a newer version.
+**Yours** lists the LoRAs in the model's folder, with what each takes on your disk (and the folder in all), and tells you when one has a newer version.
 
 - **A LoRA you got here** is known: its name, its version and its page.
+- **🗑** deletes a LoRA from your disk, after one question that says what follows: it comes off the workflows you added it to (they go on rendering without it), a workflow that loads it by itself is named in red, and a LoRA that isn't on Civitai is one you'd have to find again yourself. There is no undo. A render that's running or waiting keeps the LoRA it uses.
 - **↻ Check for updates** asks Civitai about each of them. A LoRA you put in the folder yourself is read once to recognise it (that can take a minute the first time; only a fingerprint of the file is sent, never the file). One Civitai doesn't know says *Not on Civitai*.
 - **🆕 v2 is out** appears on a LoRA whose maker has published a newer version for the same model, with two choices:
   - **Replace mine**: the new version takes the old file's place and keeps its file name, so every workflow and saved prompt that uses it gets the new one, with the same switch and strength. The old version is gone. (Renders made with the old one are marked *⚠️ file changed since*, as with any file replaced under the same name.)
@@ -1015,7 +1034,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 
 **An ordinary delete can be undone by a recovery tool.** It removes the file's name; what was in the file stays on the disk until something else is written there. An SSD clears that space by itself, usually within a week (on Linux, `sudo fstrim -av` does it now).
 
-**🛡 DoD wipe** (Settings → Data & updates → 🗑 Delete everything, off to start) closes that gap. With it on, every file Prompt Maker deletes is first written over three times, the way the US Department of Defense's DoD 5220.22-M describes: every byte set to 0, then every byte set to 1, then random data, each pass forced onto the disk and the last one read back and compared. Then the file gets a random name, is emptied, and is deleted, so its content, its name and its size are gone. It counts for everything you delete, and for the older copy of a file that a save replaces. It makes deleting slower: a long video is written three times over.
+**🛡 DoD wipe** (Settings → Data & updates → 🗑 Delete everything, off to start) closes that gap. With it on, every file Prompt Maker deletes is first written over three times, the way the US Department of Defense's DoD 5220.22-M describes: every byte set to 0, then every byte set to 1, then random data, each pass forced onto the disk and the last one read back and compared. Then the file gets a random name, is emptied, and is deleted, so its content, its name and its size are gone. It counts for everything you delete, and for the older copy of a file that a save replaces. It makes deleting slower: a long video is written three times over. Model files are the one place that asks first, because they are so big and anyone can download them: [🗑 Delete in ⬇ Model files](#making-room-deleting-model-files) has the wipe ticked, and you can untick it for that delete.
 
 **🗑 Delete everything** is the one that leaves no trace. Besides your work in the data folder and in ComfyUI, it takes:
 
@@ -1122,6 +1141,12 @@ The workflow loads a model file that isn't in ComfyUI's models folders. Click **
 </details>
 
 <details>
+<summary><b>The disk is full, or a download stops for lack of room</b></summary>
+
+Model files are what takes the room: often 20 to 60 GB a model. Open **⬇ Model files** (Models page, or Settings → Services): it says what each file takes and how much is free, and **🗑 Delete** takes the files of a model you no longer use off the disk (see [Making room](#making-room-deleting-model-files)). Start with **📦 Not used by any workflow here** at the end of the list: nothing in Prompt Maker loads those. A download that stopped carries on from where it was once there is room.
+</details>
+
+<details>
 <summary><b>"ComfyUI would skip part of this workflow"</b></summary>
 
 ComfyUI checked the workflow and found a part it can't run (it names the node and why, often a missing model or a value it doesn't accept). It would have run the rest without the result, so Prompt Maker stopped the render instead. Fix what it names (in ComfyUI if it's in the workflow itself), then **↻ Update** the workflow in Fine-tune → Rendering.
@@ -1199,7 +1224,7 @@ prompt-maker/
 │   ├── comfy.js            # ComfyUI client: status, saved workflows, queue, live progress, downloads
 │   ├── comfy-convert.js    # saved (editor) workflows → API format, incl. subgraphs & bypass
 │   ├── workflows.js        # attached workflows: auto-mapping and building the prompt to queue
-│   ├── models.js           # the model files a workflow loads: missing ones, ones in a subfolder, downloads
+│   ├── models.js           # the model files a workflow loads: missing ones, ones in a subfolder, downloads, what they take on the disk, deleting them
 │   ├── videotools.js       # optional ffmpeg help for motion videos: what's in one, browser previews, steady, smooth and cropped copies
 │   ├── services.js         # starting and stopping LM Studio's server, ComfyUI and Prompt Maker (Settings → Services)
 │   ├── autostart.js        # setting up the computer: app-menu entry, Start button link, starting with the computer
@@ -1240,8 +1265,8 @@ The suite runs the real app against a mock LM Studio and a mock ComfyUI in headl
 
 Screenshots go to `/tmp/prompt-maker-ui/` (or `$SHOTS`). The suite needs Node 22+ and Chrome installed as `google-chrome`.
 
-`node --test tests/wipe.test.mjs` checks deleting for good on a throwaway folder: the 🛡 DoD wipe's three passes over a file, what an ordinary delete leaves, and the desktop's previews.
+`node --test tests/wipe.test.mjs` checks deleting for good on a throwaway folder: the 🛡 DoD wipe's three passes over a file, what an ordinary delete leaves, and the desktop's previews. `node --test tests/model-files.test.mjs` checks 🗑 Delete in ⬇ Model files on a throwaway ComfyUI folder: what's listed as not used, that nothing outside ComfyUI's model folders can be deleted, a file a render is using, a shortcut, and the wipe.
 
-The guide's own screenshots are retaken with `node tests/demo-shots.mjs create fine-tune gallery models voices comfy-setup lms-setup model-files ask themes`: it builds two demo copies of the app from the mocks and the sample renders in `docs/renders/` (no prompts, no personal data), takes the shots into `/tmp/promptmaker-demo/shots/`, and stops them again.
+The guide's own screenshots are retaken with `node tests/demo-shots.mjs create fine-tune gallery models voices comfy-setup lms-setup model-files model-delete ask themes`: it builds two demo copies of the app from the mocks and the sample renders in `docs/renders/` (no prompts, no personal data), takes the shots into `/tmp/promptmaker-demo/shots/`, and stops them again.
 
 For the 1.63 changes, including parameter cycles, Brain ratings/thinking, voice storage, and GPU coordination, see the [24-item update log](prompt-maker-updates.md).

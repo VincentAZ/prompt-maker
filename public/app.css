@@ -1740,6 +1740,24 @@ dialog.jobs-dlg { width: min(860px, calc(100vw - 32px)); }
 .mf-hf .hint { margin-top: -3px; }
 .mf-hf .mm-err { color: var(--danger); font-size: 12.5px; }
 .mf-total { margin-right: auto; }
+.mf-model .mf-del { width: 28px; height: 28px; font-size: 13px; flex: none; }
+.mf-model .mf-del:hover:not(:disabled) { color: var(--danger); }
+.mf-others > .hint { margin: 6px 0 0; }
+/* 🗑 Delete: the files that go, ticked, before anything is deleted */
+.model-delete-dlg { max-width: 620px; }
+.model-delete-dlg .modal-body { max-height: calc(100vh - 48px); box-sizing: border-box; overflow: hidden; }
+.md-list { list-style: none; margin: 0; padding: 2px; display: grid; gap: 8px; overflow-y: auto; min-height: 44px; flex: 1 1 auto; }
+.md-list li { display: grid; gap: 2px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--panel-2); border: 1px solid var(--line); }
+.md-list .check-row { font-weight: 400; align-items: flex-start; }
+.md-list .check-row input { flex: none; margin-top: 2px; }
+.md-what { display: grid; gap: 1px; flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
+.md-what code { font-family: var(--mono, monospace); font-size: 12.5px; overflow-wrap: anywhere; }
+.md-list .mf-size { flex: none; font-weight: 650; color: var(--text); }
+.md-note { font-size: 12.5px; color: var(--text-2); }
+.md-note.warn { color: var(--danger); }
+.md-after { font-weight: 650; }
+.cloud-dialog .modal-body > .md-wipe { display: grid; gap: 4px; padding: 10px 14px; overflow: visible; flex: none; border-radius: var(--radius-md); background: var(--panel-2); border: 1px solid var(--line); } /* (a dialog lays its own blocks out as columns) */
+.md-wipe .hint { margin: 0; }
 .mf-new { color: var(--hot); font-size: 12.5px; font-weight: 700; }
 .btn[data-new]::after { content: ' 🆕 ' attr(data-new); }
 #brainsGet { align-items: center; gap: 12px; flex-wrap: wrap; }

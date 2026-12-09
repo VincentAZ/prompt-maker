@@ -4,10 +4,10 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files hugging-face ask desktop-shortcut   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
-// usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files ask)
+// usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 
@@ -203,6 +203,14 @@ const steps = {
     await open(`${DEMO}/#models`);
     await js(`document.querySelector('#catalogFiles').click(); 1`);
     await sleep(6000); await shot('model-files');
+  },
+  // 🗑 Delete on a model whose files are here: the list of what goes, a shared file left unticked.
+  async ['model-delete']() {
+    await open(`${DEMO}/#models`);
+    await js(`document.querySelector('#catalogFiles').click(); 1`);
+    await sleep(6000);
+    await js(`document.querySelector('#mfList [data-act="mf-del-model"]').click(); 1`);
+    await sleep(700); await shot('model-delete');
   },
   async ['hugging-face']() {
     await open(`${DEMO}/#models`);

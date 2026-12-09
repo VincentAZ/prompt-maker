@@ -8372,7 +8372,7 @@ async function openModelFiles({ modelId = null } = {}) {
 }
 // fresh: ↻ Check again, after Agree on a model's page: the server asks Hugging Face again instead of repeating its answer.
 async function loadModelFiles({ fresh = false } = {}) {
-  mf.loading ??= api(`/api/models/files?sizes=1${fresh ? '&fresh=1' : ''}`).then(d => { mf.data = d; }, err => { $('#mfResult').hidden = false; $('#mfResult').className = 'test-result bad'; $('#mfResult').textContent = friendly(err); }).finally(() => { mf.loading = null; });
+  mf.loading ??= api(`/api/models/files?sizes=1&disk=1${fresh ? '&fresh=1' : ''}`).then(d => { mf.data = d; }, err => { $('#mfResult').hidden = false; $('#mfResult').className = 'test-result bad'; $('#mfResult').textContent = friendly(err); }).finally(() => { mf.loading = null; });
   await mf.loading;
   renderModelFiles();
   if (mf.data?.comfy && mf.checking !== 'all') loadModelUpdates(); // the files that are here: is a newer one out?
@@ -8418,6 +8418,12 @@ const mfMissing = m => m.files.filter(f => f.have !== true && mfDownload(f)?.sta
 const mfToGet = m => mfMissing(m).filter(f => f.download && !f.gated && mfDownload(f)?.state !== 'running');
 const mfSize = list => list.reduce((n, f) => n + (f.size || 0), 0);
 const mfSizeLabel = (list, { about = true } = {}) => { const known = list.filter(f => f.size); return !known.length ? '' : `${about && known.length < list.length ? 'at least ' : ''}${sizeLabel(mfSize(known))}`; };
+// The files that are on this computer's disk (each once: two models can load the same one), and what they take.
+const mfHeld = list => [...new Map(list.filter(f => f.path).map(f => [f.path, f])).values()];
+const mfBytes = list => list.reduce((n, f) => n + (f.bytes || 0), 0);
+// The models that load a file.
+const mfUsers = f => (mf.data?.models || []).filter(m => m.files.some(x => x.path === f.path)).map(m => m.name);
+const mfBin = f => `<button type="button" class="icon-btn mf-del" data-act="mf-del" data-path="${esc(f.path)}" aria-label="Delete ${esc(f.file)} from your disk" title="Delete this file from your disk">🗑</button>`;
 function renderModelFiles() {
   if (!$('#modelFilesDlg').open) return;
   const d = mf.data;
@@ -8456,8 +8462,8 @@ function renderModelFiles() {
     else if (f.download) act = `${dl?.state === 'error' ? `<span class="mm-err">${linkify(dl.error)}</span>` : ''}<button type="button" class="btn small primary" data-act="mf-get" data-file="${esc(f.file)}" ${d.comfy ? '' : 'disabled title="Start ComfyUI first"'}>${dl?.state === 'error' ? '↻ Try again' : '⬇ Get'}</button>`;
     else if (/^https?:\/\//.test(f.url || '')) act = `<span class="mm-none">Get it from <a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(f.url).hostname)}</a> and put it in models/${esc(f.folder || '…')}.</span>`;
     else act = `<span class="mm-none">No download link: get it where the workflow came from, into models/${esc(f.folder || '…')}.</span>`;
-    const size = up?.update && !progress ? sizeLabel(up.update.size) : f.have === true ? '' : f.size ? sizeLabel(f.size) : '';
-    return `<li class="${f.have === true ? 'have' : ''}"><span class="mf-role">${esc(f.role)}${only ? `<small class="mf-for">only for ${esc(f.workflows.map(mfFlowShort).join(', '))}</small>` : ''}</span><code title="${esc(f.name)}${f.workflows?.length > 1 ? ` · used by ${esc(f.workflows.join(', '))}` : ''}">${esc(f.file)}</code><span class="mf-size">${size}</span><span class="mm-act">${act}</span></li>`;
+    const size = up?.update && !progress ? sizeLabel(up.update.size) : f.have === true ? (f.bytes ? `<span title="What it takes on your disk">${sizeLabel(f.bytes)}</span>` : '') : f.size ? sizeLabel(f.size) : '';
+    return `<li class="${f.have === true ? 'have' : ''}"><span class="mf-role">${esc(f.role)}${only ? `<small class="mf-for">only for ${esc(f.workflows.map(mfFlowShort).join(', '))}</small>` : ''}</span><code title="${esc(f.name)}${f.workflows?.length > 1 ? ` · used by ${esc(f.workflows.join(', '))}` : ''}">${esc(f.file)}</code><span class="mf-size">${size}</span><span class="mm-act">${act}${f.path && !progress ? mfBin(f) : ''}</span></li>`;
   };
   list.innerHTML = d.models.map(m => {
     const missing = mfMissing(m);
@@ -8467,8 +8473,18 @@ function renderModelFiles() {
     const sum = !d.comfy && !missing.length ? '' : !missing.length ? `<span class="mm-ok">✓ All ${m.files.length} files here</span>${newer ? ` · 🆕 ${newer} newer` : ''}`
       : running ? `Downloading ${running} of ${m.files.length}…` : `${missing.length} of ${m.files.length} files to get${mfSizeLabel(missing) ? ` · ${mfSizeLabel(missing)}` : ''}`;
     const all = toGet.length > 1 ? `<button type="button" class="btn small primary" data-act="mf-model" data-id="${esc(m.id)}" ${d.comfy ? '' : 'disabled title="Start ComfyUI first"'}>⬇ Get all for this model${mfSizeLabel(toGet) ? ` (${mfSizeLabel(toGet, { about: false })})` : ''}</button>` : '';
-    return `<section class="mf-model" data-id="${esc(m.id)}"><header><h3>${m.kind === 'video' ? '🎬' : '📷'} ${esc(m.name)}</h3><span class="mf-sum">${sum}</span>${all}</header><ul>${m.files.map(f => row(f, m)).join('')}</ul></section>`;
+    // 🗑 Delete: the room this model alone takes (a file another model loads too stays, unless you tick it).
+    const held = mfHeld(m.files);
+    const own = held.filter(f => mfUsers(f).length < 2);
+    const bin = held.length ? `<button type="button" class="btn small danger" data-act="mf-del-model" data-id="${esc(m.id)}" title="Delete this model's files from your disk to make room. You see the list first and choose what goes">🗑 Delete${own.length ? ` (${sizeLabel(mfBytes(own))})` : '…'}</button>` : '';
+    return `<section class="mf-model" data-id="${esc(m.id)}"><header><h3>${m.kind === 'video' ? '🎬' : '📷'} ${esc(m.name)}</h3><span class="mf-sum">${sum}</span>${all}${bin}</header><ul>${m.files.map(f => row(f, m)).join('')}</ul></section>`;
   }).join('') || '<p class="muted">No model has a workflow yet, so there is nothing to get.</p>';
+  // Model files in ComfyUI's folders that no workflow here loads: left from a model you stopped using, most often.
+  if (d.others?.length) {
+    list.insertAdjacentHTML('beforeend', `<section class="mf-model mf-others"><header><h3>📦 Not used by any workflow here</h3><span class="mf-sum">${d.others.length === 1 ? 'One file' : `${d.others.length} files`} · ${sizeLabel(mfBytes(d.others))}</span><button type="button" class="btn small danger" data-act="mf-del-others" title="Delete these files from your disk to make room. You see the list first and choose what goes">🗑 Delete…</button></header>
+      <p class="hint">These are in ComfyUI's models folder, and no workflow in Prompt Maker loads them. Most are left from a model or a version you stopped using. Keep the ones a workflow you run in ComfyUI itself needs.</p>
+      <ul>${d.others.map(f => `<li class="have"><span class="mf-role">${esc(f.role)}</span><code title="${esc(f.path)}">${esc(f.file)}</code><span class="mf-size">${sizeLabel(f.bytes)}</span><span class="mm-act">${mfBin(f)}</span></li>`).join('')}</ul></section>`);
+  }
   if (mf.focus) { // opened for one model (a render that lacks its files): that model first and in view
     const sec = $(`.mf-model[data-id="${CSS.escape(mf.focus)}"]`, list);
     if (sec) { list.prepend(sec); sec.classList.add('focus'); if (!mf.scrolled) { mf.scrolled = true; sec.scrollIntoView({ block: 'start' }); } }
@@ -8480,7 +8496,11 @@ function renderModelFiles() {
     : !u || !u.local ? '' : newer ? `🆕 ${newer === 1 ? 'A newer version of one file is' : `Newer versions of ${newer} files are`} out.`
       : u.unread ? `${u.unread === 1 ? 'One file' : `${u.unread} files`} may have a newer version: ↻ Check for updates reads ${u.unread === 1 ? 'it' : 'them'} to be sure.`
         : u.offline ? "Hugging Face couldn't be asked about newer versions just now." : 'No newer versions of your files are out.';
-  $('#mfTotal').textContent = [everything.length > 1 ? `${everything.length} files to get for all models${mfSizeLabel(everything) ? `: ${mfSizeLabel(everything)}` : ''}` : '', news].filter(Boolean).join(' · ');
+  // What it all takes, and the room left on that disk.
+  const here = mfHeld([...d.models.flatMap(m => m.files), ...(d.others || [])]);
+  const room = here.length ? `The model files listed here take ${sizeLabel(mfBytes(here))}${d.disk ? `, and ${sizeLabel(d.disk.free)} is free on that disk` : ''}.` : '';
+  $('#mfTotal').textContent = [everything.length > 1 ? `${everything.length} files to get for all models${mfSizeLabel(everything) ? `: ${mfSizeLabel(everything)}` : ''}` : '', news, room].filter(Boolean).join(' · ');
+  if (d.removal?.state === 'running' && !md.busy) followModelDelete(); // a delete that was going when the page opened
   $('#mfCheck').hidden = !d.comfy || u?.local === false;
   $('#mfCheck').disabled = mf.checking === 'all';
   $('#mfAll').hidden = everything.length <= 1;
@@ -8656,7 +8676,10 @@ $('#modelFilesDlg').addEventListener('click', async e => {
     b.disabled = true;
     await api('/api/models/updates/skip', { method: 'POST', body: { file: b.dataset.file, on: b.dataset.act === 'mf-skip' } }).catch(err => toast(friendly(err), true));
     await loadModelUpdates();
-  } else if (b.dataset.act === 'mf-get') downloadModels(files.filter(f => f.file === b.dataset.file).slice(0, 1));
+  } else if (b.dataset.act === 'mf-del') openModelDelete({ path: b.dataset.path });
+  else if (b.dataset.act === 'mf-del-model') openModelDelete({ modelId: b.dataset.id });
+  else if (b.dataset.act === 'mf-del-others') openModelDelete({ others: true });
+  else if (b.dataset.act === 'mf-get') downloadModels(files.filter(f => f.file === b.dataset.file).slice(0, 1));
   else if (b.dataset.act === 'mf-model') downloadModels(mfToGet(mf.data.models.find(m => m.id === b.dataset.id) || { files: [] }));
   else if (b.dataset.act === 'mf-cancel') api(`/api/comfy/downloads/${b.dataset.id}/cancel`, { method: 'POST' }).then(pollDownloads, () => {});
   else if (b.dataset.act === 'mf-start') {
@@ -8669,6 +8692,140 @@ $('#mfAll').addEventListener('click', () => { if (mf.data) downloadModels(mf.dat
 $('#mfCheck').addEventListener('click', () => loadModelUpdates({ identify: true }));
 $('#modelFilesDlg').addEventListener('close', () => { mf.focus = null; mf.hfForm = false; mf.hfToken = ''; mf.hfTokenVisible = false; mf.hfChecking = false; mf.hfError = ''; });
 // A set-up that just finished (ComfyUI, or the first start on Windows) opens this next, so the files come right after.
+// ---------- 🗑 in ⬇ Model files: the files you no longer need, off the disk ----------
+// A list first, with what each file is, how big, and who else loads it; the ticked ones go. For a model: its own
+// files are ticked, and a file another model loads too is listed unticked. Nothing can bring a deleted file back
+// but getting it again, so there's no "Sure?" here: the dialog is the question.
+const md = { items: [], model: '', busy: false, timer: 0 };
+const mdNames = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] || '');
+// item: one file from somewhere else (one of your LoRAs), with who loads it (users) and what to say about it (notes).
+function openModelDelete({ modelId = null, path = null, others = false, item = null }) {
+  const d = mf.data;
+  if ((!d && !item) || md.busy) return;
+  const m = modelId ? d.models.find(x => x.id === modelId) : null;
+  const pool = item ? [] : mfHeld([...d.models.flatMap(x => x.files), ...(d.others || [])]);
+  const files = item ? [item] : m ? mfHeld(m.files) : others ? mfHeld(d.others || []) : pool.filter(f => f.path === path);
+  if (!files.length) return;
+  md.model = m?.name || '';
+  md.items = files.map(f => {
+    const users = f.users || mfUsers(f);
+    const elsewhere = m ? users.filter(n => n !== m.name) : []; // (for one file, the line under the list names who loads it)
+    // A model's own files are ticked; one another model loads too is yours to tick.
+    return { ...f, users, elsewhere, on: !(m && elsewhere.length) };
+  });
+  const one = !m && md.items.length === 1 ? md.items[0] : null; // (a model with one file keeps its tick: another model may load it too)
+  $('#mdTitle').textContent = m ? `🗑 Delete ${m.name}'s files?` : one ? '🗑 Delete this file?' : '🗑 Delete these files?';
+  $('#mdAbout').textContent = m ? `The ticked files go from your disk, to make room. ${m.name} stays in your list of models, and ⬇ Get brings its files back whenever you want it again.${md.items.some(f => f.elsewhere.length) ? ' A file another model loads too is not ticked: tick it only if that model can go as well.' : ''}`
+    : others ? "The ticked files go from your disk, to make room. No workflow in Prompt Maker loads them, so nothing here stops working. Untick what a workflow you run in ComfyUI itself needs."
+      : 'It goes from your disk, to make room.';
+  $('#mdList').innerHTML = md.items.map((f, i) => {
+    const notes = [...(f.notes || [])];
+    if (f.elsewhere.length) notes.push(`${mdNames(f.elsewhere)} ${f.elsewhere.length > 1 ? 'load' : 'loads'} it too`);
+    if (f.added) notes.push('A LoRA you added: it comes off the workflows that use it');
+    if (f.link) notes.push('A shortcut: only the shortcut goes, the file it points to stays where it is');
+    // (!: said in red. Nothing here can bring this one back.)
+    if (!f.download && f.users.length) notes.push("!Prompt Maker has no download link for it, so it can't get it back for you");
+    return `<li><label class="check-row"><input type="checkbox" data-i="${i}" ${f.on ? 'checked' : ''} ${one ? 'hidden' : ''}><span class="md-what"><b>${esc(f.role)}</b><code>${esc(f.file)}</code>${notes.map(n => `<small class="md-note${n.startsWith('!') ? ' warn' : ''}">${esc(n.replace(/^!/, ''))}</small>`).join('')}</span><span class="mf-size">${sizeLabel(f.bytes)}</span></label></li>`;
+  }).join('');
+  // 🛡 DoD wipe: on, a delete writes three times over each file first, which for these takes a long while.
+  $('#mdKeep').textContent = one ? 'Keep it' : 'Keep them';
+  $('#mdWipeRow').hidden = !state.dodWipe;
+  $('#mdWipe').checked = Boolean(state.dodWipe);
+  $('#mdResult').hidden = true;
+  mdBusy(false);
+  renderModelDelete();
+  $('#modelDeleteDlg').returnValue = '';
+  if (!$('#modelDeleteDlg').open) $('#modelDeleteDlg').showModal();
+}
+// What the ticks add up to: the button says how much goes, the line under the list who then can't render.
+function renderModelDelete() {
+  const going = md.items.filter(f => f.on);
+  const bytes = mfBytes(going.filter(f => !f.link));
+  const hit = [...new Set(going.flatMap(f => f.users))];
+  const back = going.length && going.every(f => f.download);
+  $('#mdAfter').textContent = !going.length ? 'Tick the files to delete.'
+    : `There is no undo.${hit.length ? ` ${mdNames(hit)} can't render until you get ${going.length > 1 ? 'these files' : 'this file'} again${back ? ' with ⬇ Get' : ''}.` : going.some(f => !f.download) ? " To have a deleted file again, you'd have to find it yourself." : ''}`;
+  $('#mdWipeWord').textContent = `🛡 Write over ${going.length === 1 ? 'it' : 'them'} three times first (your DoD wipe is on)`;
+  $('#mdWipeHint').textContent = `For ${sizeLabel(Math.max(bytes, 1e6))} that takes a while: about a minute for every 10 GB on a fast disk, far longer on a slow one. Untick it for an ordinary delete, which is fine for a file anyone can download.`;
+  $('#mdGo').textContent = going.length ? `🗑 Delete ${going.length === 1 ? 'it' : `${going.length} files`}${bytes ? ` · ${sizeLabel(bytes)}` : ''}` : '🗑 Delete';
+  $('#mdGo').disabled = md.busy || !going.length;
+}
+function mdBusy(on) {
+  md.busy = on;
+  $('#mdKeep').disabled = on;
+  $('#mdGo').disabled = on || !md.items.some(f => f.on);
+  for (const box of $$('#mdList input, #mdWipe')) box.disabled = on;
+}
+$('#mdList').addEventListener('change', e => {
+  const f = md.items[Number(e.target.dataset.i)];
+  if (!f) return;
+  f.on = e.target.checked;
+  renderModelDelete();
+});
+$('#modelDeleteDlg').addEventListener('cancel', e => { if (md.busy) e.preventDefault(); }); // (Esc waits for a delete that's going)
+$('#mdGo').addEventListener('click', async () => {
+  const paths = md.items.filter(f => f.on).map(f => f.path);
+  if (!paths.length || md.busy) return;
+  mdBusy(true);
+  mdProgress({ state: 'running', done: 0, total: paths.length, current: '', wipe: false });
+  try {
+    const job = await api('/api/models/files/delete', { method: 'POST', body: { paths, plain: Boolean(state.dodWipe) && !$('#mdWipe').checked } });
+    if (job.state === 'done') return modelDeleteDone(job);
+    mdProgress(job);
+    followModelDelete();
+  } catch (err) {
+    mdBusy(false);
+    renderModelDelete();
+    $('#mdResult').hidden = false;
+    $('#mdResult').className = 'test-result bad';
+    $('#mdResult').textContent = friendly(err);
+  }
+});
+function mdProgress(job) {
+  const at = Math.min(job.done + 1, job.total);
+  const text = `Deleting ${job.total > 1 ? `${at} of ${job.total}` : 'it'}${job.current ? `: ${job.current}` : ''}${job.wipe && job.current ? ` (writing over it, pass ${Math.min((job.pass || 0) + 1, 3)} of 3)` : ''}…`;
+  for (const el of [$('#mdResult'), $('#mfResult')]) {
+    el.hidden = false;
+    el.className = 'test-result';
+    el.textContent = text;
+  }
+}
+// A delete that takes a while (the 🛡 DoD wipe) runs in Prompt Maker's server: the page asks how far it is.
+function followModelDelete() {
+  md.busy = true;
+  clearTimeout(md.timer);
+  md.timer = setTimeout(async () => {
+    const job = await api('/api/models/files/delete').catch(() => null);
+    if (job?.state === 'running') { mdProgress(job); return followModelDelete(); }
+    modelDeleteDone(job?.state === 'done' ? job : null);
+  }, 700);
+}
+async function modelDeleteDone(job) {
+  clearTimeout(md.timer);
+  mdBusy(false);
+  $('#mdResult').hidden = true;
+  $('#mfResult').hidden = true;
+  if ($('#modelDeleteDlg').open) $('#modelDeleteDlg').close();
+  if (job) {
+    const n = job.removed.length;
+    const links = job.kept.length;
+    if (n) {
+      toast(`🗑 Deleted ${n === 1 ? job.removed[0].file : `${n} files`}${job.freed ? `: ${sizeLabel(job.freed)} of your disk is free again` : ''}${links ? `. ${links === n ? (n === 1 ? 'It was a shortcut' : 'They were shortcuts') : `${links} ${links === 1 ? 'was a shortcut' : 'were shortcuts'}`}: the file${links === 1 ? '' : 's'} behind ${links === 1 ? 'it' : 'them'} stay${links === 1 ? 's' : ''} where ${links === 1 ? 'it is' : 'they are'}` : ''}`);
+      announce(`Deleted ${n === 1 ? job.removed[0].file : `${n} files`}.`);
+    }
+    for (const f of job.failed.slice(0, 3)) toast(`Couldn't delete ${f.file}: ${f.error}`, true);
+    if (job.failed.length > 3) toast(`…and ${job.failed.length - 3} more files couldn't be deleted.`, true);
+    if (job.removed.some(f => f.folder === 'loras')) { // a LoRA you had added is off its workflows
+      loadWorkflows();
+      loadLoraList();
+      if ($('#loraDlg').open && ld.mine) loadLoraMine();
+    }
+  }
+  for (const id of state.wfMissing.keys()) checkedModels.delete(id); // what Fine-tune → Rendering knew is from before
+  loadHealth({ quiet: true });
+  if ($('#modelFilesDlg').open) await reloadModelFiles();
+}
+
 const OPEN_FILES_KEY = 'pm-open-model-files';
 const openFilesNext = () => { try { sessionStorage.setItem(OPEN_FILES_KEY, '1'); } catch { /* no storage */ } };
 function openFilesIfAsked() {
@@ -9283,7 +9440,7 @@ function renderLoraDlg() {
     const mine = ld.mine;
     const n = mine?.files.length || 0;
     const updates = mine?.files.filter(f => f.update).length || 0;
-    bar.innerHTML = `<span class="ld-mine-sum">${!mine ? 'Looking at your LoRAs…' : `${n} LoRA${n === 1 ? '' : 's'} in <code>models/loras${mine.folder ? `/${esc(mine.folder)}` : ''}</code>${updates ? ` · <b>🆕 ${updates} with a newer version</b>` : ''}`}</span>
+    bar.innerHTML = `<span class="ld-mine-sum">${!mine ? 'Looking at your LoRAs…' : `${n} LoRA${n === 1 ? '' : 's'} in <code>models/loras${mine.folder ? `/${esc(mine.folder)}` : ''}</code>${mine.files.some(f => f.bytes) ? ` · ${sizeLabel(mfBytes(mine.files))}` : ''}${updates ? ` · <b>🆕 ${updates} with a newer version</b>` : ''}`}</span>
       <button type="button" class="btn small ld-check" data-act="ld-check" ${ld.checking || !mine ? 'disabled' : ''}>${ld.checking ? 'Checking…' : '↻ Check for updates'}</button>`;
     const why = mine?.error ? `🔌 ${esc(mine.error)}`
       : mine && mine.comfy === false ? "ComfyUI isn't answering, so it can't be told which LoRAs you have. Start it, then open this again."
@@ -9296,7 +9453,7 @@ function renderLoraDlg() {
     list.className = 'mf-list ld-list';
     list.innerHTML = n ? `<section class="mf-model"><ul>${mine.files.map(f => `
       <li class="ld-mine"><span class="ld-mine-name"><b title="${esc(f.file)}">${esc(loraShort(f.file))}</b>${f.known ? `<small><button type="button" class="ld-link" data-act="ld-open" data-id="${f.modelId}" data-version="${f.versionId}" title="More about it: pictures, and what its maker says">${esc(f.name || 'On Civitai')}</button>${f.version ? ` · ${esc(f.version)}` : ''}</small>` : ''}</span>
-        <span class="mm-act" data-ld-act="mine" data-file="${esc(f.file)}"></span></li>`).join('')}</ul></section>` : '';
+        <span class="mm-act" data-ld-act="mine" data-file="${esc(f.file)}"></span>${f.path ? `<span class="mf-size" title="What it takes on your disk">${sizeLabel(f.bytes)}</span><button type="button" class="icon-btn mf-del" data-act="ld-del" data-file="${esc(f.file)}" aria-label="Delete ${esc(loraShort(f.file))} from your disk" title="Delete this LoRA from your disk">🗑</button>` : ''}</li>`).join('')}</ul></section>` : '';
     $('#ldFoot').textContent = '';
   }
   renderLoraActs();
@@ -9449,7 +9606,19 @@ $('#loraDlg').addEventListener('click', async e => {
   else if (act === 'ld-get') { b.disabled = true; const it = ldItem(version); getLora({ versionId: version, folder: ldFolder() }, it?.name || 'that LoRA'); }
   else if (act === 'ld-replace') { b.disabled = true; getLora({ versionId: version, replace: b.dataset.file }, loraShort(b.dataset.file)); }
   else if (act === 'ld-both') { b.disabled = true; getLora({ versionId: version, folder: loraFolderOf(b.dataset.file), beside: b.dataset.file }, loraShort(b.dataset.file)); }
-  else if (act === 'ld-skip') { b.disabled = true; await api('/api/loras/skip', { method: 'POST', body: { file: b.dataset.file, versionId: version || null } }).catch(err => toast(friendly(err), true)); loraUpdates.clear(); loadLoraMine({ fresh: false }); }
+  else if (act === 'ld-del') {
+    // 🗑 on one of your LoRAs: the same question as for a model file, with the workflows that use it.
+    const f = ld.mine?.files.find(x => x.file === b.dataset.file);
+    if (!f?.path) return;
+    const uses = state.workflows.map(w => ({ name: w.name, key: loraInFlow(w, f.file) })).filter(u => u.key);
+    const own = uses.filter(u => !u.key.startsWith('+')).map(u => u.name);
+    const added = uses.filter(u => u.key.startsWith('+')).map(u => u.name);
+    openModelDelete({ item: { path: f.path, file: loraShort(f.file), role: 'LoRA (a tune-up)', bytes: f.bytes, download: true, users: own, notes: [
+      ...(added.length ? [`It comes off ${mdNames(added.map(n => `“${n}”`))}, where you added it`] : []),
+      ...(own.length ? [`!${mdNames(own.map(n => `“${n}”`))} ${own.length > 1 ? 'load' : 'loads'} it by ${own.length > 1 ? 'themselves' : 'itself'}`] : []),
+      f.known && !f.gone ? 'It is on Civitai: ⬇ Get more has it, should you want it again' : "!To have it again, you'd have to find it yourself",
+    ] } });
+  } else if (act === 'ld-skip') { b.disabled = true; await api('/api/loras/skip', { method: 'POST', body: { file: b.dataset.file, versionId: version || null } }).catch(err => toast(friendly(err), true)); loraUpdates.clear(); loadLoraMine({ fresh: false }); }
   else if (act === 'ld-check') loadLoraMine({ identify: true, fresh: true });
   else if (act === 'ld-cancel') api(`/api/comfy/downloads/${b.dataset.id}/cancel`, { method: 'POST' }).then(pollDownloads, () => {});
   else if (act === 'ld-use') {
@@ -9894,7 +10063,8 @@ const downloadFor = m => state.downloads.find(d => d.file === m.file && d.folder
 // Every workflow, checked against ComfyUI on the server (at start, whenever ComfyUI comes back, every ten minutes):
 // what can't render right now feeds Fine-tune → Rendering and Settings → ComfyUI, before any workflow is picked.
 let healthToasted = false;
-async function loadHealth({ fresh = false } = {}) {
+// quiet: no toast about workflows that can't render (you just deleted their files yourself, and were told).
+async function loadHealth({ fresh = false, quiet = false } = {}) {
   const h = await api(`/api/comfy/health${fresh ? '?fresh=1' : ''}`).catch(() => null);
   if (!h) return null;
   state.health = h;
@@ -9908,6 +10078,7 @@ async function loadHealth({ fresh = false } = {}) {
   renderModelNotice();
   renderPickerMarks();
   renderComfyHealth();
+  if (h.problems.length && quiet) healthToasted = true;
   if (h.problems.length && !healthToasted) {
     healthToasted = true;
     const names = h.problems.slice(0, 3).map(p => `“${p.name}”`).join(', ');

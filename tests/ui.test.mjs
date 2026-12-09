@@ -5115,6 +5115,22 @@ esac
       assert(!(await js(`!!document.querySelector('${lora('.lora-updates')}')`)), 'no update left to offer');
       await shot('42c-lora-yours');
 
+      // 🗑 on one of yours takes the file off the disk, after the same question as for a model file.
+      const spare = path.join(comfyRoot, 'models', 'loras', 'krea2', 'spare_look.safetensors');
+      await fs.writeFile(spare, Buffer.alloc(1_500_000, 3));
+      await click('#loraDlg [data-act="ld-check"]');
+      await waitFor(`!!document.querySelector('${mine('spare_look.safetensors')}')?.parentElement.querySelector('[data-act="ld-del"]')`, 'the new file is listed, with 🗑', 10000);
+      assert(await js(`document.querySelector('${mine('spare_look.safetensors')}').parentElement.querySelector(".mf-size").textContent.includes("MB")`), 'and what it takes on the disk');
+      assert(/in models\/loras\/krea2 · \d/.test(await text('#loraDlg .ld-mine-sum')), `the folder's total too: ${await text('#loraDlg .ld-mine-sum')}`);
+      await js(`document.querySelector('${mine('spare_look.safetensors')}').parentElement.querySelector('[data-act="ld-del"]').click()`);
+      await waitFor('document.querySelector("#modelDeleteDlg").open', 'it asks first');
+      assert((await text('#mdList')).includes('spare_look') && (await text('#mdList')).includes("you'd have to find it yourself"), `what goes, and that nothing here can bring it back: ${await text('#mdList')}`);
+      await click('#mdGo');
+      await toastText('Deleted spare_look.safetensors');
+      assert(!(await fileExists(spare)), 'gone from the LoRA folder');
+      await waitFor(`!document.querySelector('${mine('spare_look.safetensors')}')`, 'and from the list', 10000);
+      assert(await same('hand_added.safetensors', 1012), 'the others are untouched');
+
       await click('#loraDlg [data-ld-tab="find"]');
       await type('#loraDlg .ld-q', 'grain');
       await waitFor(`document.querySelector('${act(1012)} .mm-ok')?.textContent.includes('Here')`, 'Find more marks the ones already here');
@@ -6260,6 +6276,98 @@ esac
     await click('#mfClose');
     } finally {
       await js('document.querySelector("#modelFilesDlg").close(); 1'); // (a failure above would leave it over every test after this one)
+    }
+    await click('.tabs button[data-view="create"]');
+  });
+
+  await test('⬇ Model files: 🗑 Delete takes files you no longer need off the disk: one file no workflow loads, then a model\'s own', async () => {
+    const got = path.join(comfyRoot, 'models', 'checkpoints', 'big_model.safetensors');
+    const left = path.join(comfyRoot, 'models', 'checkpoints', 'old', 'left_over.safetensors'); // from a model you stopped using
+    await fs.mkdir(path.dirname(left), { recursive: true });
+    await fs.writeFile(left, Buffer.alloc(3_000_000));
+    const section = `[...document.querySelectorAll("#mfList .mf-model")].find(s => s.querySelector("h3").textContent.includes("Krea 2 RAW"))`;
+    const row = `[...${section}.querySelectorAll("li")].find(li => li.textContent.includes("big_model.safetensors"))`;
+    const dlg = 'document.querySelector("#modelDeleteDlg")';
+    try {
+    await click('.tabs button[data-view="models"]');
+    if (!(await visible('#catalogFiles'))) await click('#backToModels');
+    await click('#catalogFiles');
+    await waitFor(`document.querySelector("#modelFilesDlg").open && ${section} && ${row} && ${row}.querySelector('[data-act="mf-del"]')`, 'the file that is here has 🗑', 10000);
+    assert(/MB|GB/.test(await js(`${row}.querySelector(".mf-size").textContent`)), `and says what it takes on the disk: ${await js(`${row}.textContent`)}`);
+    assert((await text('#mfTotal')).includes('The model files listed here take'), `the bottom line adds it up: ${await text('#mfTotal')}`);
+
+    // A file no workflow loads is listed on its own, and goes with one 🗑 and a yes.
+    await waitFor('document.querySelector("#mfList .mf-others")', 'the files no workflow loads');
+    assert(await js('document.querySelector("#mfList .mf-others").textContent.includes("left_over.safetensors") && document.querySelector("#mfList .mf-others .mf-sum").textContent.includes("3 MB")'), `with its size: ${await js('document.querySelector("#mfList .mf-others").textContent')}`);
+    assert(!(await js('document.querySelector("#mfList .mf-others").textContent.includes("big_model")')), 'not the files a workflow loads');
+    await js('document.querySelector("#mfList .mf-others [data-act=\\"mf-del\\"]").click()');
+    await waitFor(`${dlg}.open`, 'it asks first');
+    eq(await text('#mdTitle'), '🗑 Delete this file?', 'the question');
+    assert(await js(`${dlg}.textContent.includes("left_over.safetensors") && ${dlg}.textContent.includes("There is no undo")`), `what goes, and that it is for good: ${await text('#mdAfter')}`);
+    assert(await js('document.querySelector("#mdWipeRow").hidden'), 'nothing about the DoD wipe while it is off');
+    await shot('49b-model-delete');
+    await click('#mdKeep');
+    assert(await fileExists(left), 'Keep it: nothing is deleted');
+    await js('document.querySelector("#mfList .mf-others [data-act=\\"mf-del\\"]").click()');
+    await waitFor(`${dlg}.open`, 'asked again');
+    await click('#mdGo');
+    await toastText('Deleted left_over.safetensors');
+    assert((await toastText('free again')).includes('3 MB'), 'the toast says how much room came back');
+    assert(!(await fileExists(left)) && !(await fileExists(path.dirname(left))), 'the file is gone from the disk, and the folder it was alone in');
+    await waitFor(`${section} && ${row} && !document.querySelector("#mfList .mf-others")`, 'and from the list', 10000); // (the list is drawn again)
+    assert(await fileExists(got), 'the model a workflow loads is untouched');
+
+    // A model: its own files are ticked, the button says how much goes; afterwards the model has ⬇ Get again.
+    await js(`${section}.querySelector('[data-act="mf-del-model"]').click()`);
+    await waitFor(`${dlg}.open`, 'the model\'s list');
+    assert((await text('#mdTitle')).includes('Krea 2 RAW'), `named after the model: ${await text('#mdTitle')}`);
+    assert(await js('[...document.querySelectorAll("#mdList li")].some(li => li.textContent.includes("big_model.safetensors") && li.querySelector("input").checked)'), 'its file, ticked');
+    assert((await text('#mdAfter')).includes("Krea 2 RAW can't render until you get"), `who can't render then: ${await text('#mdAfter')}`);
+    const label = await text('#mdGo');
+    await js('document.querySelector("#mdList input").click()');
+    assert(await js('document.querySelector("#mdGo").disabled'), 'nothing ticked: nothing to delete');
+    await js('document.querySelector("#mdList input").click()');
+    eq(await text('#mdGo'), label, 'ticked again');
+    await click('#mdGo');
+    await toastText('Deleted big_model.safetensors');
+    assert(!(await fileExists(got)), 'gone from ComfyUI\'s checkpoints folder');
+    await waitFor(`${section} && ${row} && ${row}.querySelector('[data-act="mf-get"]') && !${row}.querySelector('[data-act="mf-del"]')`, 'the row offers ⬇ Get again', 10000);
+    assert(/^1 of \d+ files to get/.test(await js(`${section}.querySelector(".mf-sum").textContent`)), 'and the model counts it as missing');
+
+    // Only model files in ComfyUI's model folders, whatever the page asks for.
+    const refused = await js(`fetch("/api/models/files/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths: [${q(path.join(tmp, 'settings.json'))}] }) }).then(async r => [r.status, (await r.json()).error])`);
+    assert(refused[0] === 400 && refused[1].includes('leaves it alone'), `anything else is refused: ${refused[1]}`);
+
+    // Back, for the tests that follow.
+    await js(`${row}.querySelector('[data-act="mf-get"]').click()`);
+    await toastText('is in ComfyUI now');
+    await waitFor(`${section} && ${row} && ${row}.textContent.includes("✓ Here")`, 'here again', 10000);
+
+    // With the 🛡 DoD wipe on, the dialog says these files are written over first, and lets this delete skip that.
+    await js('(() => { const box = document.querySelector("#sDodWipe"); box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); })()');
+    await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.dodWipe === true)`, 'the DoD wipe is on');
+    for (const [name, wipe] of [['wiped_one.safetensors', true], ['plain_one.safetensors', false]]) {
+      const file = path.join(comfyRoot, 'models', 'checkpoints', name);
+      await fs.writeFile(file, Buffer.alloc(2_000_000, 1));
+      await click('#mfClose');
+      await click('#catalogFiles');
+      await waitFor(`document.querySelector("#modelFilesDlg").open && document.querySelector("#mfList .mf-others")?.textContent.includes(${q(name)})`, `${name} is listed`, 10000);
+      await js('document.querySelector("#mfList .mf-others [data-act=\\"mf-del\\"]").click()');
+      await waitFor(`${dlg}.open && !document.querySelector("#mdWipeRow").hidden && document.querySelector("#mdWipe").checked`, 'the dialog says the wipe is on, ticked');
+      assert((await text('#mdWipeHint')).includes('ordinary delete'), `and that an ordinary delete will do for these: ${await text('#mdWipeHint')}`);
+      if (wipe) await shot('49c-model-delete-wipe');
+      else await click('#mdWipe');
+      await click('#mdGo');
+      await toastText(`Deleted ${name}`);
+      assert(!(await fileExists(file)), `${name} is gone, ${wipe ? 'written over first' : 'the ordinary way'}`);
+      eq((await (await fetch(`${APP}/api/models/files/delete`)).json()).wipe, wipe, 'as the dialog was left');
+    }
+    await click('#mfClose');
+    } finally {
+      await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false }) });
+      await js('(() => { const box = document.querySelector("#sDodWipe"); if (box.checked) { box.checked = false; box.dispatchEvent(new Event("change", { bubbles: true })); } document.querySelector("#modelDeleteDlg").close(); document.querySelector("#modelFilesDlg").close(); })(); 1');
+      await fs.rm(path.dirname(left), { recursive: true, force: true });
+      for (const name of ['wiped_one.safetensors', 'plain_one.safetensors']) await fs.rm(path.join(comfyRoot, 'models', 'checkpoints', name), { force: true });
     }
     await click('.tabs button[data-view="create"]');
   });

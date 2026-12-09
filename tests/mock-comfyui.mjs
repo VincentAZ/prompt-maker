@@ -198,7 +198,9 @@ function withJob(png) {
 }
 
 // previews: pictures the fake Civitai shows for its LoRAs ([{ type, body }], in turn), instead of the plain PNG.
-export function startMockComfy(port, { png: plain, root = null, mp4 = null, previews = [] }) {
+// parts: it also says which model, text encoder and VAE files it has (the ones in root/models/diffusion_models,
+// text_encoders and vae), so ⬇ Model files can show a model whose files are here (the guide's screenshots).
+export function startMockComfy(port, { png: plain, root = null, mp4 = null, previews = [], parts = false }) {
   const png = withJob(plain);
   let healthFailed = false;
   let memoryExtension = true; // false: a ComfyUI that started without Prompt Maker's memory extension
@@ -295,9 +297,12 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       const info = structuredClone(OBJECT_INFO);
       if (root) info.CheckpointLoaderSimple.input.required.ckpt_name[0].push(...filesIn(path.join(root, 'models', 'checkpoints')));
       info.LoraLoaderModelOnly.input.required.lora_name[0] = lorasNow();
+      if (root && parts) for (const [type, input, folder] of [['UNETLoader', 'unet_name', 'diffusion_models'], ['CLIPLoader', 'clip_name', 'text_encoders'], ['VAELoader', 'vae_name', 'vae']]) {
+        info[type] = { ...info[type], input: { required: { ...info[type]?.input?.required, [input]: [filesIn(path.join(root, 'models', folder))] } } };
+      }
       return json(200, info);
     }
-    if (p === '/internal/folder_paths') return json(200, root ? { custom_nodes: [path.join(root, 'custom_nodes')], checkpoints: [path.join(root, 'models', 'checkpoints')], loras: [path.join(root, 'models', 'loras')] } : {});
+    if (p === '/internal/folder_paths') return json(200, root ? { custom_nodes: [path.join(root, 'custom_nodes')], checkpoints: [path.join(root, 'models', 'checkpoints')], loras: [path.join(root, 'models', 'loras')], ...Object.fromEntries(['diffusion_models', 'text_encoders', 'vae'].map(f => [f, [path.join(root, 'models', f)]])) } : {});
     // The fake Hugging Face: /hf/<name> is open; /hf/gated/<name> only for the account hf_test_ok (hf_test_terms is
     // an account that hasn't clicked Agree: 403), and /api/whoami-v2 names the account a token belongs to.
     if (p === '/api/whoami-v2') {
