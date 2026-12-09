@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f8f8f4">
+  <script src="window-prefs.js"></script>
   <script src="ui-theme.js"></script>
   <title>Prompt Maker</title>
   <link rel="shortcut icon" href="icons/prompt-maker.ico?v=1.72.4" type="image/x-icon">
@@ -805,7 +806,12 @@
 
         <section class="card" data-panel="set-wipe" data-settings-group="updates" id="wipeCard">
           <h2>🗑 Delete everything</h2>
-          <p class="hint">Start over with an empty Library: every saved prompt and everything made from it. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
+          <p class="hint">Start over with an empty Library and no trace of the old one: every saved prompt and everything made from it, and every copy of them on this computer that Prompt Maker can reach. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
+          <div class="dod-box" id="dodBox">
+            <label class="switch"><input type="checkbox" id="sDodWipe"><span class="track" aria-hidden="true"></span><span>🛡 DoD wipe</span></label>
+            <strong class="dod-state" id="dodState">Off</strong>
+            <p class="hint">On: every file is written over three times before it's deleted (all zeros, all ones, then random data, checked: the US Department of Defense method, DoD 5220.22-M), so a file-recovery tool finds nothing. It counts for everything you delete in Prompt Maker, one render or all of it. Deleting takes longer, most of all with long videos.</p>
+          </div>
           <div class="row"><button type="button" class="btn small danger" id="wipeBtn">🗑 Delete everything…</button></div>
           <p class="hint" id="deleteWarnOff" hidden>The "Delete this card?" warning is off on this browser. <button type="button" id="deleteWarnBack" class="link-btn">Show it again</button></p>
         </section>
@@ -1195,11 +1201,28 @@
       <h2 id="wipeDlgTitle">🗑 Delete everything?</h2>
       <p id="wipeWhat"></p>
       <p>Also the pictures and videos you dropped in, the spoken lines, the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped.</p>
-      <p class="muted small">Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
+      <p>And what else on this computer kept a copy: Prompt Maker's own backups, LM Studio's log of what the Brain was asked, the small previews your desktop made of the pictures, and what this window remembers of your ideas. To clear that last one, Prompt Maker's window closes once at the end.</p>
+      <div class="dod-box" id="wipeDodBox">
+        <label class="switch"><input type="checkbox" id="wipeDod"><span class="track" aria-hidden="true"></span><span>🛡 DoD wipe</span></label>
+        <strong class="dod-state" id="wipeDodState">Off</strong>
+        <p class="hint" id="wipeDodHint"></p>
+      </div>
+      <p class="muted small">Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. Out of reach: files you saved or shared somewhere else, and what was sent to a Cloud Brain.</p>
       <label class="check-row"><input type="checkbox" id="wipeSure"> <span>Yes, delete all of it</span></label>
       <div class="row cloud-dialog-acts">
         <button value="no" class="btn">Keep it all</button>
         <button value="ok" class="btn danger" id="wipeGo" disabled>Delete everything</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="wipeDoneDlg" class="modal cloud-dialog" aria-labelledby="wipeDoneTitle" data-not-assistant>
+    <form method="dialog" class="modal-body">
+      <h2 id="wipeDoneTitle">🗑 Deleted. One last step</h2>
+      <p id="wipeDoneWhat"></p>
+      <p id="wipeDoneWhy">This window still remembers some of what you typed, and that can only be cleared while the window is closed. Close it now (pages you opened from it close too), then open Prompt Maker again to start fresh.</p>
+      <div class="row cloud-dialog-acts">
+        <button value="later" class="btn" id="wipeLater">Later</button>
+        <button type="button" class="btn primary" id="wipeClose">Close Prompt Maker</button>
       </div>
     </form>
   </dialog>

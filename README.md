@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.89.0 — Delete everything leaves no trace, and a 🛡 DoD wipe.** **Settings → Data & updates → 🗑 Delete everything** now also takes the copies that used to stay behind: Prompt Maker's own backups of your saved prompts, LM Studio's log of what the Brain was asked, the small previews your desktop made of your pictures, and what the window itself remembered of what you typed (it closes once at the end to clear that). In the same card, switch on **🛡 DoD wipe** and every file you delete in Prompt Maker, one render or all of it, is written over three times before it goes (the US Department of Defense method, DoD 5220.22-M), so a file-recovery tool finds nothing. Deleting a single card no longer leaves it in a backup either. [What it reaches, and what no app can](docs/guide.md#deleting-for-good).
+
 **1.88.1 — the 4-step MiniMax H3 Image workflow is gone.** Four steps proved too few for the model: full-size pictures came out with grainy, cracked skin and broken hands. Its usual 6-step workflow stays, about 3 seconds slower per picture. A copy you already have stays until you delete it in **Models & workflows**; pick **MiniMax H3 Image: a picture from your words** in **Fine-tune → Rendering** to go back.
 
 **1.88.0 — a faster FLUX 3 Klein.** **FLUX 3 Klein Base** has a **Fast** workflow: BFL's quick version of the model, 16 steps where Base takes 50, so a picture is ready in about a third of the time. Use it to try ideas, and Base when detail matters most. It has a model file of its own (5.8 GB): **⬇ Model files** gets it. Pick it in **Fine-tune → Rendering**, or from a take's 🎨 Render menu.

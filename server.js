@@ -7,7 +7,8 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
-import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, loadAlone, ROOM_SIZES, MIN_ROOM } from './lib/lmstudio.js';
+import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs } from './lib/lmstudio.js';
+import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
 import * as services from './lib/services.js';
@@ -1302,8 +1303,8 @@ async function removeComfyCopy(settings, base, out, size) {
 
 // Uploads of Prompt Maker's (prompt-maker_…) left in ComfyUI's input folders that nothing uses anymore, from deletes
 // made while its folders were out of reach. Run at start; a file under ten minutes old is left (it may be a render on
-// its way). Returns how many went.
-async function sweepComfyLeftovers() {
+// its way), unless all (🗑 Delete everything stopped the renders first). Returns how many went.
+async function sweepComfyLeftovers({ all = false } = {}) {
   const settings = await store.getSettings();
   const used = store.filesInUse(await store.listHistory());
   const keep = new Set([...used.images, ...used.renders, ...used.videos, ...used.lines, ...await store.heldFiles({ form: true })]);
@@ -1316,7 +1317,7 @@ async function sweepComfyLeftovers() {
       if (keep.has(own) || (/^[a-f0-9]{20}\.\d+fps\.mp4$/.test(own) && stems.has(own.slice(0, 20)))) continue;
       const file = path.join(dirs.input, name);
       const st = await fs.stat(file).catch(() => null);
-      if (!st?.isFile() || st.mtimeMs > Date.now() - 6e5) continue;
+      if (!st?.isFile() || (!all && st.mtimeMs > Date.now() - 6e5)) continue;
       if (await store.removeFile(file).catch(() => false)) removed++;
     }
   }
@@ -1344,11 +1345,16 @@ async function deleteTake(id) {
 }
 
 // 🗑 Delete everything (Settings): every Saved prompts card with all it made, in one pass, the way deleteTake deletes
-// one: renders in the making are stopped first, then the cards, their files, the assistant's chats and jobs
-// (store.deleteAllHistory), the spoken lines' clips, ComfyUI's copies and jobs.
-// Returns how many cards and renders went, and what couldn't be reached (left).
-async function deleteEverything() {
+// one: renders in the making are stopped first, then the cards, their files, the assistant's chats and jobs and every
+// backup of them (store.deleteAllHistory), the spoken lines' clips, ComfyUI's copies and jobs. Then what other
+// programs kept of your work on this computer: LM Studio's log of what the Brain was asked, the desktop's previews
+// of the pictures, and what the window's own browser remembered (scrubWindow: once the window is closed).
+// keep: the page's own settings, to give back after its storage is wiped.
+// Returns how many cards and renders went, what couldn't be reached (left), and window: 'open' while the window's
+// storage waits for the window to close.
+async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
+  store.takeMisses();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
   const before = await store.listHistory();
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
@@ -1356,12 +1362,64 @@ async function deleteEverything() {
   const all = await store.deleteAllHistory();
   const gone = all.flatMap(e => e.variations.flatMap(v => v.renders || []));
   for (const e of all) await voice.forgetLine(e.line?.file, []).catch(err => console.warn(`Couldn't remove a line's clip: ${err.message}`));
+  await voice.sweepClips([], { all: true }).catch(err => console.warn(`Couldn't remove the spoken lines' clips: ${err.message}`));
   const texts = [...new Set(all.flatMap(e => e.variations.flatMap(v => v.versions.map(x => x.text))))];
   const inputs = [...new Set([...all.flatMap(uploadNames), ...renderUploads(gone)])];
   const notes = [await forgetInComfy(settings, { promptIds: gone.map(r => r.promptId), texts, copies, inputs, rest: [] })];
-  await sweepComfyLeftovers().catch(err => console.warn(`Couldn't sweep ComfyUI's input folder: ${err.message}`));
+  await sweepComfyLeftovers({ all: true }).catch(err => console.warn(`Couldn't sweep ComfyUI's input folder: ${err.message}`));
+  for (const [id, job] of renderJobs) if (job.done) renderJobs.delete(id);
+
+  // LM Studio's log holds every idea and prompt, word for word.
+  if (onThisComputer(settings.lmStudioUrl)) {
+    const logs = await forgetServerLogs(store.removeFile).catch(err => (console.warn(`Couldn't delete LM Studio's log: ${err.message}`), { removed: 0, failed: 1 }));
+    if (logs.failed) notes.push('LM Studio\'s log of what the Brain was asked couldn\'t be deleted (LM Studio has it open). Close LM Studio and delete everything again.');
+  } else notes.push('LM Studio runs on another computer: its log of what the Brain was asked stays there.');
+
+  // The small previews the desktop made of the pictures and videos, here and in ComfyUI's folders.
+  const comfyDirs = (await comfyFolders(settings).catch(() => [])).flatMap(d => [d.output, d.input, d.temp]);
+  await store.sweepThumbnails([store.RENDERS_DIR, store.IMAGES_DIR, store.VIDEOS_DIR, voice.CLIPS_DIR, ...comfyDirs]).catch(err => console.warn(`Couldn't remove the desktop's previews: ${err.message}`));
+
+  // What the window itself remembered: at once when it's closed, else the moment it closes.
+  await store.keepWindowPrefs(keep || (await store.getWindowPrefs())?.prefs || {}, { scrub: true });
+  const win = await scrubWindowStorage();
+  if (!win.scrubbed) watchWindow();
+
+  const missed = store.takeMisses();
+  if (missed) notes.push(`${missed} file${missed === 1 ? '' : 's'} couldn't be written over first (read-only or in use) and ${missed === 1 ? 'was' : 'were'} deleted the ordinary way.`);
   const left = notes.filter(Boolean).join(' ');
-  return { ok: true, prompts: all.length, renders: gone.length, ...(left ? { left } : {}) };
+  return { ok: true, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), ...(left ? { left } : {}) };
+}
+
+// The window's own browser profile (start.sh, lib/launch.js): its storage is deleted while it's closed.
+const WINDOW_PROFILE = path.join(store.DATA_DIR, 'browser');
+async function scrubWindowStorage() {
+  const kept = await store.getWindowPrefs();
+  const res = await windowProfile.scrubWindow(WINDOW_PROFILE, { storage: kept?.scrub === true }).catch(err => (console.warn(`Couldn't clean the window's storage: ${err.message}`), {}));
+  // Its storage was there and is gone: the page's settings wait for it. No window, or none that kept anything:
+  // nobody will ask for them.
+  if (res.scrubbed && kept?.scrub) await (res.storage ? store.windowScrubbed() : store.dropWindowPrefs({ force: true }));
+  return res;
+}
+// Waits for the window to close, then cleans. Ends once that's done (the launcher may have done it first).
+let windowWatch = null;
+function watchWindow() {
+  if (windowWatch) return;
+  let busy = false;
+  windowWatch = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      if (!(await store.getWindowPrefs())?.scrub || (await scrubWindowStorage()).scrubbed) {
+        clearInterval(windowWatch);
+        windowWatch = null;
+      }
+    } catch (err) {
+      console.warn(`Couldn't clean the window's storage: ${err.message}`);
+    } finally {
+      busy = false;
+    }
+  }, 2000);
+  windowWatch.unref();
 }
 
 const onThisComputer = raw => {
@@ -1732,7 +1790,7 @@ async function renderTake(req, res) {
       models.applyFixes(prompt, models.checkModels(prompt, info).fixes); // files ComfyUI keeps in a subfolder
       promptId = await comfy.queuePrompt(base, prompt, clientId);
       renderedAt.set(workflow.id, Date.now());
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, text, clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -1815,7 +1873,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
             cut = { from: Math.round(long.seconds * 10) / 10, to };
           } catch (err) {
             console.warn(`Couldn't cut ${clip.file} to its line: ${err.message}`);
-            if (trimmed) await fs.rm(trimmed, { force: true }).catch(() => {});
+            if (trimmed) await store.removeFile(trimmed).catch(() => {});
           }
         }
       }
@@ -1926,7 +1984,7 @@ async function joinPieces(base, settings, parts, outputs, name, motionVideo, cop
     try {
       await videotools.join(local, path.join(store.RENDERS_DIR, file), { audioFrom: parts.audio ? motionVideo : null });
     } catch (err) {
-      await fs.rm(path.join(store.RENDERS_DIR, file), { force: true });
+      await store.removeFile(path.join(store.RENDERS_DIR, file)).catch(() => {});
       throw store.httpError(502, `Couldn't join the ${files.length} pieces into one video (${err.message}). They're still in ComfyUI's output folder.`);
     }
     if (settings.comfyCleanup) {
@@ -1937,7 +1995,7 @@ async function joinPieces(base, settings, parts, outputs, name, motionVideo, cop
     }
     return file;
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await store.removeDir(dir).catch(() => {});
   }
 }
 
@@ -2358,7 +2416,7 @@ async function route(req, res) {
       const name = await store.saveVideo(createReadStream(tmp), 'video/mp4');
       return sendJson(res, 200, { file: name, info: await videotools.probe(store.videoPath(name)) });
     } finally {
-      await fs.rm(tmp, { force: true });
+      await store.removeFile(tmp).catch(() => {});
     }
   }
   // A part of a long video (from start, this many seconds): the one stretch you want animated.
@@ -2376,7 +2434,7 @@ async function route(req, res) {
       const name = await store.saveVideo(createReadStream(tmp), 'video/mp4');
       return sendJson(res, 200, { file: name, info: await videotools.probe(store.videoPath(name)) });
     } finally {
-      await fs.rm(tmp, { force: true });
+      await store.removeFile(tmp).catch(() => {});
     }
   }
   // A copy at a lower frame rate (Wan Animate 2 uses every frame: 120 fps takes 5× as long as 24).
@@ -2390,7 +2448,7 @@ async function route(req, res) {
       const name = await store.saveVideo(createReadStream(tmp), 'video/mp4');
       return sendJson(res, 200, { file: name, info: await videotools.probe(store.videoPath(name)) });
     } finally {
-      await fs.rm(tmp, { force: true });
+      await store.removeFile(tmp).catch(() => {});
     }
   }
   // ✨ A smooth copy of a video that skips: its black flashes out and its missing frames filled in, at 24 fps.
@@ -2405,7 +2463,7 @@ async function route(req, res) {
       const name = await store.saveVideo(createReadStream(tmp), 'video/mp4');
       return sendJson(res, 200, { file: name, info: await videotools.probe(store.videoPath(name)) });
     } finally {
-      await fs.rm(tmp, { force: true });
+      await store.removeFile(tmp).catch(() => {});
     }
   }
   if ((match = p.match(/^\/api\/videos\/([\w.]+)$/)) && m === 'GET') {
@@ -2463,7 +2521,17 @@ async function route(req, res) {
   if (p === '/api/history' && m === 'DELETE') {
     const body = await readBody(req);
     if (body?.confirm !== 'everything') return sendJson(res, 400, { error: 'Deleting everything needs { "confirm": "everything" }.' });
-    return sendJson(res, 200, await deleteEverything());
+    return sendJson(res, 200, await deleteEverything({ keep: body.keep && typeof body.keep === 'object' ? body.keep : null }));
+  }
+  // The page's own settings, kept while the window's storage is wiped (🗑 Delete everything): a page that opens with
+  // an empty storage takes them back, then says so.
+  if (p === '/api/window-prefs' && m === 'GET') return sendJson(res, 200, { prefs: (await store.getWindowPrefs())?.prefs || null });
+  if (p === '/api/window-prefs' && m === 'DELETE') return sendJson(res, 200, { ok: true, dropped: await store.dropWindowPrefs() });
+  // Closes Prompt Maker's own window, so what it remembered can be deleted (the last step of 🗑 Delete everything).
+  if (p === '/api/window/close' && m === 'POST') {
+    const { closed } = await windowProfile.closeWindow(WINDOW_PROFILE);
+    if (closed) scrubWindowStorage().catch(() => {});
+    return sendJson(res, 200, { closed });
   }
   if ((match = p.match(/^\/api\/history\/([\w-]+)$/))) {
     const id = match[1];
@@ -2798,6 +2866,7 @@ if (swept) console.log(`Removed ${swept} file${swept === 1 ? '' : 's'} no Histor
 const leftovers = await sweepComfyLeftovers().catch(err => (console.warn(`Couldn't tidy ComfyUI's input folder: ${err.message}`), 0));
 if (leftovers) console.log(`Removed ${leftovers} file${leftovers === 1 ? '' : 's'} Prompt Maker had put in ComfyUI's input folder that nothing uses anymore.`);
 await wf.initWorkflows();
+if ((await store.getWindowPrefs().catch(() => null))?.scrub) watchWindow(); // a 🗑 Delete everything whose window was still open when Prompt Maker stopped
 
 const server = http.createServer(async (req, res) => {
   try {

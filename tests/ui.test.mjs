@@ -548,7 +548,7 @@ esac
   const lmsHome = path.join(tmp, 'lmstudio-home');
   await fs.mkdir(path.join(lmsHome, 'server-logs', '2026-10'), { recursive: true });
   // PM_MODEL_HOSTS: model downloads may come from the mock ComfyUI's fake Hugging Face.
-  const appEnv = { ...process.env, PORT: String(APP_PORT), PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
+  const appEnv = { ...process.env, PORT: String(APP_PORT), PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
   let app = null;
   let appLog = '';
   // The app server (started again by the test of a restart mid-render; its log is kept across starts).
@@ -7384,7 +7384,7 @@ esac
     await fetch(`${APP}/api/history/${entry.id}`, { method: 'DELETE' });
     assert(!(await fileExists(path.join(dataDir, 'voice', 'clips', entry.line.file))), 'its clip is gone from the data folder');
     assert(!(await fileExists(path.join(comfyRoot, 'input', `prompt-maker_${entry.line.file}`))), "and ComfyUI's copy of it");
-    assert(!(await fs.readFile(path.join(dataDir, 'history.json.bak'), 'utf8')).includes('Nothing ever left my computer'), 'the copy of History from before no longer has the line');
+    assert(!(await fs.readFile(path.join(dataDir, 'history.json.bak'), 'utf8').catch(() => '')).includes('Nothing ever left my computer'), 'no copy of History from before the delete still has the line');
   });
 
   await test('video editor: choose clips, reorder, trim, preview and save without changing originals', async () => {
@@ -8161,28 +8161,64 @@ esac
   });
 
   // Last: it empties the test app's work.
-  await test('settings: 🗑 Delete everything empties Saved prompts, renders, pictures, the chat and jobs; the setup stays', async () => {
+  await test('settings: 🗑 Delete everything leaves no trace of the work (backups, LM Studio\'s log, the window\'s storage), with the 🛡 DoD wipe; the setup stays', async () => {
     const no = await fetch(`${APP}/api/history`, { method: 'DELETE' });
     eq(no.status, 400, 'a delete without { confirm: "everything" } is refused');
     const before = (await (await fetch(`${APP}/api/history`)).json()).length;
     assert(before > 0, 'there is work to delete');
     const models = (await (await fetch(`${APP}/api/models`)).json()).length;
     await fetch(`${APP}/api/jobs/wipe-test`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'a test job', log: [] }) });
-    await js("localStorage.setItem('pm.theme', JSON.stringify('an idea typed in Create'))");
+    // What other programs keep of the work: LM Studio's log of every request, and the window's own browser profile.
+    const lmsLog = path.join(lmsHome, 'server-logs', '2026-10', '2026-10-01.1.log');
+    await fs.writeFile(lmsLog, 'Received request: POST /v1/chat/completions {"messages":[{"content":"an idea typed in Create"}]}\n');
+    const profile = path.join(dataDir, 'browser', 'Default');
+    for (const d of ['Sessions', 'Local Storage/leveldb']) await fs.mkdir(path.join(profile, d), { recursive: true });
+    await fs.writeFile(path.join(profile, 'Sessions', 'Apps_1'), Buffer.from('an idea typed in Create', 'utf16le'));
+    await fs.writeFile(path.join(profile, 'Local Storage/leveldb', '000003.log'), 'pm.theme "an idea typed in Create"');
+    await fs.writeFile(path.join(profile, 'Preferences'), '{}');
+    // Copies of the saved prompts the app itself leaves about: the one from before the last save, and one set aside as unreadable.
+    if (!(await fileExists(path.join(dataDir, 'history.json.bak')))) await fs.writeFile(path.join(dataDir, 'history.json.bak'), '[{"theme":"as it was before the last save"}]');
+    await fs.writeFile(path.join(dataDir, 'history.json.damaged-1700000000000'), '[{"theme":"set aside after a power cut"');
+
+    // The 🛡 DoD wipe: one switch, in plain sight, saved when flipped, and shown again where you confirm.
+    await goto(`${APP}/#settings`);
+    await js("localStorage.setItem('pm.theme', JSON.stringify('an idea typed in Create')); localStorage.setItem('pm.chain', JSON.stringify({ steps: [{ theme: 'a chain being made' }] })); localStorage.setItem('pm.reelSort', JSON.stringify('rating'))");
+    eq(`${await text('#dodState')}|${await js('document.querySelector("#sDodWipe").checked')}`, 'Off|false', 'the DoD wipe starts off, and says so');
+    await click('#dodBox .switch');
+    await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.dodWipe === true)`, 'flipping it saves it at once');
+    eq(`${await text('#dodState')}|${await js('document.querySelector("#dodBox").classList.contains("on")')}`, 'On|true', 'it says On');
+    await toastText('DoD wipe is on');
+
     await click('#wipeBtn');
     await waitFor('document.querySelector("#wipeDlg").open', 'the "Delete everything?" dialog');
     assert((await text('#wipeWhat')).includes(`${before} saved prompt`), 'it says how many saved prompts go');
+    assert((await text('#wipeDlg')).includes('LM Studio\'s log'), 'and what else on the computer goes');
+    eq(`${await text('#wipeDodState')}|${(await text('#wipeDodHint')).includes('written over three times')}`, 'On|true', 'the dialog shows the DoD wipe is on');
     assert(await js('document.querySelector("#wipeGo").disabled'), 'the button waits for the tick');
     await click('#wipeSure');
     await click('#wipeGo');
-    await toastText('Deleted everything', 30000);
+    const done = await toastText('Deleted everything', 60000);
+    assert(done.includes('written over three times'), `the toast says the files were written over: ${done}`);
     eq((await (await fetch(`${APP}/api/history`)).json()).length, 0, 'Saved prompts is empty');
     const left = d => fs.readdir(path.join(dataDir, d)).then(names => names.filter(n => !n.endsWith('.tmp')), () => []);
     eq(`${(await left('renders')).length}|${(await left('images')).length}|${(await left('videos')).length}`, '0|0|0', 'no render, picture or motion video is left');
     eq((await (await fetch(`${APP}/api/assistant/chat`)).json()).messages.length, 0, 'the assistant chat is empty');
     eq((await (await fetch(`${APP}/api/jobs`)).json()).length, 0, 'and the jobs');
     eq(await js("localStorage.getItem('pm.theme')"), null, 'the idea the form remembered goes too');
+    eq(await js("localStorage.getItem('pm.chain')"), null, 'and the chain it was making');
+    eq(await js("localStorage.getItem('pm.reelSort')"), '"rating"', 'the page\'s own settings stay');
+    // (The page, open again, says afresh what it holds, so holds.json may have a copy from before that: an empty one.)
+    const copies = (await fs.readdir(dataDir)).filter(n => /^(history|assistant|jobs|render-order|rendering|holds)\.json\./.test(n) && n !== 'holds.json.bak');
+    eq(copies.join(', '), '', 'no copy of the work from before a save is left in the data folder');
+    eq((await fs.readFile(path.join(dataDir, 'holds.json.bak'), 'utf8').catch(() => '{}')).replace(/\s/g, ''), '{}', 'and what the page held before is in no copy either');
+    assert(!(await fileExists(lmsLog)), 'LM Studio\'s log of what the Brain was asked is gone');
+    eq(`${await fileExists(path.join(profile, 'Sessions'))}|${await fileExists(path.join(profile, 'Local Storage'))}|${await fileExists(path.join(profile, 'Preferences'))}`, 'false|false|true', 'what the (closed) window remembered is gone, the rest of its profile stays');
+    const kept = await (await fetch(`${APP}/api/window-prefs`)).json();
+    eq(`${kept.prefs?.['pm.reelSort']}|${'pm.theme' in (kept.prefs || {})}`, '"rating"|false', 'the page\'s settings are kept for the window, without the idea');
     eq((await (await fetch(`${APP}/api/models`)).json()).length, models, 'the setup stays');
+    eq((await (await fetch(`${APP}/api/settings`)).json()).dodWipe, true, 'and the DoD wipe stays on');
+    await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false }) });
+    await fetch(`${APP}/api/window-prefs`, { method: 'DELETE' });
   });
 
   let updatesFlow;

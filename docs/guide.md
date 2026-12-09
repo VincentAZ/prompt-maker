@@ -432,7 +432,7 @@ The picture you dropped only carried the recipe, so it's taken out of step ①. 
 
 - **Find things:** search themes and prompts, filter by model, or show only **Bookmarks**. The bookmark saves a prompt for reuse; stars in Library rate artwork.
 - **Pick up where you left off:** click a card to reopen it exactly as it was made: model, theme, image and its role, aspect, resolution, duration, length, temperature, takes and batch, plus how it was rendered (workflow, renders per take, seed and seed mode, LoRAs and their strengths, sampler settings). Keep refining, or write and render again the same way. The card that's open on Create is ringed in Saved prompts, which scrolls to it.
-- **Delete several at once.** **Ctrl**-click (**⌘** on a Mac) the cards, **Shift**-click to take every card up to the one you click, or drag a box across them from an empty spot (or with **Ctrl** held, from a card). Picked cards get a ✓ and a bar at the bottom says how many; **🗑 Delete** (twice: *Sure?*) or the **Delete** key deletes them all the way one Delete does, with one **↶ Undo** for all of them during the 8 seconds. **Esc**, **✕** or a click on an empty spot lets go; **Select all** (beside the search) or **Ctrl + A** picks every card shown, no click into the list needed. Once a card is picked, a drag from any card draws the box too. To delete all of it at once, use **Settings → Data & updates → 🗑 Delete everything**.
+- **Delete several at once.** **Ctrl**-click (**⌘** on a Mac) the cards, **Shift**-click to take every card up to the one you click, or drag a box across them from an empty spot (or with **Ctrl** held, from a card). Picked cards get a ✓ and a bar at the bottom says how many; **🗑 Delete** (twice: *Sure?*) or the **Delete** key deletes them all the way one Delete does, with one **↶ Undo** for all of them during the 8 seconds. **Esc**, **✕** or a click on an empty spot lets go; **Select all** (beside the search) or **Ctrl + A** picks every card shown, no click into the list needed. Once a card is picked, a drag from any card draws the box too. To delete all of it at once, use **Settings → Data & updates → 🗑 Delete everything**. With the **🛡 DoD wipe** on in that card, each file you delete is written over three times first, so it can't be recovered (see [Deleting for good](#deleting-for-good)).
 - **Delete gives you a few seconds to undo.** The first time, **Delete** opens **Delete this card?**, which says what goes; tick **Don't show this again** and from then on it's **Delete**, then **Sure?** (**Settings → Data & updates → Show it again** brings the warning back) (it says so when rated renders go too; a double click only asks, it doesn't confirm). Either way the card stays in place, dimmed, for 8 seconds with **↶ Undo** on it and in the toast, both counting down the seconds left; a render deleted from the full-screen view works the same way: the render is greyed out wherever it shows (the full-screen view, 🎞 Your renders, the Library, its take), with the seconds left and **↶ Undo** on it. After that, or when you close the page, it's gone. Deleting a card removes its prompts, its input image and motion video (unless another card, or a prompt waiting in line or being written, uses the same one), the clip of its spoken line, and its renders, along with ComfyUI's copies of them: the files in its output folder, the image and clip uploaded to its input folder, and the job (with your prompt in it) in ComfyUI's history. A render you made yourself in ComfyUI with the same prompt is yours and stays. If the Create form still shows the deleted card's theme, picture or motion video, it lets go of them too. Quotes of it in the assistant chat and in jobs become "[deleted]". A video made from a deleted still keeps its own frame but loses the link and the still's prompt. On start-up, Prompt Maker also removes any render, image or video no Saved prompts card uses anymore; a picture or motion video still waiting in the Create form is never one of them.
 
 ### Keyboard shortcuts
@@ -923,7 +923,8 @@ Settings is a page of cards: **🖥️ Services**, **⬆ Updates**, **🗑 Delet
 | **Start ComfyUI along with it** (Services) | Off | ComfyUI comes up with Prompt Maker. |
 | **↻ Restart** (Services, on the Prompt Maker row) | — | Stops Prompt Maker and starts it again; the page waits and comes back on its own. Whatever needs a restart to take effect offers it right there: **↻ Restart Prompt Maker** in Updates after an update. |
 | **⬆ Updates** (its own card) | — | Says which version you have and how it was installed. **Check for a newer version** asks GitHub (only when you click: nothing phones home on its own). If there's a newer one, **⬆ Update to x.y.z** gets it in one click: a copy from GitHub pulls it, a .deb install downloads the new package and installs it behind the system's own password prompt; then **↻ Restart Prompt Maker**. Updated by hand (a `git pull`, a replaced folder) while Prompt Maker was running? The card says the new version is installed but the old one still runs, with the same **↻ Restart Prompt Maker**, and a message says so when the page opens: until then the old code is what answers, and a setting it doesn't know (like prompt sets saved from a newer page) wouldn't be kept. A Windows install downloads the new installer and runs it quietly (no password): Prompt Maker stops, the new one goes in and starts, and the page comes back on its own. A copy downloaded as a folder can't update itself, so the card opens the downloads page instead. |
-| **🗑 Delete everything** (its own card, in Data & updates) | — | Starts you over with an empty Library: every saved prompt and everything made from it (renders, the pictures and videos you dropped in, spoken lines), the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped, and Create forgets the idea and picture it was holding. The dialog says how many saved prompts and renders go; tick *Yes, delete all of it* to unlock **Delete everything**. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. |
+| **🗑 Delete everything** (its own card, in Data & updates) | — | Starts you over with an empty Library and no trace of the old one: every saved prompt and everything made from it (renders, the pictures and videos you dropped in, spoken lines), the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped, and Create forgets the idea, picture and chain it was holding. It also takes every other copy on this computer that Prompt Maker can reach: its own backups of those files, LM Studio's log of what the Brain was asked, the small previews your desktop made of the pictures, and what Prompt Maker's window remembers of what you typed. That last one can only be cleared while the window is closed, so a last step offers **Close Prompt Maker**; open it again and it starts fresh, with the page's own settings (what's folded, sorted, picked) back in place. The dialog says how many saved prompts and renders go; tick *Yes, delete all of it* to unlock **Delete everything**. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. What it reaches and what it can't: [Deleting for good](#deleting-for-good). |
+| **🛡 DoD wipe** (a switch in the Delete everything card, and again in its dialog) | Off | On: every file Prompt Maker deletes is first written over three times (all zeros, all ones, then random data, read back to check: the US Department of Defense method, DoD 5220.22-M), then renamed, emptied and deleted, so a file-recovery tool finds nothing. It counts for every delete, one render or all of it, and for the older copy a save replaces. Saved the moment you flip it. Deleting takes longer, most of all with long videos. Off: an ordinary delete. |
 | **LM Studio URL** | `http://127.0.0.1:1234` | Where LM Studio's server lives. Only this computer or local-network addresses are allowed. |
 | **ComfyUI URL** | `http://127.0.0.1:8188` | Where ComfyUI lives (optional, for rendering). Local addresses only. |
 | **Clean up ComfyUI's output folder** | Off | After copying a render into your data folder, delete it from ComfyUI's output folder. Only the exact file just copied is deleted, and only when ComfyUI runs on this computer. The output folder is found automatically, from how ComfyUI runs (`--output-directory`) or next to its custom_nodes; set it here only if neither is right. Deleting from Saved prompts removes ComfyUI's copies whether this is on or not, so set the folder in that case even with this off. |
@@ -997,7 +998,9 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── sizes.json      # sizes you typed (Make it yours → ✎ Type your own size…), per model
 ├── dials.json      # Make it yours as you left it, per model (shape, size, duration, length, how imaginative)
 ├── rendering.json  # renders sent to ComfyUI and not yet kept (ids and settings only), so a restart picks them up
-├── *.json.bak      # each file as it was before its last save
+├── window-prefs.json # the page's own settings, held while 🗑 Delete everything wipes the window's storage (gone once the page has them back)
+├── *.json.bak      # each file as it was before its last save (a save that deletes something keeps none)
+├── browser/        # Prompt Maker's window: its own browser profile, apart from your everyday browser
 └── models/         # playbooks you added or edited
 ```
 
@@ -1005,6 +1008,30 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 - **Back up the data folder** to keep everything.
 - **A damaged file doesn't stop the app.** If a file can't be read (a power cut at the wrong moment, a full disk), Prompt Maker uses the copy from before its last save (`.bak`), so at most your last change is lost. The damaged file is kept next to it as `….damaged-…`, and nothing is tidied away while a damaged Saved prompts is set aside.
 - **Upgrading from an older version?** Older versions kept data in `./data` inside the app folder. It moves to the data folder automatically the first time you start the new version; if the data folder already has a Saved prompts, the old one is added to it.
+
+### Deleting for good
+
+**What a delete does.** Deleting a render, a take or a card removes its files from the data folder and from ComfyUI's folders, takes its words out of the assistant chat and the jobs, and keeps no backup copy (`.bak`) with it still inside. Where your desktop keeps small previews of pictures by file (Linux), the preview goes too. A single delete doesn't touch LM Studio's log or what the window remembers: 🗑 Delete everything does.
+
+**An ordinary delete can be undone by a recovery tool.** It removes the file's name; what was in the file stays on the disk until something else is written there. An SSD clears that space by itself, usually within a week (on Linux, `sudo fstrim -av` does it now).
+
+**🛡 DoD wipe** (Settings → Data & updates → 🗑 Delete everything, off to start) closes that gap. With it on, every file Prompt Maker deletes is first written over three times, the way the US Department of Defense's DoD 5220.22-M describes: every byte set to 0, then every byte set to 1, then random data, each pass forced onto the disk and the last one read back and compared. Then the file gets a random name, is emptied, and is deleted, so its content, its name and its size are gone. It counts for everything you delete, and for the older copy of a file that a save replaces. It makes deleting slower: a long video is written three times over.
+
+**🗑 Delete everything** is the one that leaves no trace. Besides your work in the data folder and in ComfyUI, it takes:
+
+- every backup and set-aside copy of your saved prompts, chat and jobs (`.bak`, `.damaged-…`);
+- **LM Studio's server log**, which quotes every idea you typed and every prompt the Brain wrote. All of it goes, since the log doesn't say which app asked;
+- **the desktop's previews** of your pictures and videos (Linux), also of ones you deleted earlier;
+- **what Prompt Maker's window remembers**: the browser it runs in keeps text you typed in its own files, and they can only be cleared while the window is closed. So the last step offers **Close Prompt Maker** (on Windows, close the window yourself when it asks). Choose **Later** and they go the next time the window closes.
+
+**Out of reach, for any app:**
+
+- files you saved, exported or shared somewhere else, and anything you sent to a **Cloud Brain** (it stays with that service);
+- LM Studio or ComfyUI running on **another computer**: Prompt Maker says so when it couldn't reach a copy;
+- **your everyday browser**, if you open Prompt Maker there instead of in its own window: clear that browser's data for the site;
+- on Windows and macOS, the system's own previews of pictures (they sit in one database Prompt Maker can't edit);
+- files deleted **before** the DoD wipe was switched on: nothing is left to write over, the disk has to reuse or clear that space;
+- an **SSD** may keep old data in spare cells no program can reach, and a disk that never writes in place (btrfs, ZFS, snapshots, Time Machine) keeps the old copy beside the new one. If that matters to you, encrypt the disk: then what's left behind can't be read without your password.
 
 ## Troubleshooting
 
@@ -1168,6 +1195,7 @@ prompt-maker/
 │   ├── computer.js         # the assistant using this computer (opt-in): commands, programs, files
 │   ├── folders.js          # folders of pictures on this computer, for the assistant's jobs (read-only)
 │   ├── store.js            # file storage in your data folder: models, settings, history, images, renders
+│   ├── wipe.js             # deleting for good: every delete goes through here; the 🛡 DoD wipe (three passes over a file), the desktop's previews
 │   ├── comfy.js            # ComfyUI client: status, saved workflows, queue, live progress, downloads
 │   ├── comfy-convert.js    # saved (editor) workflows → API format, incl. subgraphs & bypass
 │   ├── workflows.js        # attached workflows: auto-mapping and building the prompt to queue
@@ -1176,6 +1204,7 @@ prompt-maker/
 │   ├── services.js         # starting and stopping LM Studio's server, ComfyUI and Prompt Maker (Settings → Services)
 │   ├── autostart.js        # setting up the computer: app-menu entry, Start button link, starting with the computer
 │   ├── launch.js           # Windows: starts the server in the background (no window) and opens the app window, for start.bat
+│   ├── browser-profile.js  # the window's own browser profile: its title bar, and clearing what it remembers of what you typed
 │   ├── comfy-setup.js      # one-click ComfyUI set-up: its own Python (uv/venv on Linux, embedded on Windows), PyTorch for the card, its packages
 │   ├── ffmpeg-setup.js     # one-click ffmpeg set-up: a ready-made build into ffmpeg/ in the data folder
 │   └── setup.js            # LM Studio's set-up (its headless service on Linux, its installer on Windows) with a Brain that sees; Windows' first-start screen
@@ -1210,6 +1239,8 @@ The suite runs the real app against a mock LM Studio and a mock ComfyUI in headl
 - **Layout:** it checks for sideways scrolling at six screen sizes, from 360px phones to 1920px desktops.
 
 Screenshots go to `/tmp/prompt-maker-ui/` (or `$SHOTS`). The suite needs Node 22+ and Chrome installed as `google-chrome`.
+
+`node --test tests/wipe.test.mjs` checks deleting for good on a throwaway folder: the 🛡 DoD wipe's three passes over a file, what an ordinary delete leaves, and the desktop's previews.
 
 The guide's own screenshots are retaken with `node tests/demo-shots.mjs create fine-tune gallery models voices comfy-setup lms-setup model-files ask themes`: it builds two demo copies of the app from the mocks and the sample renders in `docs/renders/` (no prompts, no personal data), takes the shots into `/tmp/promptmaker-demo/shots/`, and stops them again.
 

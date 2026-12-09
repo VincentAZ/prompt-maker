@@ -6033,11 +6033,43 @@ async function deleteWarning() {
   return true;
 }
 
+// 🛡 DoD wipe (Settings → Delete everything, and again in its dialog): on, every file Prompt Maker deletes is written
+// over three times first. Saved the moment it's flipped. Both switches show the same setting.
+const DOD_OFF = 'Off: an ordinary delete. Until the disk uses that space again, a file-recovery tool could bring the files back.';
+const DOD_ON = 'On: every file is written over three times, then deleted. A file-recovery tool finds nothing. This takes longer, most of all with long videos.';
+function showDodWipe(on) {
+  state.dodWipe = Boolean(on);
+  for (const [box, input, word] of [['#dodBox', '#sDodWipe', '#dodState'], ['#wipeDodBox', '#wipeDod', '#wipeDodState']]) {
+    $(box).classList.toggle('on', state.dodWipe);
+    $(input).checked = state.dodWipe;
+    $(word).textContent = state.dodWipe ? 'On' : 'Off';
+  }
+  $('#wipeDodHint').textContent = state.dodWipe ? DOD_ON : DOD_OFF;
+}
+async function setDodWipe(on) {
+  showDodWipe(on);
+  try {
+    const s = await api('/api/settings', { method: 'PUT', body: { dodWipe: on } });
+    if (Boolean(s.dodWipe) !== on) throw new Error('this needs the newer Prompt Maker: restart it (Settings → Updates)'); // the page is newer than the running app
+    if (state.settings) state.settings.dodWipe = on;
+    toast(on ? '🛡 DoD wipe is on: everything you delete is written over three times first.' : 'DoD wipe is off: deletes are ordinary deletes again.');
+  } catch (err) {
+    showDodWipe(!on);
+    toast(`Couldn't switch the DoD wipe ${on ? 'on' : 'off'}: ${err.message}`, true);
+  }
+}
+for (const id of ['#sDodWipe', '#wipeDod']) $(id).addEventListener('change', e => setDodWipe(e.target.checked));
+
 // 🗑 Delete everything (Settings → Data & updates): the dialog says what goes, the tick unlocks the button, then the
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
-const WORK_KEYS = ['theme', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual'];
+// The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
+// hands its settings to the server (keep), and a last dialog closes the window.
+const WORK_KEYS = ['theme', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
+  // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
+  const live = await api('/api/settings').catch(() => null);
+  if (live && !('dodWipe' in live)) return toast('Restart Prompt Maker first (Settings → Data & updates → ↻ Restart Prompt Maker): this page is newer than the app that\'s running, and the older one would leave copies behind.', true);
   const entries = await api('/api/history').catch(() => state.history || []);
   const renders = entries.reduce((n, e) => n + e.variations.reduce((m, v) => m + (v.renders?.length || 0), 0), 0);
   $('#wipeWhat').textContent = entries.length
@@ -6045,26 +6077,67 @@ $('#wipeBtn').addEventListener('click', async () => {
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
   $('#wipeSure').checked = false;
   $('#wipeGo').disabled = true;
+  showDodWipe(live?.dodWipe ?? state.dodWipe);
   dlg.returnValue = '';
   dlg.showModal();
   await new Promise(resolve => dlg.addEventListener('close', resolve, { once: true }));
   if (dlg.returnValue !== 'ok') return;
   $('#wipeBtn').disabled = true;
-  toast('🗑 Deleting everything…');
+  toast(state.dodWipe ? '🛡 Writing over and deleting everything… This can take a few minutes.' : '🗑 Deleting everything…');
   try {
-    const { prompts, renders: gone, left } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything' } });
-    for (const k of WORK_KEYS) localStorage.removeItem(`pm.${k}`);
-    sessionStorage.setItem('pm.wiped', `🗑️ Deleted everything: ${prompts} saved prompt${prompts === 1 ? '' : 's'}, ${gone} render${gone === 1 ? '' : 's'}.${left ? ` ${left}` : ''}`);
+    const work = new Set(WORK_KEYS.map(k => `pm.${k}`));
+    const keep = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!work.has(k)) keep[k] = localStorage.getItem(k);
+    }
+    const { prompts, renders: gone, left, window: win, dodWipe } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
+    for (const k of work) localStorage.removeItem(k);
+    sessionStorage.clear();
+    const note = `🗑️ Deleted everything: ${prompts} saved prompt${prompts === 1 ? '' : 's'}, ${gone} render${gone === 1 ? '' : 's'}${dodWipe ? ', each file written over three times first' : ''}.${left ? ` ${left}` : ''}`;
+    if (win === 'open') return wipeLastStep(note);
+    // Prompt Maker's own window isn't open, so this page runs in another browser: the one place left that
+    // Prompt Maker can't clear.
+    sessionStorage.setItem('pm.wiped', `${note}${OWN_BROWSER}`);
     location.reload();
   } catch (err) {
     $('#wipeBtn').disabled = false;
     toast(`Couldn't delete everything: ${err.message}`, true);
   }
 });
+// The last step: the window closes, so what it remembered can go. "Later" works too: it goes whenever the window
+// is next closed.
+const OWN_BROWSER = ' Out of reach: what this browser itself remembers of what you typed. To clear it, delete this site\'s data in the browser\'s settings.';
+let wipeAfter = ' What this window remembered goes when you close it.';
+function wipeLastStep(note) {
+  const dlg = $('#wipeDoneDlg');
+  $('#wipeDoneWhat').textContent = note;
+  dlg.returnValue = '';
+  dlg.showModal();
+  dlg.addEventListener('close', () => {
+    sessionStorage.setItem('pm.wiped', `${note}${wipeAfter}`);
+    location.reload();
+  }, { once: true });
+}
+$('#wipeClose').addEventListener('click', async e => {
+  e.currentTarget.disabled = true;
+  const { closed } = await api('/api/window/close', { method: 'POST' }).catch(() => ({ closed: false }));
+  if (closed) window.close(); // (the window is gone with its browser by now; this is for a page that outlives it)
+  setTimeout(() => {
+    // Still here. The window is closed and cleared, so this page is open in another browser; or the window
+    // couldn't be closed from here (Windows), and you close it.
+    if (closed) wipeAfter = OWN_BROWSER;
+    $('#wipeDoneWhy').textContent = closed
+      ? 'Prompt Maker\'s own window is closed and cleared. This page is open in another browser, which keeps what you typed in files of its own: delete this site\'s data in that browser\'s settings to finish.'
+      : 'Close Prompt Maker\'s window yourself now (the ✕ at its corner), then open it again to start fresh.';
+    $('#wipeClose').hidden = true;
+    $('#wipeLater').textContent = 'OK';
+  }, closed ? 1500 : 0);
+});
 $('#wipeSure').addEventListener('change', e => { $('#wipeGo').disabled = !e.target.checked; });
 {
   const note = sessionStorage.getItem('pm.wiped');
-  if (note) { sessionStorage.removeItem('pm.wiped'); setTimeout(() => toast(note, /couldn|may still/.test(note)), 600); }
+  if (note) { sessionStorage.removeItem('pm.wiped'); setTimeout(() => toast(note, /couldn|may still|Out of reach/.test(note)), 600); }
 }
 
 // The page is closing: what was waiting to be deleted goes now.
@@ -8620,6 +8693,7 @@ function renderSettings() {
   $('#sComfyUrl').value = s.comfyUrl || '';
   $('#sComfyResult').hidden = true;
   $('#sComfyCleanup').checked = Boolean(s.comfyCleanup);
+  showDodWipe(s.dodWipe);
   $('#sComfyDir').value = s.comfyOutputDir || '';
   $('#sComfyFolder').value = s.comfyDir || '';
   $('#sComfyArgs').value = s.comfyArgs || '';
@@ -12924,7 +12998,7 @@ const TOOLS = [
   T('run_command', `Run a command or program on this computer, as the user, and get its output. ${navigator.platform.startsWith('Win') ? 'PowerShell' : 'bash'}; it starts in the home folder. A program that keeps running (an app with a window) goes in the background: \`gimp file.png &\`. Anything that deletes asks the user first.`, { command: S('The command'), folder: S('Optional: the folder to run it in'), seconds: I('How long it may take, 1–600; default 60') }, ['command']),
   T('read_file', 'Read a text file anywhere on this computer (or what is in a folder). Long files come in parts: give from to read on.', { path: S('Full path or ~/…'), from: I('Where to go on reading (more_from of the last part)') }, ['path']),
   T('write_file', 'Write a text file anywhere on this computer (makes its folder if needed). Replacing a file that is already there asks the user first.', { path: S('Full path or ~/…'), text: S('What to write'), append: B('Add to the end instead of replacing') }, ['path', 'text']),
-  T('change_setting', 'Change a setting.', { setting: E(['thinking', 'top_p', 'max_tokens', 'comfy_cleanup'], 'thinking: off/low/medium/high/default; top_p: 0–1; max_tokens: 256–32768; comfy_cleanup: delete ComfyUI\'s copy after copying a render'), value: S('The new value, e.g. "on", "off", "high", "0.9"') }, ['setting', 'value']),
+  T('change_setting', 'Change a setting.', { setting: E(['thinking', 'top_p', 'max_tokens', 'comfy_cleanup', 'dod_wipe'], 'thinking: off/low/medium/high/default; top_p: 0–1; max_tokens: 256–32768; comfy_cleanup: delete ComfyUI\'s copy after copying a render; dod_wipe: write over every file three times before deleting it, so it can\'t be recovered'), value: S('The new value, e.g. "on", "off", "high", "0.9"') }, ['setting', 'value']),
 ];
 
 // Tools for this computer beyond Prompt Maker: only sent, and only run, while Settings allows it.
@@ -13620,12 +13694,14 @@ const TOOL_IMPL = {
     const onOff = () => { if (['on', 'true', 'yes', '1'].includes(v)) return true; if (['off', 'false', 'no', '0'].includes(v)) return false; throw new Error(`Say on or off for ${setting}.`); };
     const num = (lo, hi) => { const n = Number(v); if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${setting} goes from ${lo} to ${hi}.`); return n; };
     const body = setting === 'comfy_cleanup' ? { comfyCleanup: onOff() }
+      : setting === 'dod_wipe' ? { dodWipe: onOff() }
       : setting === 'top_p' ? { topP: num(0, 1) }
       : setting === 'max_tokens' ? { maxTokens: Math.round(num(256, 32768)) }
       : setting === 'thinking' ? (THINKING.includes(v) ? { thinking: v } : (() => { throw new Error(`Thinking is one of: ${THINKING.join(', ')}.`); })())
       : null;
     if (!body) throw new Error(`I can't change “${setting}”.`);
     state.settings = await api('/api/settings', { method: 'PUT', body });
+    showDodWipe(state.settings.dodWipe);
     renderPromptSetChoices();
     if (isView('settings') && !state.settingsDirty) renderSettings();
     return { summary: `${setting.replace(/_/g, ' ')} → ${Object.values(body)[0] === true ? 'on' : Object.values(body)[0] === false ? 'off' : Object.values(body)[0]}` };
