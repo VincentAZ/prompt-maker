@@ -103,6 +103,17 @@ const steps = {
     // Show the optional entry point without saving a conversation or exposing prompts.
     await sleep(800); await shot('ask');
   },
+  async wipe() {
+    const configure = body => fetch(CLEAN + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const { lmStudioUrl, dodWipe, dodPasses } = await fetch(CLEAN + '/api/settings').then(r => r.json());
+    try {
+      await configure({ lmStudioUrl: process.env.SHOT_LM_URL || lmStudioUrl, dodWipe: true, dodPasses: 7 });
+      await open(`${CLEAN}/#settings`);
+      await js("document.querySelector('[data-settings-tab=updates]').click(); document.querySelector('#sDataDir').hidden = true; 1");
+      await sleep(700);
+      await shot('wipe');
+    } finally { await configure({ lmStudioUrl, dodWipe, dodPasses }); }
+  },
   async ['prompt-sets']() {
     await open(`${DEMO}/#settings`);
     await js("document.querySelector('[data-settings-tab=instructions]').click(); document.querySelector('#addPromptSet').click(); 1");

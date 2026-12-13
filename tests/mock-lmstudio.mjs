@@ -25,6 +25,8 @@ const MODELS = [
 const INITIAL = new Map(MODELS.map(m => [m.key, structuredClone(m.loaded_instances || [])]));
 const DEFAULT_ROOM = Object.fromEntries(MODELS.map(m => [m.key, m.loaded_instances?.[0]?.config?.context_length || 32768]));
 const resetLoaded = () => { for (const m of MODELS) m.loaded_instances = structuredClone(INITIAL.get(m.key)); };
+// A Brain with a file on the disk (file: where), listed only while that file is there, as LM Studio does (🗑 test).
+export function addModel(m) { MODELS.push(m); }
 export const loadedKeys = () => MODELS.filter(m => m.loaded_instances?.length).map(m => m.key);
 // The tokens a Brain takes in one step (LM Studio's physical batch): a picture must fit in one, or the model dies.
 export const batchOf = key => MODELS.find(m => m.key === key)?.loaded_instances?.[0]?.config?.physical_batch_size ?? null;
@@ -207,7 +209,7 @@ export function startMock(port) {
 
   const handler = async (req, res) => {
     const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
-    if (req.method === 'GET' && req.url === '/api/v1/models') return json(200, { models: MODELS });
+    if (req.method === 'GET' && req.url === '/api/v1/models') return json(200, { models: MODELS.filter(m => !m.file || existsSync(m.file)).map(({ file, ...m }) => m) });
     if (req.method === 'GET' && req.url === '/v1/models') {
       if (req.headers.authorization === 'Bearer wrong-key') return json(401, { error: { message: 'bad key' } });
       return json(200, { data: MODELS.map(m => ({ id: m.key })) });

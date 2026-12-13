@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { startMock } from './mock-lmstudio.mjs';
+import { startMock, addModel } from './mock-lmstudio.mjs';
 import { startMockComfy, SAVED_WORKFLOW, OBJECT_INFO, MODEL_BYTES, modelBytesNow, CIVITAI_KEY, civitaiBytes } from './mock-comfyui.mjs';
 import { convertUiWorkflow, pruneToOutputs } from '../lib/comfy-convert.js';
 import * as wfLib from '../lib/workflows.js';
@@ -361,12 +361,13 @@ async function main() {
   const lmsMarker = path.join(tmp, 'lms-called');
   const lmsLog = path.join(tmp, 'lms.log'); // every call, for the set-up test
   const lmsGot = path.join(tmp, 'lms-got'); // "lms get" ran: from then on "lms ls" lists a Brain that sees
+  const lmsListed = path.join(tmp, 'lms-ls.json'); // what "lms ls" says instead, while it's there (the 🗑 Brain test)
   const fakeLms = path.join(tmp, 'fake-lms');
   await fs.writeFile(fakeLms, `#!/bin/sh
 echo "$@" > ${JSON.stringify(lmsMarker)}
 echo "$@" >> ${JSON.stringify(lmsLog)}
 case "$1" in
-  ls) if [ -f ${JSON.stringify(lmsGot)} ]; then echo '[{"type":"llm","vision":true,"modelKey":"qwen/qwen3-vl-8b"}]'; else echo '[]'; fi ;;
+  ls) if [ -f ${JSON.stringify(lmsListed)} ]; then cat ${JSON.stringify(lmsListed)}; elif [ -f ${JSON.stringify(lmsGot)} ]; then echo '[{"type":"llm","vision":true,"modelKey":"qwen/qwen3-vl-8b"}]'; else echo '[]'; fi ;;
   get) echo "Downloading 10%"; sleep 0.2; echo "Downloading 60%"; sleep 0.2; echo "Downloading 100%"; touch ${JSON.stringify(lmsGot)} ;;
   server) echo "Server running" ;;
 esac
@@ -6343,9 +6344,11 @@ esac
     await toastText('is in ComfyUI now');
     await waitFor(`${section} && ${row} && ${row}.textContent.includes("✓ Here")`, 'here again', 10000);
 
-    // With the 🛡 DoD wipe on, the dialog says these files are written over first, and lets this delete skip that.
-    await js('(() => { const box = document.querySelector("#sDodWipe"); box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); })()');
-    await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.dodWipe === true)`, 'the DoD wipe is on');
+    // Start directly in Models with seven passes already saved. Settings need never be opened.
+    await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: true, dodPasses: 7 }) });
+    await goto(`${APP}/#models`);
+    await click('#catalogFiles');
+    await waitFor('document.querySelector("#modelFilesDlg").open', 'model list after reload');
     for (const [name, wipe] of [['wiped_one.safetensors', true], ['plain_one.safetensors', false]]) {
       const file = path.join(comfyRoot, 'models', 'checkpoints', name);
       await fs.writeFile(file, Buffer.alloc(2_000_000, 1));
@@ -6354,22 +6357,78 @@ esac
       await waitFor(`document.querySelector("#modelFilesDlg").open && document.querySelector("#mfList .mf-others")?.textContent.includes(${q(name)})`, `${name} is listed`, 10000);
       await js('document.querySelector("#mfList .mf-others [data-act=\\"mf-del\\"]").click()');
       await waitFor(`${dlg}.open && !document.querySelector("#mdWipeRow").hidden && document.querySelector("#mdWipe").checked`, 'the dialog says the wipe is on, ticked');
+      assert((await text('#mdWipeWord')).includes('seven times'), 'the saved pass count is shown for model files');
       assert((await text('#mdWipeHint')).includes('ordinary delete'), `and that an ordinary delete will do for these: ${await text('#mdWipeHint')}`);
       if (wipe) await shot('49c-model-delete-wipe');
       else await click('#mdWipe');
       await click('#mdGo');
       await toastText(`Deleted ${name}`);
       assert(!(await fileExists(file)), `${name} is gone, ${wipe ? 'written over first' : 'the ordinary way'}`);
-      eq((await (await fetch(`${APP}/api/models/files/delete`)).json()).wipe, wipe, 'as the dialog was left');
+      const job = await (await fetch(`${APP}/api/models/files/delete`)).json();
+      eq(job.wipe, wipe, 'as the dialog was left');
+      eq(job.passes, wipe ? 7 : 0, 'the job uses the chosen count or skips the wipe');
     }
     await click('#mfClose');
     } finally {
-      await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false }) });
-      await js('(() => { const box = document.querySelector("#sDodWipe"); if (box.checked) { box.checked = false; box.dispatchEvent(new Event("change", { bubbles: true })); } document.querySelector("#modelDeleteDlg").close(); document.querySelector("#modelFilesDlg").close(); })(); 1');
+      await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false, dodPasses: 3 }) });
+      await goto(APP + '/#models');
       await fs.rm(path.dirname(left), { recursive: true, force: true });
       for (const name of ['wiped_one.safetensors', 'plain_one.safetensors']) await fs.rm(path.join(comfyRoot, 'models', 'checkpoints', name), { force: true });
     }
     await click('.tabs button[data-view="create"]');
+  });
+
+  await test('🗑 in the Brain menu: a Brain you no longer need goes from the disk, with the file that lets it see', async () => {
+    const dir = path.join(lmsHome, 'models', 'example', 'Spare-GGUF'); // LM Studio's models folder (no settings.json: its own)
+    const file = path.join(dir, 'Spare-Q4_K_M.gguf');
+    const seer = path.join(dir, 'mmproj-Spare-f16.gguf');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(file, Buffer.alloc(2_000_000));
+    await fs.writeFile(seer, Buffer.alloc(500_000));
+    await fs.writeFile(lmsListed, JSON.stringify([{ type: 'llm', modelKey: 'mock/spare', path: 'example/Spare-GGUF/Spare-Q4_K_M.gguf' }]));
+    addModel({ key: 'mock/spare', display_name: 'Mock Spare 4B', publisher: 'Example Studio', type: 'llm', size_bytes: 2_500_000, capabilities: { vision: true }, loaded_instances: [], file });
+    const row = 'document.querySelector(\'#llmList [data-id="mock/spare"]\')';
+    const dlg = 'document.querySelector("#modelDeleteDlg")';
+    const search = async () => {
+      if (await js('document.querySelector("#llmMenu").hidden')) await click('#llmPick');
+      await js('(() => { const s = document.querySelector("#llmSearch"); s.value = "Spare"; s.dispatchEvent(new Event("input")); })()');
+    };
+    try {
+      await click('.tabs button[data-view="create"]');
+      await click('#llmRefresh');
+      await toastText('models found in LM Studio');
+      await search();
+      await waitFor(`${row}?.querySelector("button[data-del]")`, 'the Brain\'s row has 🗑', 10000);
+      assert((await js(`${row}.querySelector("button[data-del]").title`)).includes('Delete from this computer'), 'it says what it does');
+      await js(`${row}.querySelector("button[data-del]").click()`);
+      await waitFor(`${dlg}.open`, 'it asks first');
+      assert(await js('document.querySelector("#llmMenu").hidden'), 'the menu makes way for the question');
+      eq(await text('#mdTitle'), '🗑 Delete Mock Spare 4B?', 'named after the Brain');
+      eq(await js('[...document.querySelectorAll("#mdList li")].map(li => li.querySelector("input").checked + " " + li.querySelector("code").textContent).join(", ")'), 'true Spare-Q4_K_M.gguf, true mmproj-Spare-f16.gguf', 'its file and the one that lets it see, both ticked (no other Brain in that folder)');
+      assert((await text('#mdAfter')).includes('download it again in LM Studio'), `how to have it again: ${await text('#mdAfter')}`);
+      await click('#mdKeep');
+      assert(await fileExists(file), 'Keep it: nothing is deleted');
+
+      // Only that Brain's files, whatever the page asks for.
+      const refused = await js(`fetch("/api/brains/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "mock/spare", paths: [${q(path.join(tmp, 'settings.json'))}] }) }).then(async r => [r.status, (await r.json()).error])`);
+      assert(refused[0] === 400 && refused[1].includes('leaves them alone'), `anything else is refused: ${refused[1]}`);
+
+      await search();
+      await waitFor(`${row}?.querySelector("button[data-del]")`, 'the 🗑 again');
+      await js(`${row}.querySelector("button[data-del]").click()`);
+      await waitFor(`${dlg}.open`, 'asked again');
+      await click('#mdGo');
+      assert((await toastText('Deleted Mock Spare 4B')).includes('free again'), 'the toast says how much room came back');
+      assert(!(await fileExists(file)) && !(await fileExists(seer)) && !(await fileExists(path.join(lmsHome, 'models', 'example'))), 'its files are gone, and the folders they were alone in');
+      assert(await fileExists(path.join(lmsHome, 'models')), 'LM Studio\'s models folder stays');
+      await search();
+      await waitFor(`!${row}`, 'and it is gone from the menu', 10000);
+    } finally {
+      await fs.rm(lmsListed, { force: true });
+      await fs.rm(path.join(lmsHome, 'models', 'example'), { recursive: true, force: true });
+      await js('(() => { document.querySelector("#modelDeleteDlg").close(); const s = document.querySelector("#llmSearch"); s.value = ""; s.dispatchEvent(new Event("input")); })(); 1');
+      if (!(await js('document.querySelector("#llmMenu").hidden'))) await click('#llmPick');
+    }
   });
 
   await test('⬇ Model files: a newer version of a file that is here: 🆕, then Keep both or Replace mine', async () => {
@@ -8296,17 +8355,46 @@ esac
     await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.dodWipe === true)`, 'flipping it saves it at once');
     eq(`${await text('#dodState')}|${await js('document.querySelector("#dodBox").classList.contains("on")')}`, 'On|true', 'it says On');
     await toastText('DoD wipe is on');
+    const choosePasses = async (box, n) => {
+      await click(`${box} [data-passes="${n}"]`);
+      await waitFor(`!document.querySelector("#wipeBtn").disabled && fetch('/api/settings').then(r => r.json()).then(s => s.dodPasses === ${n})`, 'pass count saved');
+      eq(await js(`document.querySelectorAll('.dod-passes [data-passes="${n}"][aria-pressed="true"]').length`), 2, 'the two controls agree');
+    };
+    eq(await text('#dodBox .dod-passes .active'), '3 passes', 'defaults to three passes');
+    await choosePasses('#dodBox', 7);
+
+    // A backup that cannot be wiped must stop the delete and leave a usable retry button.
+    const backup = path.join(dataDir, 'history.json.bak');
+    await fs.rename(backup, backup + '.saved');
+    await fs.mkdir(backup);
+    try {
+      await click('#wipeBtn');
+      await waitFor('document.querySelector("#wipeDlg").open', 'delete confirmation');
+      eq(await text('#wipeDodBox .dod-passes .active'), '7 passes', 'dialog reads the saved setting');
+      await choosePasses('#wipeDodBox', 3);
+      await click('#wipeSure');
+      await click('#wipeGo');
+      const failure = await toastText("Couldn't delete everything", 60000);
+      assert(failure.includes('history.json.bak'), 'the warning identifies the failed file');
+      assert(!(await js('document.querySelector("#wipeBtn").disabled')), 'the delete can be retried');
+      assert((await fs.stat(backup)).isDirectory(), 'the failed target stays in place');
+    } finally {
+      await fs.rmdir(backup);
+      await fs.rename(backup + '.saved', backup);
+    }
 
     await click('#wipeBtn');
     await waitFor('document.querySelector("#wipeDlg").open', 'the "Delete everything?" dialog');
     assert((await text('#wipeWhat')).includes(`${before} saved prompt`), 'it says how many saved prompts go');
     assert((await text('#wipeDlg')).includes('LM Studio\'s log'), 'and what else on the computer goes');
     eq(`${await text('#wipeDodState')}|${(await text('#wipeDodHint')).includes('written over three times')}`, 'On|true', 'the dialog shows the DoD wipe is on');
+    await choosePasses('#wipeDodBox', 7);
+    assert((await text('#wipeDodHint')).includes('written over seven times'), 'confirmation reflects seven passes');
     assert(await js('document.querySelector("#wipeGo").disabled'), 'the button waits for the tick');
     await click('#wipeSure');
     await click('#wipeGo');
     const done = await toastText('Deleted everything', 60000);
-    assert(done.includes('written over three times'), `the toast says the files were written over: ${done}`);
+    assert(done.includes('written over seven times'), `the toast says the files were written over: ${done}`);
     eq((await (await fetch(`${APP}/api/history`)).json()).length, 0, 'Saved prompts is empty');
     const left = d => fs.readdir(path.join(dataDir, d)).then(names => names.filter(n => !n.endsWith('.tmp')), () => []);
     eq(`${(await left('renders')).length}|${(await left('images')).length}|${(await left('videos')).length}`, '0|0|0', 'no render, picture or motion video is left');
@@ -8325,7 +8413,8 @@ esac
     eq(`${kept.prefs?.['pm.reelSort']}|${'pm.theme' in (kept.prefs || {})}`, '"rating"|false', 'the page\'s settings are kept for the window, without the idea');
     eq((await (await fetch(`${APP}/api/models`)).json()).length, models, 'the setup stays');
     eq((await (await fetch(`${APP}/api/settings`)).json()).dodWipe, true, 'and the DoD wipe stays on');
-    await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false }) });
+    eq(await text('#dodBox .dod-passes .active'), '7 passes', 'the setting survives reload');
+    await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dodWipe: false, dodPasses: 3 }) });
     await fetch(`${APP}/api/window-prefs`, { method: 'DELETE' });
   });
 

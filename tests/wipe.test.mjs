@@ -10,9 +10,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-wipe-unit-'));
+process.env.PROMPT_MAKER_DATA = path.join(tmp, 'session');
 process.env.XDG_CACHE_HOME = path.join(tmp, 'cache');
 const wipe = await import('../lib/wipe.js');
 const body = Buffer.from('WORDS NOBODY SHOULD READ AGAIN '.repeat(2750)); // 85 KB: not a whole number of disk blocks
+test.afterEach(() => wipe.setDodWipe(false));
 test.after(() => fs.rm(tmp, { recursive: true, force: true }));
 
 test('the three passes: zeros, ones, random data, to the end of the last disk block, then emptied', async () => {
@@ -23,7 +25,8 @@ test('the three passes: zeros, ones, random data, to the end of the last disk bl
   const seen = [];
   await wipe.overwrite(file, body.length, { onPass: async () => { seen.push(await fs.readFile(watcher)); } });
   assert.equal(seen.length, 3);
-  assert.equal(seen[0].length, Math.ceil(body.length / 4096) * 4096, 'written to the end of the last block');
+  const block = (await fs.stat(file)).blksize || 4096;
+  assert.equal(seen[0].length, Math.ceil(body.length / block) * block, 'written to the end of the last block');
   assert(seen[0].every(b => b === 0x00), 'pass 1: every byte 0');
   assert(seen[1].every(b => b === 0xff), 'pass 2: every byte 1');
   assert(new Set(seen[2]).size > 200 && !seen[2].includes('WORDS'), 'pass 3: random data, the words gone');
@@ -49,7 +52,6 @@ test('DoD wipe on: a deleted file is written over, emptied and unlinked; off: an
 
 test('DoD wipe: a file with a second name keeps its bytes; a read-only one is written over; none missed', async () => {
   wipe.setDodWipe(true);
-  wipe.takeMisses();
   const live = path.join(tmp, 'history.json');
   await fs.writeFile(live, body);
   await fs.link(live, `${live}.bak`); // as while a save is under way
@@ -66,7 +68,6 @@ test('DoD wipe: a file with a second name keeps its bytes; a read-only one is wr
   await fs.writeFile(path.join(tmp, 'empty.png'), '');
   assert.equal(await wipe.removeFile(path.join(tmp, 'empty.png')), true, 'an empty file goes without trouble');
   assert.equal(await wipe.removeFile(path.join(tmp, 'never-there.png')), false, 'a missing file: false');
-  assert.equal(wipe.takeMisses(), 0, 'nothing had to fall back to an ordinary delete');
   wipe.setDodWipe(false);
 });
 
@@ -106,4 +107,236 @@ test('the desktop\'s previews: the one of a deleted picture goes, also of one de
   assert.equal(fss.existsSync(ofEarlier), false);
   assert.equal(fss.existsSync(ofKept), true, 'a preview of a file still there stays');
   assert.equal(fss.existsSync(ofOther), true, 'a preview of a file in another folder stays');
+});
+
+test('a corrupted final chunk fails verification without truncating, renaming or unlinking, and can be retried', async () => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'mismatch');
+  const offset = 4 << 20;
+  await fs.writeFile(file, Buffer.alloc(offset + 37, 3));
+  const before = await fs.stat(file);
+  await assert.rejects(wipe.removeFile(file, { onPass: async pass => {
+    if (pass !== 'random') return;
+    const fh = await fs.open(file, 'r+');
+    try {
+      const byte = Buffer.alloc(1);
+      await fh.read(byte, 0, 1, offset);
+      byte[0] ^= 1;
+      await fh.write(byte, 0, 1, offset);
+    } finally { await fh.close(); }
+  } }), /verification failed.*4194304/);
+  const after = await fs.stat(file);
+  assert.equal(after.ino, before.ino);
+  assert(after.size >= before.size);
+  assert(await wipe.removeFile(file));
+  assert(!fss.existsSync(file));
+});
+
+test('an early EOF or unexpected growth during verification stops the wipe', async () => {
+  wipe.setDodWipe(true);
+  for (const size of [7, body.length * 2]) {
+    const file = path.join(tmp, 'changed-' + size);
+    await fs.writeFile(file, body);
+    await assert.rejects(wipe.removeFile(file, { onPass: pass => pass === 'random' && fs.truncate(file, size) }), /stopped early|changed during/);
+    assert.equal((await fs.stat(file)).size, size);
+  }
+});
+
+test('three shorter random names, parent synced after renaming and after unlinking', async t => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'a');
+  await fs.writeFile(file, body);
+  const names = [], events = [];
+  const { rename, unlink, open } = fs;
+  t.mock.method(fs, 'rename', async (from, to) => {
+    assert.equal(from, names.at(-1) || file);
+    names.push(to);
+    events.push('rename');
+    return rename(from, to);
+  });
+  t.mock.method(fs, 'unlink', async p => {
+    assert.equal(p, names.at(-1));
+    events.push('unlink');
+    return unlink(p);
+  });
+  t.mock.method(fs, 'open', async (p, ...args) => {
+    const fh = await open(p, ...args);
+    if (p === tmp) t.mock.method(fh, 'sync', async () => { events.push('sync'); });
+    return fh;
+  });
+  await wipe.removeFile(file);
+  assert.equal(new Set(names).size, 3);
+  for (const [i, name] of names.entries()) {
+    assert.equal(path.dirname(name), tmp);
+    assert.match(path.basename(name), /^[0-9a-f]+$/);
+    assert.equal(name.length, names[0].length - i);
+  }
+  const sync = process.platform === 'win32' ? [] : ['sync'];
+  assert.deepEqual(events, ['rename', 'rename', 'rename', ...sync, 'unlink', ...sync]);
+});
+
+test('a cleanup failure restores the name for retry and never falls back to plain deletion', async t => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'retry-cleanup');
+  await fs.writeFile(file, body);
+  t.mock.method(fs, 'unlink', async () => { throw new Error('blocked unlink'); });
+  await assert.rejects(wipe.removeFile(file), /blocked unlink/);
+  assert.equal((await fs.stat(file)).size, 0);
+  t.mock.restoreAll();
+  assert(await wipe.removeFile(file));
+});
+
+test('a file swapped after opening is never deleted in place of the original', async () => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'swapped');
+  await fs.writeFile(file, body);
+  await assert.rejects(wipe.removeFile(file, { onPass: async pass => {
+    if (pass !== 'random') return;
+    await fs.rename(file, file + '.old');
+    await fs.writeFile(file, 'replacement');
+  } }), /changed during/);
+  assert.equal(await fs.readFile(file, 'utf8'), 'replacement');
+});
+
+// Simulate a device failure on this file only, leaving unrelated reads and writes working.
+function failWrite(t, file) {
+  const { open } = fs;
+  t.mock.method(fs, 'open', async (p, flags, ...args) => {
+    const fh = await open(p, flags, ...args);
+    if (p === file && typeof flags === 'number') t.mock.method(fh, 'write', async () => { throw new Error('write failed'); });
+    return fh;
+  });
+}
+
+test('a failed nested wipe prevents folder removal, including browser storage', async t => {
+  wipe.setDodWipe(true);
+  const dir = path.join(tmp, 'browser-storage');
+  const file = path.join(dir, 'leveldb', 'child');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, body);
+  failWrite(t, file);
+  await assert.rejects(wipe.removeDir(dir), /write failed/);
+  assert.deepEqual(await fs.readFile(file), body);
+  t.mock.restoreAll();
+  assert(await wipe.removeDir(dir));
+});
+
+test('request reports isolate secondary failures and keep the original setting', async () => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'auxiliary');
+  await fs.writeFile(file, body);
+  const a = wipe.withWipeReport(async () => {
+    await Promise.resolve();
+    await wipe.removeFile(file, { onPass: () => { throw new Error('interrupted'); } }).catch(() => {});
+    return { left: 'Another warning.' };
+  });
+  wipe.setDodWipe(false);
+  const b = await wipe.withWipeReport(async () => ({ ok: true }));
+  assert.equal(b.left, undefined);
+  assert.match((await a).left, /auxiliary.*interrupted.*Another warning/);
+  assert(fss.existsSync(file));
+});
+
+test('a failed render wipe leaves the history record for a retry, and a failed backup wipe blocks rotation', async t => {
+  const store = await import('../lib/store.js');
+  await store.init();
+  wipe.setDodWipe(true);
+  const file = path.join(store.RENDERS_DIR, 'test.png');
+  await fs.writeFile(file, body);
+  const entry = await store.addHistory({ variations: [{ versions: [], renders: [{ id: 'one', files: [{ file: 'test.png' }] }] }] });
+  failWrite(t, file);
+  await assert.rejects(store.deleteRender(entry.id, 'one'), /write failed/);
+  assert.equal((await store.getHistory(entry.id)).variations[0].renders.length, 1);
+  assert.deepEqual(await fs.readFile(file), body);
+  t.mock.restoreAll();
+  const backup = path.join(store.DATA_DIR, 'history.json.bak');
+  await fs.writeFile(backup, '[]');
+  failWrite(t, backup);
+  await assert.rejects(store.updateHistory(entry.id, e => { e.favorite = true; }), /write failed/);
+  assert.equal(await fs.readFile(backup, 'utf8'), '[]');
+  assert.equal((await store.getHistory(entry.id)).favorite, false);
+  assert(!(await fs.readdir(store.DATA_DIR)).some(name => name.endsWith('.tmp')));
+  t.mock.restoreAll();
+  await store.deleteRender(entry.id, 'one');
+  assert(!fss.existsSync(file));
+  assert(!fss.existsSync(backup));
+});
+
+test('the report warns about remaining hard links only when a name outside the selection survives', async () => {
+  wipe.setDodWipe(true);
+  const file = path.join(tmp, 'shared-data');
+  const alias = file + '.link';
+  await fs.writeFile(file, body);
+  await fs.link(file, alias);
+  const partial = await wipe.withWipeReport(async () => ({ ok: await wipe.removeFile(alias) }));
+  assert.equal(partial.ok, false);
+  assert.match(partial.left, /shared data remains/);
+  assert.deepEqual(await fs.readFile(file), body);
+  await fs.link(file, alias);
+  const complete = await wipe.withWipeReport(async () => {
+    await wipe.removeFile(alias);
+    return { ok: await wipe.removeFile(file) };
+  });
+  assert.deepEqual(complete, { ok: true });
+});
+
+test('a random name collision never replaces a neighboring file', async t => {
+  wipe.setDodWipe(true);
+  const dir = await fs.mkdtemp(path.join(tmp, 'collision-'));
+  const neighbor = path.join(dir, 'ab'.repeat(9));
+  const file = path.join(dir, 'x');
+  await fs.writeFile(neighbor, body);
+  await fs.writeFile(file, body);
+  t.mock.method(crypto, 'randomBytes', n => Buffer.alloc(n, 0xab), { times: 1 });
+  assert(await wipe.removeFile(file));
+  assert.deepEqual(await fs.readFile(neighbor), body);
+});
+
+test('seven passes use the DoD ECE sequence with fresh random bytes and verify the seventh pass', async () => {
+  wipe.setDodWipe(true, 7);
+  const file = path.join(tmp, 'seven');
+  await fs.writeFile(file, body);
+  const seen = [];
+  await wipe.removeFile(file, { onPass: async pass => {
+    seen.push({ pass, bytes: await fs.readFile(file) });
+    wipe.setDodWipe(true, 3); // changing the setting cannot shorten a wipe already in progress
+  } });
+  assert.deepEqual(seen.map(s => s.pass), [0, 255, 'random', 'random', 0, 255, 'random']);
+  for (const { pass, bytes } of seen) {
+    if (pass === 'random') assert(new Set(bytes).size > 200);
+    else assert(bytes.every(b => b === pass));
+  }
+  assert(!seen[2].bytes.equals(seen[3].bytes));
+  assert(!seen[3].bytes.equals(seen[6].bytes));
+  assert(!fss.existsSync(file));
+
+  wipe.setDodWipe(true, 7);
+  await fs.writeFile(file, body);
+  let count = 0;
+  await assert.rejects(wipe.removeFile(file, { onPass: async () => {
+    if (++count !== 7) return;
+    const bytes = await fs.readFile(file);
+    bytes[bytes.length - 1] ^= 1;
+    await fs.writeFile(file, bytes);
+  } }), /verification failed/);
+  assert.equal(count, 7);
+  assert(fss.existsSync(file));
+});
+
+test('pass choice survives disabling and reloading, and older settings use three', async () => {
+  const store = await import('../lib/store.js');
+  await store.init();
+  await fs.writeFile(path.join(store.DATA_DIR, 'settings.json'), JSON.stringify({ dodWipe: true }));
+  assert.equal((await store.getSettings()).dodPasses, 3);
+  assert.equal(wipe.dodWipePasses(), 3);
+  await assert.rejects(store.updateSettings({ dodPasses: 5 }), { status: 400 });
+  await store.updateSettings({ dodPasses: 7 });
+  await store.updateSettings({ dodWipe: false });
+  assert.equal(wipe.dodWipePasses(), 0);
+  assert.equal((await store.getSettings()).dodPasses, 7);
+  await store.updateSettings({ dodWipe: true });
+  wipe.setDodWipe(false);
+  await store.getSettings();
+  assert.equal(wipe.dodWipePasses(), 7);
+  await store.updateSettings({ dodWipe: false, dodPasses: 3 });
 });

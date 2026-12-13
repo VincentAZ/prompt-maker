@@ -806,11 +806,15 @@
 
         <section class="card" data-panel="set-wipe" data-settings-group="updates" id="wipeCard">
           <h2>🗑 Delete everything</h2>
-          <p class="hint">Start over with an empty Library and no trace of the old one: every saved prompt and everything made from it, and every copy of them on this computer that Prompt Maker can reach. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
+          <p class="hint">Clear your Library, including saved prompts, renders and copies that Prompt Maker can reach on this computer. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
           <div class="dod-box" id="dodBox">
             <label class="switch"><input type="checkbox" id="sDodWipe"><span class="track" aria-hidden="true"></span><span>🛡 DoD wipe</span></label>
             <strong class="dod-state" id="dodState">Off</strong>
-            <p class="hint">On: every file is written over three times before it's deleted (all zeros, all ones, then random data, checked: the US Department of Defense method, DoD 5220.22-M), so a file-recovery tool finds nothing. It counts for everything you delete in Prompt Maker, one render or all of it. Deleting takes longer, most of all with long videos.</p>
+            <div class="seg dod-passes" role="group" aria-label="DoD wipe passes" hidden>
+              <button type="button" data-passes="3" aria-pressed="true" class="active">3 passes</button>
+              <button type="button" data-passes="7" aria-pressed="false">7 passes</button>
+            </div>
+            <p class="hint">Each pass writes over the entire file. Prompt Maker checks the last pass before deletion. If a write or check fails, the file stays for another try. Seven passes take longer. SSDs and snapshots may keep older copies.</p>
           </div>
           <div class="row"><button type="button" class="btn small danger" id="wipeBtn">🗑 Delete everything…</button></div>
           <p class="hint" id="deleteWarnOff" hidden>The "Delete this card?" warning is off on this browser. <button type="button" id="deleteWarnBack" class="link-btn">Show it again</button></p>
@@ -1174,7 +1178,7 @@
       <ul id="mdList" class="md-list"></ul>
       <p id="mdAfter" class="md-after"></p>
       <div id="mdWipeRow" class="md-wipe" hidden>
-        <label class="check-row"><input type="checkbox" id="mdWipe" aria-describedby="mdWipeHint"> <span id="mdWipeWord">🛡 Write over them three times first (your DoD wipe is on)</span></label>
+        <label class="check-row"><input type="checkbox" id="mdWipe" aria-describedby="mdWipeHint"> <span id="mdWipeWord">🛡 Use DoD wipe</span></label>
         <p class="hint" id="mdWipeHint"></p>
       </div>
       <p id="mdResult" class="test-result" role="status" hidden></p>
@@ -1223,6 +1227,10 @@
       <div class="dod-box" id="wipeDodBox">
         <label class="switch"><input type="checkbox" id="wipeDod"><span class="track" aria-hidden="true"></span><span>🛡 DoD wipe</span></label>
         <strong class="dod-state" id="wipeDodState">Off</strong>
+        <div class="seg dod-passes" role="group" aria-label="DoD wipe passes" hidden>
+          <button type="button" data-passes="3" aria-pressed="true" class="active">3 passes</button>
+          <button type="button" data-passes="7" aria-pressed="false">7 passes</button>
+        </div>
         <p class="hint" id="wipeDodHint"></p>
       </div>
       <p class="muted small">Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. Out of reach: files you saved or shared somewhere else, and what was sent to a Cloud Brain.</p>
@@ -1235,7 +1243,7 @@
   </dialog>
   <dialog id="wipeDoneDlg" class="modal cloud-dialog" aria-labelledby="wipeDoneTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
-      <h2 id="wipeDoneTitle">🗑 Deleted. One last step</h2>
+      <h2 id="wipeDoneTitle">🗑 One last step</h2>
       <p id="wipeDoneWhat"></p>
       <p id="wipeDoneWhy">This window still remembers some of what you typed, and that can only be cleared while the window is closed. Close it now (pages you opened from it close too), then open Prompt Maker again to start fresh.</p>
       <div class="row cloud-dialog-acts">

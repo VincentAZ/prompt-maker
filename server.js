@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
-import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs } from './lib/lmstudio.js';
+import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
@@ -1354,7 +1354,6 @@ async function deleteTake(id) {
 // storage waits for the window to close.
 async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
-  store.takeMisses();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
   const before = await store.listHistory();
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
@@ -1372,7 +1371,7 @@ async function deleteEverything({ keep = null } = {}) {
   // LM Studio's log holds every idea and prompt, word for word.
   if (onThisComputer(settings.lmStudioUrl)) {
     const logs = await forgetServerLogs(store.removeFile).catch(err => (console.warn(`Couldn't delete LM Studio's log: ${err.message}`), { removed: 0, failed: 1 }));
-    if (logs.failed) notes.push('LM Studio\'s log of what the Brain was asked couldn\'t be deleted (LM Studio has it open). Close LM Studio and delete everything again.');
+    if (logs.failed) notes.push('LM Studio\'s log of what the Brain was asked couldn\'t be deleted. Close LM Studio and delete everything again.');
   } else notes.push('LM Studio runs on another computer: its log of what the Brain was asked stays there.');
 
   // The small previews the desktop made of the pictures and videos, here and in ComfyUI's folders.
@@ -1384,10 +1383,8 @@ async function deleteEverything({ keep = null } = {}) {
   const win = await scrubWindowStorage();
   if (!win.scrubbed) watchWindow();
 
-  const missed = store.takeMisses();
-  if (missed) notes.push(`${missed} file${missed === 1 ? '' : 's'} couldn't be written over first (read-only or in use) and ${missed === 1 ? 'was' : 'were'} deleted the ordinary way.`);
   const left = notes.filter(Boolean).join(' ');
-  return { ok: true, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), ...(left ? { left } : {}) };
+  return { ok: true, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), dodPasses: store.dodWipePasses(), ...(left ? { left } : {}) };
 }
 
 // The window's own browser profile (start.sh, lib/launch.js): its storage is deleted while it's closed.
@@ -1652,6 +1649,26 @@ async function deleteModelFiles(settings, body) {
     if (done?.removed.length) await checkAllWorkflows(settings, { fresh: true });
   }).catch(err => console.warn(`After deleting model files: ${err.message}`));
   if (job.state === 'done') await after; // an ordinary delete: the answer comes with the workflows already checked
+  return job;
+}
+// 🗑 a Brain in the Brain menu: its files go from LM Studio's models folder (lib/lmstudio.js: brainFiles). LM Studio
+// lets go of it first. paths: the ones ticked, each one of that Brain's. A Brain in use gives way to Automatic.
+async function deleteBrain(settings, body) {
+  const id = String(body.id || '');
+  const { root, items } = await brainFiles(settings.lmStudioUrl, id);
+  const mine = new Set(items.flatMap(i => i.paths));
+  const paths = [...new Set((Array.isArray(body.paths) ? body.paths : []).map(String))];
+  if (!paths.length || paths.some(p => !mine.has(p))) throw store.httpError(400, 'Those aren\'t that Brain\'s files, so Prompt Maker leaves them alone.');
+  if (models.removalStatus()?.state === 'running') throw store.httpError(409, 'A delete is still going. Wait until it\'s done.');
+  await unloadBrain(settings.lmStudioUrl, id);
+  const job = await models.removeFiles(paths.map(full => ({ full, root, folder: 'brains' })), {
+    plain: body.plain === true,
+    letGo: (file, { all } = {}) => (all ? unloadBrain(settings.lmStudioUrl, id) : Promise.resolve()),
+  });
+  const after = afterRemoval = models.removalDone().then(async done => {
+    if (done?.removed.length && (await store.getSettings()).llmModel === id) await store.updateSettings({ llmModel: '' });
+  }).catch(err => console.warn(`After deleting a Brain: ${err.message}`));
+  if (job.state === 'done') await after;
   return job;
 }
 // Takes LoRA files that are gone off the workflows they were added to (names as ComfyUI lists them, under loras).
@@ -2165,6 +2182,9 @@ async function route(req, res) {
     if (models.removalStatus()?.state === 'done') await afterRemoval;
     return sendJson(res, 200, models.removalStatus() || { state: 'none' });
   }
+  // 🗑 in the Brain menu: a Brain's files on this computer, and deleting them (followed with GET /api/models/files/delete).
+  if (p === '/api/brains/files' && m === 'GET') return sendJson(res, 200, await brainFiles((await store.getSettings()).lmStudioUrl, url.searchParams.get('id') || ''));
+  if (p === '/api/brains/delete' && m === 'POST') return sendJson(res, 200, await deleteBrain(await store.getSettings(), await readBody(req)));
   // Newer versions of the model files that are here (lib/models.js: fileUpdates).
   if (p === '/api/models/updates' && m === 'POST') {
     const body = await readBody(req);
@@ -2579,7 +2599,7 @@ async function route(req, res) {
   if (p === '/api/history' && m === 'DELETE') {
     const body = await readBody(req);
     if (body?.confirm !== 'everything') return sendJson(res, 400, { error: 'Deleting everything needs { "confirm": "everything" }.' });
-    return sendJson(res, 200, await deleteEverything({ keep: body.keep && typeof body.keep === 'object' ? body.keep : null }));
+    return sendJson(res, 200, await store.withWipeReport(() => deleteEverything({ keep: body.keep && typeof body.keep === 'object' ? body.keep : null })));
   }
   // The page's own settings, kept while the window's storage is wiped (🗑 Delete everything): a page that opens with
   // an empty storage takes them back, then says so.
@@ -2610,9 +2630,9 @@ async function route(req, res) {
       });
       return sendJson(res, 200, await store.withPresentFiles(entry));
     }
-    if (m === 'DELETE') return sendJson(res, 200, await deleteTake(id));
+    if (m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => deleteTake(id)));
   }
-  if ((match = p.match(/^\/api\/history\/([\w-]+)\/takes\/(\d+)$/)) && m === 'DELETE') return sendJson(res, 200, await deleteOneTake(match[1], Number(match[2])));
+  if ((match = p.match(/^\/api\/history\/([\w-]+)\/takes\/(\d+)$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => deleteOneTake(match[1], Number(match[2]))));
 
   // ---- ComfyUI (optional renders) ----
   if (p === '/api/comfy/status' && m === 'GET') {
@@ -2890,7 +2910,7 @@ async function route(req, res) {
     })));
   }
   if ((match = p.match(/^\/api\/history\/([\w-]+)\/renders\/([\w-]+)$/)) && m === 'DELETE') {
-    return sendJson(res, 200, await store.withPresentFiles(await deleteOneRender(match[1], match[2])));
+    return sendJson(res, 200, await store.withWipeReport(async () => store.withPresentFiles(await deleteOneRender(match[1], match[2]))));
   }
   if (p.startsWith('/renders/') && m === 'GET') {
     const file = within(store.RENDERS_DIR, decodeURIComponent(p.slice('/renders/'.length)));

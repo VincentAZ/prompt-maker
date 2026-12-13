@@ -131,3 +131,33 @@ test('🛡 DoD wipe on: the file is written over first, unless this delete says 
     wipe.setDodWipe(false);
   }
 });
+
+test('DoD wipe failure is reported for that model only, with no space credited and no ordinary deletion', async t => {
+  wipe.setDodWipe(true);
+  t.after(() => wipe.setDodWipe(false));
+  const a = await put('vae/failed.safetensors', 1000);
+  const b = await put('vae/success.safetensors', 2000);
+  const { open } = fs;
+  t.mock.method(fs, 'open', async (file, ...args) => {
+    const fh = await open(file, ...args);
+    if (file === a) t.mock.method(fh, 'read', async () => ({ bytesRead: 0 }));
+    return fh;
+  });
+  const job = await finished(await models.deleteFiles(folders, [a, b], { letGo: async () => wipe.setDodWipe(false) }));
+  assert.equal(job.wipe, true);
+  assert.deepEqual(job.failed.map(f => f.file), [path.basename(a)]);
+  assert.match(job.failed[0].error, /verification/);
+  assert.deepEqual(job.removed.map(f => f.file), [path.basename(b)]);
+  assert.equal(job.freed, 2000);
+  assert(await here(a));
+  assert(!(await here(b)));
+});
+
+test('a model job keeps its seven-pass choice across files and reports all seven passes', async t => {
+  wipe.setDodWipe(true, 7);
+  t.after(() => wipe.setDodWipe(false));
+  const files = [await put('vae/seven-a.safetensors'), await put('vae/seven-b.safetensors')];
+  const job = await finished(await models.deleteFiles(folders, files, { letGo: async () => wipe.setDodWipe(true, 3) }));
+  assert.deepEqual([job.wipe, job.passes, job.pass, job.removed.length], [true, 7, 7, 2]);
+  assert.deepEqual(job.failed, []);
+});

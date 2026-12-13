@@ -1597,6 +1597,22 @@ function llmKeepButton(m) {
   return `<button type="button" tabindex="-1" class="llm-keep${on ? ' on' : ''}" data-keep aria-pressed="${on}" aria-label="Keep ${esc(m.name)} for ${esc(model.name)}" title="${on ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep for ${esc(model.name)}: it stays at the top of this menu whenever you make something with ${esc(model.name)}`}">📌</button>`;
 }
 
+// 🗑 on a Brain's row: its file off this computer's disk (only for an LM Studio on this computer; not a cloud Brain).
+const canDeleteBrain = m => Boolean(m?.id && !m.cloud && state.llmOk && isLocalLmsUrl(state.settings?.lmStudioUrl || ''));
+const llmDeleteButton = m => (canDeleteBrain(m) ? `<button type="button" tabindex="-1" class="llm-del" data-del aria-label="Delete ${esc(m.name)} from this computer" title="Delete from this computer${m.sizeBytes ? `: ${sizeLabel(m.sizeBytes)} of your disk free again` : ''}">🗑</button>` : '');
+async function deleteBrainInMenu(btn) {
+  const m = llmById(btn.closest('[role="option"]')?.dataset.id);
+  if (!m) return;
+  if ((state.busy || state.chainActive || state.batchRun) && (m.loaded || selectedLlm()?.id === m.id)) return toast(`Hold on, ${brainDisplayName(m)} is still writing. Stop it or wait.`, true);
+  closeLlmMenu({ focus: false });
+  try {
+    const { items } = await api(`/api/brains/files?id=${encodeURIComponent(m.id)}`);
+    openModelDelete({ brain: { id: m.id, name: brainDisplayName(m), loaded: Boolean(m.loaded), inUse: (state.settings?.llmModel || '') === m.id }, items });
+  } catch (err) {
+    toast(friendly(err), true);
+  }
+}
+
 async function keepLlmInMenu(btn) {
   const m = llmById(btn.closest('[role="option"]')?.dataset.id);
   const model = currentModel();
@@ -1659,7 +1675,7 @@ function renderLlmMenu() {
     const provider = m.id ? (m.cloud || 'LM Studio') : '';
     const badges = [provider, m.id && writesDarkScenes(m) && 'Dark scenes'].filter(Boolean)
       .map((text, k) => `<span class="llm-meta${k === 0 ? ' provider' : ''}">${esc(text)}</span>`).join('');
-    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${m.id ? llmKeepButton(m) + llmFaces(m) : ''}</li>`;
+    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${m.id ? llmKeepButton(m) + llmFaces(m) + llmDeleteButton(m) : ''}</li>`;
   };
   const html = llmMenuGroups(q, suggested).filter(g => g.items.length)
     .map(g => (g.title ? `<li class="grp" role="presentation">${esc(g.title)}</li>` : '') + g.items.map(option).join('')).join('');
@@ -1738,6 +1754,8 @@ $('#llmList').addEventListener('click', e => {
   if (keep) return keepLlmInMenu(keep);
   const star = e.target.closest('button[data-rate]');
   if (star) return rateLlmInMenu(star);
+  const del = e.target.closest('button[data-del]');
+  if (del) return deleteBrainInMenu(del);
   const el = e.target.closest('[role="option"]');
   if (el) pickLlm(el.dataset.id);
 });
@@ -4991,7 +5009,7 @@ function createTake(index, count, model) {
     $('.save-edit', el).hidden = !cardDirty(card);
   });
   $('.copy', el).addEventListener('click', e => copyText(ta.value.trim(), e.currentTarget));
-  $('.take-del', el).addEventListener('click', () => deleteTakeCard(card));
+  $('.take-del', el).addEventListener('click', () => deleteTakeCard(card).catch(err => toast(err.message, true)));
   $('.save-edit', el).addEventListener('click', () => saveEdit(card));
   $('.prev', el).addEventListener('click', () => pageVersion(card, -1));
   $('.next', el).addEventListener('click', () => pageVersion(card, 1));
@@ -5983,14 +6001,20 @@ function deleteManySoon(list, what, redraw) {
   group.timer = setTimeout(async () => {
     stopWaiting(gid);
     let done = 0;
+    const warnings = [];
     for (const x of list) {
       const item = going.get(x.id);
       if (item?.group !== gid) continue; // undone, or already deleted another way
       stopWaiting(x.id);
-      try { await item.run(); done++; } catch (err) { toast(err.message, true); }
+      try {
+        const left = await item.run();
+        if (left) warnings.push(left);
+        done++;
+      } catch (err) { warnings.push(err.message); }
     }
     redraw();
-    if (done) toast(`🗑️ ${done === list.length ? what : done} deleted`);
+    if (warnings.length) toast(`${done} of ${list.length} deleted. ${warnings[0]}`, true);
+    else if (done) toast(`🗑️ ${done === list.length ? what : done} deleted`);
   }, UNDO_MS);
   group.tick = setInterval(() => { countDown(gid); group.members.forEach(countDown); }, 250);
   going.set(gid, group);
@@ -6033,32 +6057,48 @@ async function deleteWarning() {
   return true;
 }
 
-// 🛡 DoD wipe (Settings → Delete everything, and again in its dialog): on, every file Prompt Maker deletes is written
-// over three times first. Saved the moment it's flipped. Both switches show the same setting.
-const DOD_OFF = 'Off: an ordinary delete. Until the disk uses that space again, a file-recovery tool could bring the files back.';
-const DOD_ON = 'On: every file is written over three times, then deleted. A file-recovery tool finds nothing. This takes longer, most of all with long videos.';
-function showDodWipe(on) {
+// The switch and pass count save immediately, whether changed in Settings or the confirmation dialog.
+const DOD_OFF = 'An ordinary delete may leave the contents recoverable until the disk reuses the space.';
+const wipeTimes = passes => passes === 7 ? 'seven times' : 'three times';
+function showDodWipe(on, passes) {
   state.dodWipe = Boolean(on);
-  for (const [box, input, word] of [['#dodBox', '#sDodWipe', '#dodState'], ['#wipeDodBox', '#wipeDod', '#wipeDodState']]) {
-    $(box).classList.toggle('on', state.dodWipe);
-    $(input).checked = state.dodWipe;
-    $(word).textContent = state.dodWipe ? 'On' : 'Off';
+  state.dodPasses = passes === 7 ? 7 : 3;
+  for (const box of $$('.dod-box')) {
+    box.classList.toggle('on', state.dodWipe);
+    $('.switch input', box).checked = state.dodWipe;
+    $('.dod-state', box).textContent = state.dodWipe ? 'On' : 'Off';
+    $('.dod-passes', box).hidden = !state.dodWipe;
+    for (const button of $$('[data-passes]', box)) {
+      const active = Number(button.dataset.passes) === state.dodPasses;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
   }
-  $('#wipeDodHint').textContent = state.dodWipe ? DOD_ON : DOD_OFF;
+  $('#wipeDodHint').textContent = state.dodWipe
+    ? `Files are written over ${wipeTimes(state.dodPasses)} and checked. If a check fails, the file stays for another try. SSDs and snapshots may keep older copies.`
+    : DOD_OFF;
 }
-async function setDodWipe(on) {
-  showDodWipe(on);
+async function setDodWipe(on, passes = state.dodPasses) {
+  const previous = [state.dodWipe, state.dodPasses];
+  showDodWipe(on, passes);
+  const controls = $$('.dod-box input, .dod-box button, #wipeBtn, #wipeGo, #wipeSure');
+  for (const control of controls) control.disabled = true;
   try {
-    const s = await api('/api/settings', { method: 'PUT', body: { dodWipe: on } });
-    if (Boolean(s.dodWipe) !== on) throw new Error('this needs the newer Prompt Maker: restart it (Settings → Updates)'); // the page is newer than the running app
-    if (state.settings) state.settings.dodWipe = on;
-    toast(on ? '🛡 DoD wipe is on: everything you delete is written over three times first.' : 'DoD wipe is off: deletes are ordinary deletes again.');
+    const s = await api('/api/settings', { method: 'PUT', body: { dodWipe: on, dodPasses: passes } });
+    if (s.dodWipe !== on || (s.dodPasses ?? 3) !== passes) throw new Error('Restart Prompt Maker in Settings → Updates to use this option.');
+    if (state.settings) Object.assign(state.settings, { dodWipe: on, dodPasses: passes });
+    toast(on ? `🛡 DoD wipe is on. Files are written over ${wipeTimes(passes)} and checked before deletion.` : 'DoD wipe is off. Deletes are ordinary deletes again.');
   } catch (err) {
-    showDodWipe(!on);
-    toast(`Couldn't switch the DoD wipe ${on ? 'on' : 'off'}: ${err.message}`, true);
+    showDodWipe(...previous);
+    $('#wipeSure').checked = false;
+    toast(`Couldn't save DoD wipe. ${err.message}`, true);
+  } finally {
+    for (const control of controls) control.disabled = false;
+    $('#wipeGo').disabled = !$('#wipeSure').checked;
   }
 }
-for (const id of ['#sDodWipe', '#wipeDod']) $(id).addEventListener('change', e => setDodWipe(e.target.checked));
+for (const input of $$('.dod-box input')) input.addEventListener('change', () => setDodWipe(input.checked));
+for (const button of $$('.dod-passes button')) button.addEventListener('click', () => setDodWipe(true, Number(button.dataset.passes)));
 
 // 🗑 Delete everything (Settings → Data & updates): the dialog says what goes, the tick unlocks the button, then the
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
@@ -6077,7 +6117,7 @@ $('#wipeBtn').addEventListener('click', async () => {
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
   $('#wipeSure').checked = false;
   $('#wipeGo').disabled = true;
-  showDodWipe(live?.dodWipe ?? state.dodWipe);
+  showDodWipe(live?.dodWipe ?? state.dodWipe, live?.dodPasses ?? state.dodPasses);
   dlg.returnValue = '';
   dlg.showModal();
   await new Promise(resolve => dlg.addEventListener('close', resolve, { once: true }));
@@ -6091,10 +6131,11 @@ $('#wipeBtn').addEventListener('click', async () => {
       const k = localStorage.key(i);
       if (!work.has(k)) keep[k] = localStorage.getItem(k);
     }
-    const { prompts, renders: gone, left, window: win, dodWipe } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
+    const { prompts, renders: gone, left, window: win, dodWipe, dodPasses } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
     for (const k of work) localStorage.removeItem(k);
     sessionStorage.clear();
-    const note = `🗑️ Deleted everything: ${prompts} saved prompt${prompts === 1 ? '' : 's'}, ${gone} render${gone === 1 ? '' : 's'}${dodWipe ? ', each file written over three times first' : ''}.${left ? ` ${left}` : ''}`;
+    const note = left ? `Cleanup incomplete. ${left}`
+      : `🗑️ Deleted everything. ${prompts} saved prompt${prompts === 1 ? '' : 's'}, ${gone} render${gone === 1 ? '' : 's'}.${dodWipe ? ` Files were written over ${wipeTimes(dodPasses)} and checked.` : ''}`;
     if (win === 'open') return wipeLastStep(note);
     // Prompt Maker's own window isn't open, so this page runs in another browser: the one place left that
     // Prompt Maker can't clear.
@@ -6137,7 +6178,7 @@ $('#wipeClose').addEventListener('click', async e => {
 $('#wipeSure').addEventListener('change', e => { $('#wipeGo').disabled = !e.target.checked; });
 {
   const note = sessionStorage.getItem('pm.wiped');
-  if (note) { sessionStorage.removeItem('pm.wiped'); setTimeout(() => toast(note, /couldn|may still|Out of reach/.test(note)), 600); }
+  if (note) { sessionStorage.removeItem('pm.wiped'); setTimeout(() => toast(note, /Cleanup incomplete|couldn|may still|Out of reach/.test(note)), 600); }
 }
 
 // The page is closing: what was waiting to be deleted goes now.
@@ -6164,7 +6205,7 @@ async function deleteEntryNow(entry, { quiet = false } = {}) {
   bumpHistoryBadge(-1);
   renderHistoryFilters();
   if (isView('history')) renderHistory();
-  if (!quiet || left) toast(left ? `🗑️ Deleted. ${left}` : '🗑️ Deleted', Boolean(left));
+  if (!quiet) toast(left ? `🗑️ Deleted. ${left}` : '🗑️ Deleted', Boolean(left));
   return left || null;
 }
 
@@ -8696,26 +8737,29 @@ $('#modelFilesDlg').addEventListener('close', () => { mf.focus = null; mf.hfForm
 // A list first, with what each file is, how big, and who else loads it; the ticked ones go. For a model: its own
 // files are ticked, and a file another model loads too is listed unticked. Nothing can bring a deleted file back
 // but getting it again, so there's no "Sure?" here: the dialog is the question.
-const md = { items: [], model: '', busy: false, timer: 0 };
+const md = { items: [], model: '', brain: null, busy: false, timer: 0 };
 const mdNames = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] || '');
 // item: one file from somewhere else (one of your LoRAs), with who loads it (users) and what to say about it (notes).
-function openModelDelete({ modelId = null, path = null, others = false, item = null }) {
+// brain: a Brain in LM Studio ({ id, name, loaded, inUse }), with its files (items: [{ role, file, bytes, paths, on, notes }]).
+function openModelDelete({ modelId = null, path = null, others = false, item = null, brain = null, items = null }) {
   const d = mf.data;
-  if ((!d && !item) || md.busy) return;
+  if ((!d && !item && !brain) || md.busy) return;
   const m = modelId ? d.models.find(x => x.id === modelId) : null;
-  const pool = item ? [] : mfHeld([...d.models.flatMap(x => x.files), ...(d.others || [])]);
-  const files = item ? [item] : m ? mfHeld(m.files) : others ? mfHeld(d.others || []) : pool.filter(f => f.path === path);
+  const pool = item || brain ? [] : mfHeld([...d.models.flatMap(x => x.files), ...(d.others || [])]);
+  const files = brain ? (items || []).map(f => ({ ...f, users: [], download: true })) : item ? [item] : m ? mfHeld(m.files) : others ? mfHeld(d.others || []) : pool.filter(f => f.path === path);
   if (!files.length) return;
   md.model = m?.name || '';
+  md.brain = brain;
   md.items = files.map(f => {
     const users = f.users || mfUsers(f);
     const elsewhere = m ? users.filter(n => n !== m.name) : []; // (for one file, the line under the list names who loads it)
     // A model's own files are ticked; one another model loads too is yours to tick.
-    return { ...f, users, elsewhere, on: !(m && elsewhere.length) };
+    return { ...f, users, elsewhere, on: brain ? f.on !== false : !(m && elsewhere.length) };
   });
   const one = !m && md.items.length === 1 ? md.items[0] : null; // (a model with one file keeps its tick: another model may load it too)
-  $('#mdTitle').textContent = m ? `🗑 Delete ${m.name}'s files?` : one ? '🗑 Delete this file?' : '🗑 Delete these files?';
-  $('#mdAbout').textContent = m ? `The ticked files go from your disk, to make room. ${m.name} stays in your list of models, and ⬇ Get brings its files back whenever you want it again.${md.items.some(f => f.elsewhere.length) ? ' A file another model loads too is not ticked: tick it only if that model can go as well.' : ''}`
+  $('#mdTitle').textContent = brain ? `🗑 Delete ${brain.name}?` : m ? `🗑 Delete ${m.name}'s files?` : one ? '🗑 Delete this file?' : '🗑 Delete these files?';
+  $('#mdAbout').textContent = brain ? `${one ? 'Its file goes' : 'The ticked files go'} from your disk, to make room, and LM Studio forgets it.${brain.loaded ? ' LM Studio lets go of it first.' : ''}${one ? '' : ' A file another Brain uses too is not ticked.'}`
+    : m ? `The ticked files go from your disk, to make room. ${m.name} stays in your list of models, and ⬇ Get brings its files back whenever you want it again.${md.items.some(f => f.elsewhere.length) ? ' A file another model loads too is not ticked: tick it only if that model can go as well.' : ''}`
     : others ? "The ticked files go from your disk, to make room. No workflow in Prompt Maker loads them, so nothing here stops working. Untick what a workflow you run in ComfyUI itself needs."
       : 'It goes from your disk, to make room.';
   $('#mdList').innerHTML = md.items.map((f, i) => {
@@ -8727,8 +8771,8 @@ function openModelDelete({ modelId = null, path = null, others = false, item = n
     if (!f.download && f.users.length) notes.push("!Prompt Maker has no download link for it, so it can't get it back for you");
     return `<li><label class="check-row"><input type="checkbox" data-i="${i}" ${f.on ? 'checked' : ''} ${one ? 'hidden' : ''}><span class="md-what"><b>${esc(f.role)}</b><code>${esc(f.file)}</code>${notes.map(n => `<small class="md-note${n.startsWith('!') ? ' warn' : ''}">${esc(n.replace(/^!/, ''))}</small>`).join('')}</span><span class="mf-size">${sizeLabel(f.bytes)}</span></label></li>`;
   }).join('');
-  // 🛡 DoD wipe: on, a delete writes three times over each file first, which for these takes a long while.
-  $('#mdKeep').textContent = one ? 'Keep it' : 'Keep them';
+  // 🛡 DoD wipe: on, a delete writes over each file several times, which for these takes a long while.
+  $('#mdKeep').textContent = one || brain ? 'Keep it' : 'Keep them';
   $('#mdWipeRow').hidden = !state.dodWipe;
   $('#mdWipe').checked = Boolean(state.dodWipe);
   $('#mdResult').hidden = true;
@@ -8744,9 +8788,10 @@ function renderModelDelete() {
   const hit = [...new Set(going.flatMap(f => f.users))];
   const back = going.length && going.every(f => f.download);
   $('#mdAfter').textContent = !going.length ? 'Tick the files to delete.'
+    : md.brain ? `There is no undo: to use ${md.brain.name} again, download it again in LM Studio.${md.brain.inUse ? ' The Brain menu then says Automatic, so pick another Brain there.' : ''}`
     : `There is no undo.${hit.length ? ` ${mdNames(hit)} can't render until you get ${going.length > 1 ? 'these files' : 'this file'} again${back ? ' with ⬇ Get' : ''}.` : going.some(f => !f.download) ? " To have a deleted file again, you'd have to find it yourself." : ''}`;
-  $('#mdWipeWord').textContent = `🛡 Write over ${going.length === 1 ? 'it' : 'them'} three times first (your DoD wipe is on)`;
-  $('#mdWipeHint').textContent = `For ${sizeLabel(Math.max(bytes, 1e6))} that takes a while: about a minute for every 10 GB on a fast disk, far longer on a slow one. Untick it for an ordinary delete, which is fine for a file anyone can download.`;
+  $('#mdWipeWord').textContent = `🛡 Write over ${going.length === 1 ? 'it' : 'them'} ${wipeTimes(state.dodPasses)} first (your DoD wipe is on)`;
+  $('#mdWipeHint').textContent = `${state.dodPasses} passes write about ${sizeLabel(bytes * state.dodPasses)} of data. Untick this for an ordinary delete of files you can download again.`;
   $('#mdGo').textContent = going.length ? `🗑 Delete ${going.length === 1 ? 'it' : `${going.length} files`}${bytes ? ` · ${sizeLabel(bytes)}` : ''}` : '🗑 Delete';
   $('#mdGo').disabled = md.busy || !going.length;
 }
@@ -8764,12 +8809,14 @@ $('#mdList').addEventListener('change', e => {
 });
 $('#modelDeleteDlg').addEventListener('cancel', e => { if (md.busy) e.preventDefault(); }); // (Esc waits for a delete that's going)
 $('#mdGo').addEventListener('click', async () => {
-  const paths = md.items.filter(f => f.on).map(f => f.path);
+  const paths = md.items.filter(f => f.on).flatMap(f => f.paths || [f.path]);
   if (!paths.length || md.busy) return;
   mdBusy(true);
   mdProgress({ state: 'running', done: 0, total: paths.length, current: '', wipe: false });
   try {
-    const job = await api('/api/models/files/delete', { method: 'POST', body: { paths, plain: Boolean(state.dodWipe) && !$('#mdWipe').checked } });
+    const plain = Boolean(state.dodWipe) && !$('#mdWipe').checked;
+    const job = md.brain ? await api('/api/brains/delete', { method: 'POST', body: { id: md.brain.id, paths, plain } })
+      : await api('/api/models/files/delete', { method: 'POST', body: { paths, plain } });
     if (job.state === 'done') return modelDeleteDone(job);
     mdProgress(job);
     followModelDelete();
@@ -8783,7 +8830,9 @@ $('#mdGo').addEventListener('click', async () => {
 });
 function mdProgress(job) {
   const at = Math.min(job.done + 1, job.total);
-  const text = `Deleting ${job.total > 1 ? `${at} of ${job.total}` : 'it'}${job.current ? `: ${job.current}` : ''}${job.wipe && job.current ? ` (writing over it, pass ${Math.min((job.pass || 0) + 1, 3)} of 3)` : ''}…`;
+  const passes = job.passes ?? 3;
+  const progress = job.pass >= passes ? 'checking the final pass' : `pass ${job.pass + 1} of ${passes}`;
+  const text = `Deleting ${job.total > 1 ? `${at} of ${job.total}` : 'it'}${job.current ? `: ${job.current}` : ''}${job.wipe && job.current ? ` (${progress})` : ''}…`;
   for (const el of [$('#mdResult'), $('#mfResult')]) {
     el.hidden = false;
     el.className = 'test-result';
@@ -8806,6 +8855,8 @@ async function modelDeleteDone(job) {
   $('#mdResult').hidden = true;
   $('#mfResult').hidden = true;
   if ($('#modelDeleteDlg').open) $('#modelDeleteDlg').close();
+  const brain = md.brain;
+  if (brain) return brainDeleteDone(job, brain);
   if (job) {
     const n = job.removed.length;
     const links = job.kept.length;
@@ -8824,6 +8875,23 @@ async function modelDeleteDone(job) {
   for (const id of state.wfMissing.keys()) checkedModels.delete(id); // what Fine-tune → Rendering knew is from before
   loadHealth({ quiet: true });
   if ($('#modelFilesDlg').open) await reloadModelFiles();
+}
+
+// A Brain is off the disk: say so, then wait for LM Studio to drop it from its list (it looks again within seconds).
+async function brainDeleteDone(job, brain) {
+  md.brain = null;
+  if (job?.removed.length) {
+    toast(`🗑 Deleted ${brain.name}${job.freed ? `: ${sizeLabel(job.freed)} of your disk is free again` : ''}`);
+    announce(`Deleted ${brain.name}.`);
+  }
+  for (const f of job?.failed.slice(0, 3) || []) toast(`Couldn't delete ${f.file}: ${f.error}`, true);
+  if (brain.inUse) state.settings = await api('/api/settings').catch(() => state.settings);
+  for (let i = 0; i < 8; i++) {
+    await loadLlms();
+    if (!job?.removed.length || !state.llms.some(m => m.id === brain.id)) break;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  renderLlmPick();
 }
 
 const OPEN_FILES_KEY = 'pm-open-model-files';
@@ -8850,7 +8918,7 @@ function renderSettings() {
   $('#sComfyUrl').value = s.comfyUrl || '';
   $('#sComfyResult').hidden = true;
   $('#sComfyCleanup').checked = Boolean(s.comfyCleanup);
-  showDodWipe(s.dodWipe);
+  showDodWipe(s.dodWipe, s.dodPasses);
   $('#sComfyDir').value = s.comfyOutputDir || '';
   $('#sComfyFolder').value = s.comfyDir || '';
   $('#sComfyArgs').value = s.comfyArgs || '';
@@ -8871,7 +8939,7 @@ function renderSettings() {
 }
 
 // The Start-up switch saves on its own, so it never makes the form unsaved.
-const marksSettingsDirty = e => { if (!['sAutostart', 'sDesktopShortcut', 'sComfyAutostart'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
+const marksSettingsDirty = e => { if (!['sAutostart', 'sDesktopShortcut', 'sComfyAutostart', 'sDodWipe'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
 $('#settingsForm').addEventListener('input', marksSettingsDirty);
 // Where ComfyUI's output folder is, as a hint in the field (it's usually found on its own).
 function showOutputDir() {
@@ -12481,7 +12549,7 @@ async function rateInLightbox(n) {
 // Deletes one render for good (the lightbox's Delete, and the assistant after you confirm).
 async function deleteRenderNow(entry, render, { quiet = false } = {}) {
   stopWaiting(render.id);
-  const updated = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'DELETE' });
+  const { left, ...updated } = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'DELETE' });
   forgetRender(updated);
   forgetSeenImages();
   if (!$('#lightbox').hidden) {
@@ -12491,7 +12559,8 @@ async function deleteRenderNow(entry, render, { quiet = false } = {}) {
     lb.index = Math.min(lb.index, lb.items.length - 1);
     if (lb.items.length) lbRender(); else closeLightbox();
   }
-  if (!quiet) toast('🗑️ Render deleted');
+  if (!quiet) toast(left || '🗑️ Render deleted', Boolean(left));
+  return left || null;
 }
 
 $('#lbClose').addEventListener('click', closeLightbox);
@@ -13169,7 +13238,7 @@ const TOOLS = [
   T('run_command', `Run a command or program on this computer, as the user, and get its output. ${navigator.platform.startsWith('Win') ? 'PowerShell' : 'bash'}; it starts in the home folder. A program that keeps running (an app with a window) goes in the background: \`gimp file.png &\`. Anything that deletes asks the user first.`, { command: S('The command'), folder: S('Optional: the folder to run it in'), seconds: I('How long it may take, 1–600; default 60') }, ['command']),
   T('read_file', 'Read a text file anywhere on this computer (or what is in a folder). Long files come in parts: give from to read on.', { path: S('Full path or ~/…'), from: I('Where to go on reading (more_from of the last part)') }, ['path']),
   T('write_file', 'Write a text file anywhere on this computer (makes its folder if needed). Replacing a file that is already there asks the user first.', { path: S('Full path or ~/…'), text: S('What to write'), append: B('Add to the end instead of replacing') }, ['path', 'text']),
-  T('change_setting', 'Change a setting.', { setting: E(['thinking', 'top_p', 'max_tokens', 'comfy_cleanup', 'dod_wipe'], 'thinking: off/low/medium/high/default; top_p: 0–1; max_tokens: 256–32768; comfy_cleanup: delete ComfyUI\'s copy after copying a render; dod_wipe: write over every file three times before deleting it, so it can\'t be recovered'), value: S('The new value, e.g. "on", "off", "high", "0.9"') }, ['setting', 'value']),
+  T('change_setting', 'Change a setting.', { setting: E(['thinking', 'top_p', 'max_tokens', 'comfy_cleanup', 'dod_wipe', 'dod_passes'], 'thinking: off/low/medium/high/default; top_p: 0–1; max_tokens: 256–32768; comfy_cleanup: delete ComfyUI\'s copy after copying a render; dod_wipe: on/off, overwrite and verify before deletion; dod_passes: 3 or 7, does not turn on the wipe'), value: S('The new value, e.g. "on", "off", "high", "0.9"') }, ['setting', 'value']),
 ];
 
 // Tools for this computer beyond Prompt Maker: only sent, and only run, while Settings allows it.
@@ -13827,8 +13896,8 @@ const TOOL_IMPL = {
     const it = needRender({ take, render });
     const d = describeItem(it);
     if (!(await confirmInChat(`Delete take ${d.take}'s render ${d.render} for good? Its file goes, here and in ComfyUI.`, '🗑 Delete it'))) return { summary: 'Kept it: the user said no', declined: true };
-    await deleteRenderNow(it.entry, it.render);
-    return { summary: `Deleted take ${d.take}'s render ${d.render}` };
+    const left = await deleteRenderNow(it.entry, it.render);
+    return { summary: `Deleted take ${d.take}'s render ${d.render}${left ? `. ${left}` : ''}` };
   },
   delete_entry: async ({ query }) => {
     let entry = state.entry?.id ? state.history.find(e => e.id === state.entry.id) || state.entry : null;
@@ -13866,13 +13935,14 @@ const TOOL_IMPL = {
     const num = (lo, hi) => { const n = Number(v); if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${setting} goes from ${lo} to ${hi}.`); return n; };
     const body = setting === 'comfy_cleanup' ? { comfyCleanup: onOff() }
       : setting === 'dod_wipe' ? { dodWipe: onOff() }
+      : setting === 'dod_passes' ? { dodPasses: Number(v) }
       : setting === 'top_p' ? { topP: num(0, 1) }
       : setting === 'max_tokens' ? { maxTokens: Math.round(num(256, 32768)) }
       : setting === 'thinking' ? (THINKING.includes(v) ? { thinking: v } : (() => { throw new Error(`Thinking is one of: ${THINKING.join(', ')}.`); })())
       : null;
     if (!body) throw new Error(`I can't change “${setting}”.`);
     state.settings = await api('/api/settings', { method: 'PUT', body });
-    showDodWipe(state.settings.dodWipe);
+    showDodWipe(state.settings.dodWipe, state.settings.dodPasses);
     renderPromptSetChoices();
     if (isView('settings') && !state.settingsDirty) renderSettings();
     return { summary: `${setting.replace(/_/g, ' ')} → ${Object.values(body)[0] === true ? 'on' : Object.values(body)[0] === false ? 'off' : Object.values(body)[0]}` };
@@ -16136,6 +16206,7 @@ async function loadModels() {
   $$('[data-panel]').forEach(decoratePanel);
   try {
     [state.settings, state.models, state.looks, state.ownSizes, state.dials] = await Promise.all([api('/api/settings'), api('/api/models'), api('/api/looks').catch(() => []), api('/api/sizes').catch(() => ({})), api('/api/dials').catch(() => ({}))]);
+    showDodWipe(state.settings.dodWipe, state.settings.dodPasses); // Model deletion can open before Settings.
     checkFirstSetup(); // Windows, first start: the set-up screen over everything until ComfyUI, LM Studio and a Brain are in
     adoptBrowserSizes();
     adoptBrowserDials();

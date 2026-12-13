@@ -203,6 +203,9 @@ fieldset legend { padding: 0 6px; }
 .llm-keep { flex: none; align-self: start; margin: -3px 0 0; padding: 2px 3px; border: 0; background: none; font-size: 16px; line-height: 1; filter: grayscale(1); opacity: 0.4; }
 .llm-keep.on, .llm-keep:hover { filter: none; opacity: 1; }
 .llm-keep.on { transform: scale(1.15); }
+/* 🗑 on a row of the Brain menu: the Brain's file off the disk (it asks first). */
+.llm-del { flex: none; align-self: start; margin: -3px -4px 0 2px; padding: 2px 3px; border: 0; border-radius: 6px; background: none; font-size: 15px; line-height: 1; filter: grayscale(1); opacity: 0.35; }
+.llm-del:hover, .llm-del:focus-visible { filter: none; opacity: 1; background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .llm-kept { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--hot) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--hot) 8%, var(--panel)); color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .llm-kept:hover { border-color: var(--hot); }
 .llm-pick.kept span::before { content: "📌 "; }
@@ -1378,6 +1381,7 @@ dialog.modal[open] { animation: pop 0.2s ease both; }
 .dod-box { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--panel-2); border: 2px solid var(--line-2); transition: border-color 0.15s, background 0.15s; }
 .cloud-dialog .modal-body > .dod-box { display: grid; gap: 8px 12px; padding: 14px 16px; overflow: visible; } /* (a dialog lays its own blocks out as columns) */
 .dod-box .switch { align-self: center; font-size: 17px; font-weight: 750; color: var(--text); }
+.dod-box .dod-passes { grid-column: 1 / -1; width: min(100%, 260px); }
 .dod-box .hint { grid-column: 1 / -1; margin: 0; }
 .dod-state { padding: 3px 12px; border-radius: 999px; background: var(--panel-3); border: 1px solid var(--line-2); color: var(--text-2); font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .dod-box.on { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 11%, var(--panel-2)); }
