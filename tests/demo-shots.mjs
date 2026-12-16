@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { startMock } from './mock-lmstudio.mjs';
-import { startMockComfy, SAVED_WORKFLOW } from './mock-comfyui.mjs';
+import { startMockComfy, SAVED_WORKFLOW, releaseVersion } from './mock-comfyui.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const BASE = '/tmp/promptmaker-demo';
@@ -33,6 +33,8 @@ for (const [file, size] of [['diffusion_models/Dirty-MossV2-CONVROT8.safetensors
   await fs.truncate(full, Math.round(size * GB));
 }
 
+// 🆕 A newer version of a model: the fake Civitai's Dirty-Moss gets a V3 for that shot.
+if (names.includes('model-update')) releaseVersion(3600001, 'Dirty-MossV3', [[3600011, 'Dirty-MossV3-CONVROT8.safetensors', 5286831.49], [3600012, 'Dirty-MossV3.safetensors', 9926439.125]], '2026-12-10T10:00:00.000Z');
 // The 🛡 DoD wipe's progress bar needs a file that takes a few seconds to write over (and this one does take room,
 // for as long as the shot lasts).
 if (names.includes('wipe-progress')) {

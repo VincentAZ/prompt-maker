@@ -1190,6 +1190,19 @@
       </div>
     </form>
   </dialog>
+  <!-- ✨ Set it up on a model file Civitai can't place: which workflow it should be a copy of. -->
+  <dialog id="adoptDlg" class="modal cloud-dialog" aria-labelledby="adoptTitle" data-not-assistant>
+    <form method="dialog" class="modal-body">
+      <h2 id="adoptTitle">✨ Which model does it work like?</h2>
+      <p id="adoptWhat"></p>
+      <label class="field"><span>Copy this workflow, with the new file in place of its model</span><select id="adoptLike"></select></label>
+      <p class="hint">Pick the model this file is a version of, or was made from. The copy keeps that workflow's settings, and its other files (text encoder, VAE) stay the same.</p>
+      <div class="row cloud-dialog-acts">
+        <button value="no" class="btn">Cancel</button>
+        <button value="ok" class="btn primary">✨ Set it up</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="loraDlg" class="modal cloud-dialog model-files-dlg lora-dlg" aria-labelledby="loraDlgTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
       <h2 id="loraDlgTitle">🧬 LoRAs</h2>

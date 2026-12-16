@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.95.0 — A new version of a model, set up in one click.** When the maker of a model that lives on Civitai, like Dirty-Moss, puts out a new version, **⬇ Model files** now says so under the model's name. **✨ Set it up** downloads the new file of the kind you have and adds its own workflow, copied from the one you use; your current version stays, so you can compare. [See it](docs/screenshots/model-update.png). Downloaded a model file yourself? It shows under *Not used by any workflow here* with **✨ Set it up**: Prompt Maker recognises it and makes its workflow, or asks which model it works like. [How it works](docs/guide.md#getting-the-model-files--model-files).
+
 **1.94.0 — Every change you asked for, in one list.** Send a change in **Tweak it…** and the box empties at once, ready for the next one. Each take keeps what you asked for: click **🕘 3 changes** under its prompt for every change that take got, the latest first, each with the version it made. Click one to see that version again. [How refining works](docs/guide.md#refine-and-versions).
 
 **1.93.0 — A progress bar for 🛡 DoD wipe, and Open original prompt brings back the Brain.** Deleting with the DoD wipe on now shows a progress bar: which file and pass it is on, how far it is, about how long is left, and a clear **✓ DoD wipe done** at the end. It sits in the dialog for model files, Brains and Delete everything, and in the corner of the page for renders and cards. [See the bar](docs/screenshots/wipe-progress.png). In the full-screen viewer, **Open original prompt** now also switches back to the Brain that wrote the prompt. Untick **Use its Brain** under the button to keep the Brain you have.

@@ -151,6 +151,14 @@ const civitaiModelVersion = (id, name, files) => ({
   id, name, baseModel: 'MOSS Image', publishedAt: '2026-11-15T10:00:00.000Z', availability: 'Public', trainedWords: [], images: [],
   files: files.map(([fileId, file, sizeKB], i) => ({ id: fileId, name: file, type: 'Model', primary: i === 1, sizeKB, hashes: { SHA256: crypto.createHash('sha256').update(civitaiBytes(id)).digest('hex').toUpperCase() }, downloadUrl: `/api/download/models/${id}?fileId=${fileId}` })),
 });
+// Its maker puts a newer version out (tests/model-versions.test.mjs): the newest comes first, as on Civitai.
+// Returns what takes it back.
+export function releaseVersion(id, name, files, publishedAt) {
+  const model = CIVITAI.find(m => m.id === 3015644);
+  const version = { ...civitaiModelVersion(id, name, files), publishedAt };
+  model.modelVersions.unshift(version);
+  return () => { model.modelVersions = model.modelVersions.filter(v => v !== version); };
+}
 CIVITAI.push({ id: 3015644, name: 'Dirty-Moss', type: 'Checkpoint', nsfw: false, gated: true, creator: { username: 'maker' }, stats: { downloadCount: 1, thumbsUpCount: 1 }, modelVersions: [
   civitaiModelVersion(3473330, 'Dirty-MossV2', [[3378046, 'Dirty-MossV2-CONVROT8.safetensors', 5286831.49], [3378062, 'Dirty-MossV2.safetensors', 9926439.125]]),
   civitaiModelVersion(3423156, 'Dirty-Moss', [[3317587, 'Dirty-Moss-CONVROT8.safetensors', 5286831.49], [3317613, 'Dirty-Moss.safetensors', 9926439.22]]),

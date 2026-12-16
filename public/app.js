@@ -8611,6 +8611,59 @@ async function loadModelFiles({ fresh = false } = {}) {
   await mf.loading;
   renderModelFiles();
   if (mf.data?.comfy && mf.checking !== 'all') loadModelUpdates(); // the files that are here: is a newer one out?
+  loadModelVersions({ fresh });
+}
+// 🆕 A newer version of a model that lives on Civitai (Dirty-Moss): its maker puts it out as new files, so it gets
+// workflows of its own next to the ones you have (✨ Set it up). Asked of Civitai; nothing is downloaded.
+async function loadModelVersions({ fresh = false } = {}) {
+  const got = await api(`/api/models/versions${fresh ? '?fresh=1' : ''}`).catch(() => null); // (an app from before this: nothing to show)
+  if (!got) return;
+  mf.versions = got;
+  modelUpdates.v = got.news.filter(n => !n.skipped).length;
+  renderModelFiles();
+  renderModelUpdatesBadge();
+}
+// ✨ Set it up is done: the workflow is there. This takes you to Create with that model and workflow picked.
+function useWorkflowNow(modelId, workflowId) {
+  for (const dlg of [$('#modelDeleteDlg'), $('#modelFilesDlg')]) if (dlg.open) dlg.close();
+  showView('create');
+  setCreateWorkspace('create');
+  if (modelById(modelId) && modelId !== state.modelId) selectModel(modelId);
+  if (state.workflows.some(f => f.id === workflowId)) pickWorkflow(modelId, workflowId);
+  toast(`✨ ${state.workflows.find(f => f.id === workflowId)?.name || 'The new workflow'} is picked. Write a prompt and render.`);
+}
+// ✨ Set it up on a model file you put in ComfyUI's folder yourself: Civitai is asked what it is (the file is read
+// once: a minute for a big one), and it gets a workflow copied from the model it is a version of. like: the
+// workflow you picked, when Civitai couldn't say.
+async function adoptModelFile(path, like = '') {
+  if (mf.adopting) return;
+  mf.adopting = path;
+  mf.made = null;
+  renderModelFiles();
+  try {
+    const r = await api('/api/models/files/adopt', { method: 'POST', body: { path, like } });
+    if (r.pick) return openAdoptPick(path, r);
+    await loadWorkflows();
+    mf.made = r;
+    announce(`${r.workflows[0].name} is set up for ${r.modelName}.`);
+  } catch (err) {
+    toast(friendly(err), true);
+    mf.made = { error: friendly(err) };
+  } finally {
+    mf.adopting = null;
+    await reloadModelFiles();
+  }
+}
+function openAdoptPick(path, r) {
+  const dlg = $('#adoptDlg');
+  $('#adoptWhat').textContent = r.known ? `Civitai knows ${r.file} as ${[r.known.name, r.known.version].filter(Boolean).join(' ')}${r.known.base ? `, made for ${r.known.base}` : ''}. No model here is the same one, so say which it works like.`
+    : r.offline ? `Civitai couldn't be asked what ${r.file} is just now, so say which model it works like.` : `Civitai doesn't know ${r.file}, so say which model it works like.`;
+  const groups = new Map();
+  for (const c of r.choices) groups.set(c.model, [...(groups.get(c.model) || []), c]);
+  $('#adoptLike').innerHTML = [...groups].map(([model, list]) => `<optgroup label="${esc(model)}">${list.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+  dlg.returnValue = '';
+  dlg.showModal();
+  dlg.addEventListener('close', () => { if (dlg.returnValue === 'ok' && $('#adoptLike').value) adoptModelFile(path, $('#adoptLike').value); }, { once: true });
 }
 // Newer versions of the files that are here, asked of Hugging Face (nothing is downloaded). identify: ↻ Check for
 // updates, which also reads the files that can't be told without (a minute for a big one, once).
@@ -8633,17 +8686,36 @@ async function loadModelUpdates({ identify = false } = {}) {
   renderModelUpdatesBadge();
 }
 // 🆕 on the ⬇ Model files buttons: how many files have a newer version out, asked at most every six hours.
-const modelUpdates = { at: 0, n: 0 };
+const modelUpdates = { at: 0, n: 0, v: 0 }; // n: files with a newer one out; v: models with a newer version out
 function renderModelUpdatesBadge() {
+  const all = modelUpdates.n + modelUpdates.v;
   for (const b of [$('#catalogFiles'), $('[data-act="model-files"]')]) {
     if (!b) continue;
-    if (modelUpdates.n) { b.dataset.new = modelUpdates.n; b.title = `${b.title.split(' · ')[0]} · a newer version of ${modelUpdates.n === 1 ? 'one file' : `${modelUpdates.n} files`} is out`; } else { delete b.dataset.new; b.title = b.title.split(' · ')[0]; }
+    if (all) { b.dataset.new = all; b.title = `${b.title.split(' · ')[0]} · ${modelUpdates.n ? `a newer version of ${modelUpdates.n === 1 ? 'one file' : `${modelUpdates.n} files`}` : `a newer version of ${modelUpdates.v === 1 ? 'a model' : `${modelUpdates.v} models`}`} is out`; } else { delete b.dataset.new; b.title = b.title.split(' · ')[0]; }
   }
 }
 function peekModelUpdates() {
   if (Date.now() - modelUpdates.at < 6 * 3600_000) return;
   modelUpdates.at = Date.now();
   api('/api/models/updates', { method: 'POST', body: {} }).then(d => { modelUpdates.n = Object.values(d.files).filter(u => u.update).length; renderModelUpdatesBadge(); }, () => {});
+  api('/api/models/versions').then(d => { modelUpdates.v = d.news.filter(n => !n.skipped).length; renderModelUpdatesBadge(); }, () => {});
+}
+// A model's main file among the ones no workflow loads: ✨ Set it up can make it a workflow.
+const mfAdoptable = f => f.role === 'The model' && !f.link;
+// 🆕 Under a model's name: its maker has put a newer version on Civitai. ✨ Set it up adds its workflows and
+// downloads the file of the kind you have; Not now stops offering that version.
+function mfNews(m, d) {
+  const n = mf.versions?.news?.find(x => x.modelId === m.id);
+  if (!n) return '';
+  const what = `${esc(m.name)} ${esc(n.latest.tag)}`;
+  if (n.skipped) return `<p class="mf-news quiet"><button type="button" class="btn small" data-act="mf-ver-unskip" data-civitai="${n.civitaiId}" data-version="${n.latest.versionId}" title="You said “not now” to this version: show it again">🆕 ${what} is out</button></p>`;
+  const mine = n.flows.filter(fl => m.files.find(f => f.file === fl.file)?.have === true);
+  const size = mine.reduce((sum, fl) => sum + (fl.to.size || 0), 0);
+  const flows = n.flows.length === 1 ? 'a workflow' : `${n.flows.length} workflows`;
+  const does = mine.length ? `<b>✨ Set it up</b> downloads ${mine.length === 1 ? 'its model file' : `its ${mine.length} model files`}${size ? ` (${sizeLabel(size)})` : ''}, the same kind you have now, and adds ${flows} for it.`
+    : `<b>✨ Set it up</b> adds ${flows} for it; you then get the file you want here.`;
+  return `<div class="mf-news"><p><b>🆕 ${what} is out</b>${mfDate(n.latest.published) ? ` (${esc(mfDate(n.latest.published))})` : ''}, a newer version from its maker on Civitai. ${does} What you have now stays, so you can compare. <a href="${esc(n.latest.page)}" target="_blank" rel="noopener noreferrer">Its page</a></p>
+    <span class="mf-news-acts"><button type="button" class="btn small primary" data-act="mf-ver-add" data-id="${esc(m.id)}" data-version="${n.latest.versionId}" ${d.comfy ? '' : 'disabled title="Start ComfyUI first"'}>✨ Set it up</button><button type="button" class="btn small" data-act="mf-ver-skip" data-civitai="${n.civitaiId}" data-version="${n.latest.versionId}" title="Keep what you have and don't offer this version again">Not now</button></span></div>`;
 }
 const mfDate = d => { const t = new Date(d); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
 // A download that finished earlier this session counts only while ComfyUI can't say; once it says the file isn't
@@ -8712,13 +8784,22 @@ function renderModelFiles() {
     const held = mfHeld(m.files);
     const own = held.filter(f => mfUsers(f).length < 2);
     const bin = held.length ? `<button type="button" class="btn small danger" data-act="mf-del-model" data-id="${esc(m.id)}" title="Delete this model's files from your disk to make room. You see the list first and choose what goes">🗑 Delete${own.length ? ` (${sizeLabel(mfBytes(own))})` : '…'}</button>` : '';
-    return `<section class="mf-model" data-id="${esc(m.id)}"><header><h3>${m.kind === 'video' ? '🎬' : '📷'} ${esc(m.name)}</h3><span class="mf-sum">${sum}</span>${all}${bin}</header><ul>${m.files.map(f => row(f, m)).join('')}</ul></section>`;
+    return `<section class="mf-model" data-id="${esc(m.id)}"><header><h3>${m.kind === 'video' ? '🎬' : '📷'} ${esc(m.name)}</h3><span class="mf-sum">${sum}</span>${all}${bin}</header>${mfNews(m, d)}<ul>${m.files.map(f => row(f, m)).join('')}</ul></section>`;
   }).join('') || '<p class="muted">No model has a workflow yet, so there is nothing to get.</p>';
   // Model files in ComfyUI's folders that no workflow here loads: left from a model you stopped using, most often.
   if (d.others?.length) {
     list.insertAdjacentHTML('beforeend', `<section class="mf-model mf-others"><header><h3>📦 Not used by any workflow here</h3><span class="mf-sum">${d.others.length === 1 ? 'One file' : `${d.others.length} files`} · ${sizeLabel(mfBytes(d.others))}</span><button type="button" class="btn small danger" data-act="mf-del-others" title="Delete these files from your disk to make room. You see the list first and choose what goes">🗑 Delete…</button></header>
       <p class="hint">These are in ComfyUI's models folder, and no workflow in Prompt Maker loads them. Most are left from a model or a version you stopped using. Keep the ones a workflow you run in ComfyUI itself needs.</p>
-      <ul>${d.others.map(f => `<li class="have"><span class="mf-role">${esc(f.role)}</span><code title="${esc(f.path)}">${esc(f.file)}</code><span class="mf-size">${sizeLabel(f.bytes)}</span><span class="mm-act">${mfBin(f)}</span></li>`).join('')}</ul></section>`);
+      ${d.others.some(mfAdoptable) ? '<p class="hint">Downloaded a new model or a new version yourself? <b>✨ Set it up</b> makes a workflow for it, copied from the model it is a version of, so you can render with it.</p>' : ''}
+      <ul>${d.others.map(f => `<li class="have"><span class="mf-role">${esc(f.role)}</span><code title="${esc(f.path)}">${esc(f.file)}</code><span class="mf-size">${sizeLabel(f.bytes)}</span><span class="mm-act">${mf.adopting === f.path ? '<span class="mf-new">Looking at what it is… a big file takes a minute</span>' : `${mfAdoptable(f) ? `<button type="button" class="btn small primary" data-act="mf-adopt" data-path="${esc(f.path)}" ${mf.adopting ? 'disabled' : ''} title="Make a workflow that loads this file, copied from the model it is a version of">✨ Set it up</button>` : ''}${mfBin(f)}`}</span></li>`).join('')}</ul></section>`);
+  }
+  // ✨ Set it up just made a workflow: what it is called, and one click to render with it.
+  if (mf.made?.workflows?.length) {
+    const made = mf.made;
+    const got = made.downloads?.length;
+    const next = got ? ` ${got === 1 ? 'Its model file is' : 'Its model files are'} downloading; render once ${got === 1 ? 'it is' : 'they are'} here.`
+      : 'downloads' in made ? (made.connected ? ` Get ${made.workflows.length === 1 ? 'its file' : 'their files'} below with ⬇ Get.` : ' Connect your Civitai account at the top, then get its file with ⬇ Get.') : '';
+    list.insertAdjacentHTML('afterbegin', `<div class="mf-made" role="status"><p><b>✨ ${esc(made.modelName)} ${esc(made.version)} is set up.</b> ${made.workflows.length === 1 ? `Its workflow is “${esc(made.workflows[0].name)}”, copied from “${esc(made.workflows[0].like)}”` : `It has ${made.workflows.length} workflows, copied from the ones you had: ${made.workflows.map(w => `“${esc(w.name)}”`).join(', ')}`}.${next}${made.failed ? ` <span class="mm-err">${esc(made.failed)}</span>` : ''}</p><span class="mf-news-acts"><button type="button" class="btn small primary" data-act="mf-use" data-id="${esc(made.modelId)}" data-flow="${esc(made.workflows[0].id)}">Use it on Create</button><button type="button" class="btn small" data-act="mf-made-ok">OK</button></span></div>`);
   }
   if (mf.focus) { // opened for one model (a render that lacks its files): that model first and in view
     const sec = $(`.mf-model[data-id="${CSS.escape(mf.focus)}"]`, list);
@@ -8730,7 +8811,7 @@ function renderModelFiles() {
   const news = mf.checking === 'all' ? 'Looking for newer versions (a big file can take a minute to read)…'
     : !u || !u.local ? '' : newer ? `🆕 ${newer === 1 ? 'A newer version of one file is' : `Newer versions of ${newer} files are`} out.`
       : u.unread ? `${u.unread === 1 ? 'One file' : `${u.unread} files`} may have a newer version: ↻ Check for updates reads ${u.unread === 1 ? 'it' : 'them'} to be sure.`
-        : u.offline ? "Hugging Face couldn't be asked about newer versions just now." : 'No newer versions of your files are out.';
+        : u.offline ? "Hugging Face couldn't be asked about newer versions just now." : mf.versions?.news?.some(n => !n.skipped) ? '' : 'No newer versions of your files are out.';
   // What it all takes, and the room left on that disk.
   const here = mfHeld([...d.models.flatMap(m => m.files), ...(d.others || [])]);
   const room = here.length ? `The model files listed here take ${sizeLabel(mfBytes(here))}${d.disk ? `, and ${sizeLabel(d.disk.free)} is free on that disk` : ''}.` : '';
@@ -8911,7 +8992,26 @@ $('#modelFilesDlg').addEventListener('click', async e => {
     b.disabled = true;
     await api('/api/models/updates/skip', { method: 'POST', body: { file: b.dataset.file, on: b.dataset.act === 'mf-skip' } }).catch(err => toast(friendly(err), true));
     await loadModelUpdates();
-  } else if (b.dataset.act === 'mf-del') openModelDelete({ path: b.dataset.path });
+  } else if (b.dataset.act === 'mf-ver-add') {
+    b.disabled = true;
+    b.textContent = 'Setting it up…';
+    mf.made = null;
+    try {
+      const r = await api('/api/models/versions/add', { method: 'POST', body: { modelId: b.dataset.id, versionId: Number(b.dataset.version) } });
+      await loadWorkflows();
+      mf.made = r;
+      announce(`${r.modelName} ${r.version} is set up.`);
+      if (r.downloads.length) pollDownloads();
+    } catch (err) { toast(friendly(err), true); }
+    await reloadModelFiles();
+  } else if (b.dataset.act === 'mf-ver-skip' || b.dataset.act === 'mf-ver-unskip') {
+    b.disabled = true;
+    await api('/api/models/versions/skip', { method: 'POST', body: { civitaiId: Number(b.dataset.civitai), versionId: Number(b.dataset.version), on: b.dataset.act === 'mf-ver-skip' } }).catch(err => toast(friendly(err), true));
+    await loadModelVersions();
+  } else if (b.dataset.act === 'mf-adopt') adoptModelFile(b.dataset.path);
+  else if (b.dataset.act === 'mf-use') useWorkflowNow(b.dataset.id, b.dataset.flow);
+  else if (b.dataset.act === 'mf-made-ok') { mf.made = null; renderModelFiles(); }
+  else if (b.dataset.act === 'mf-del') openModelDelete({ path: b.dataset.path });
   else if (b.dataset.act === 'mf-del-model') openModelDelete({ modelId: b.dataset.id });
   else if (b.dataset.act === 'mf-del-others') openModelDelete({ others: true });
   else if (b.dataset.act === 'mf-get') downloadModels(files.filter(f => f.file === b.dataset.file).slice(0, 1));
@@ -8924,8 +9024,8 @@ $('#modelFilesDlg').addEventListener('click', async e => {
   }
 });
 $('#mfAll').addEventListener('click', () => { if (mf.data) downloadModels(mf.data.models.flatMap(mfToGet)); });
-$('#mfCheck').addEventListener('click', () => loadModelUpdates({ identify: true }));
-$('#modelFilesDlg').addEventListener('close', () => { mf.focus = null; mf.hfForm = false; mf.hfToken = ''; mf.hfTokenVisible = false; mf.hfChecking = false; mf.hfError = ''; });
+$('#mfCheck').addEventListener('click', () => { loadModelUpdates({ identify: true }); loadModelVersions({ fresh: true }); });
+$('#modelFilesDlg').addEventListener('close', () => { mf.focus = null; mf.made = null; mf.hfForm = false; mf.hfToken = ''; mf.hfTokenVisible = false; mf.hfChecking = false; mf.hfError = ''; });
 // A set-up that just finished (ComfyUI, or the first start on Windows) opens this next, so the files come right after.
 // ---------- 🗑 in ⬇ Model files: the files you no longer need, off the disk ----------
 // A list first, with what each file is, how big, and who else loads it; the ticked ones go. For a model: its own

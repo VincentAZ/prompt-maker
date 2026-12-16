@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -222,6 +222,31 @@ const steps = {
     await sleep(6000);
     await js(`document.querySelector('#mfList [data-act="mf-del-model"]').click(); 1`);
     await sleep(700); await shot('model-delete');
+  },
+  // 🆕 A newer version of a model that lives on Civitai (demo-shots.mjs has its maker put one out for this shot):
+  // the notice under the model's name, with ✨ Set it up.
+  async ['model-update']() {
+    await open(`${DEMO}/#models`);
+    await js(`document.querySelector('#catalogFiles').click(); 1`);
+    for (let i = 0; i < 150 && !(await js(`!!document.querySelector('#mfList .mf-news')`)); i++) await sleep(100);
+    await js(`(() => { const s = document.querySelector('#mfList .mf-news').closest('.mf-model'); document.querySelector('#mfList').prepend(s); s.scrollIntoView({ block: 'start' }); return 1; })()`);
+    await sleep(600); await shot('model-update');
+  },
+  // ✨ Set it up on a model file no workflow loads, one Civitai doesn't know: it asks which model it works like.
+  // (The file is read first to recognise it, which takes a while for a big one.)
+  async ['model-setup']() {
+    await open(`${DEMO}/#models`);
+    await js(`document.querySelector('#catalogFiles').click(); 1`);
+    for (let i = 0; i < 150 && !(await js(`!!document.querySelector('#mfList .mf-others [data-act="mf-adopt"]')`)); i++) await sleep(100);
+    await js(`document.querySelector('#mfList .mf-others [data-act="mf-adopt"]').click(); 1`);
+    for (let i = 0; i < 1800 && !(await js(`document.querySelector('#adoptDlg').open`)); i++) await sleep(100);
+    await sleep(500); await shot('model-setup');
+    if (process.env.SHOT_SETUP_DONE) { // (a look at what comes after, not a picture the guide shows)
+      await js(`document.querySelector('#adoptDlg button[value="ok"]').click(); 1`);
+      for (let i = 0; i < 300 && !(await js(`!!document.querySelector('#mfList .mf-made')`)); i++) await sleep(100);
+      await js(`document.querySelector('#mfList').scrollTop = 0; 1`);
+      await sleep(500); await shot('model-setup-done');
+    }
   },
   // 🛡 The DoD wipe at work on a model file no workflow loads (demo-shots.mjs makes one for this shot): the
   // progress bar in the delete dialog, part of the way.

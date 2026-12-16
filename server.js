@@ -1632,6 +1632,149 @@ async function modelFiles(settings, { sizes = false, fresh = false, disk = false
   return answer;
 }
 
+// ---------- a newer version of a model, and a model file you got yourself ----------
+// A model that lives on Civitai (Dirty-Moss) gets new versions as new files, so a new version needs workflows of its
+// own: copies of the ones you have that load the new file. The same copy sets up a model file you downloaded by
+// hand: Civitai says what it is (lib/loras.js: recognise), and the workflow of the version you have is its pattern.
+const MAIN_FOLDERS = new Set(['checkpoints', 'diffusion_models', 'unet']);
+const fileBase = n => String(n || '').replace(/\\/g, '/').split('/').pop();
+
+// Every workflow with the file that is its model (the one in checkpoints or diffusion_models): [{ w, model, f }].
+async function mainFiles(settings) {
+  const out = [];
+  const all = await store.listModels();
+  for (const sum of await wf.listWorkflows()) {
+    const w = await wf.getWorkflow(sum.id).catch(() => null);
+    const model = w && all.find(m => m.id === w.modelId);
+    if (!model) continue;
+    const links = await workflowLinks(w, settings.comfyUrl).catch(() => w.models || []);
+    for (const f of models.workflowFiles(w.prompt, null, links)) if (MAIN_FOLDERS.has(f.folder)) out.push({ w, model, f });
+  }
+  return out;
+}
+
+// "V3" from "Dirty-MossV3": a version's name without the model's own (as its maker or Prompt Maker calls it).
+function versionTag(name, modelNames) {
+  let tag = String(name || '').trim();
+  for (const m of modelNames.filter(Boolean)) {
+    const parts = String(m).split(/[^a-z0-9]+/i).filter(Boolean).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (parts.length) tag = tag.replace(new RegExp(`^${parts.join('[^a-z0-9]*')}`, 'i'), '').replace(/^[\s\-_:·.]+/, '');
+  }
+  return (tag || String(name || '').trim()).slice(0, 40);
+}
+// "Dirty-Moss · 8-bit: text to image" → "Dirty-Moss · V3 8-bit: text to image" (in place of the tag it had).
+function versionedName(name, tag, was = '') {
+  const at = name.indexOf(' · ');
+  if (at < 0) return `${name} (${tag})`.slice(0, 120);
+  let rest = name.slice(at + 3);
+  if (was && rest.toLowerCase().startsWith(`${was.toLowerCase()} `)) rest = rest.slice(was.length + 1);
+  else rest = rest.replace(/^v\d+(\.\d+)*[a-z]?\s+/i, ''); // (a copy of a copy: "V3 8-bit…" → "V4 8-bit…")
+  return `${name.slice(0, at)} · ${tag} ${rest}`.slice(0, 120);
+}
+
+// A copy of a workflow that loads another model file: every input that names `from` names `to`, and the copy's
+// download link for it is `url` (none: a file that's only on this computer).
+async function copyWithFile(w, settings, { from, to, url = '', folder = '', name }) {
+  const prompt = structuredClone(w.prompt);
+  for (const node of Object.values(prompt)) {
+    for (const [input, value] of Object.entries(node?.inputs || {})) if (typeof value === 'string' && fileBase(value) === fileBase(from)) node.inputs[input] = to;
+  }
+  const links = await workflowLinks(w, settings.comfyUrl).catch(() => w.models || []);
+  const old = links.find(l => fileBase(l.name) === fileBase(from));
+  const mine = url ? [{ name: fileBase(to), url, directory: old?.directory || folder }] : [];
+  const taken = new Set((await wf.listWorkflows()).filter(f => f.modelId === w.modelId).map(f => f.name));
+  let unique = name;
+  for (let i = 2; taken.has(unique); i++) unique = `${name} ${i}`.slice(0, 120);
+  return wf.saveWorkflow({ modelId: w.modelId, name: unique, source: '', prompt, mapping: w.mapping, options: w.options, overrides: w.overrides, loras: w.loras, models: [...mine, ...links.filter(l => l !== old)] });
+}
+
+/**
+ * The models whose maker has put a newer version on Civitai than the ones their workflows load:
+ * { news: [{ modelId, modelName, civitaiId, used, latest: { versionId, name, tag, published, page }, skipped,
+ *   flows: [{ id, name, file, to: { name, url, size }, newName }] }], offline }. flows: the workflows of the newest
+ * version you have, each with the new version's file of the same kind and the name its copy would get.
+ */
+async function versionNews(settings, { fresh = false } = {}) {
+  const mains = await mainFiles(settings);
+  const out = [];
+  let offline = false;
+  for (const model of new Map(mains.map(x => [x.model.id, x.model])).values()) {
+    const mine = mains.filter(x => x.model.id === model.id && models.sourceOf(x.f.url) === 'civitai');
+    if (!mine.length) continue;
+    const news = await loras.modelNews([...new Set(mine.map(x => x.f.url))].map(url => ({ url })), { fresh }).catch(() => ({ offline: true }));
+    if (news?.offline) offline = true;
+    if (!news || news.offline) continue;
+    const names = [model.name, news.name];
+    const tag = versionTag(news.latest.name, names);
+    const flows = mine.map(x => ({ x, to: news.files.find(f => f.url === x.f.url)?.to })).filter(y => y.to)
+      .map(({ x, to }) => ({ id: x.w.id, name: x.w.name, file: x.f.file, to, newName: versionedName(x.w.name, tag, versionTag(news.used.name, names)) }));
+    if (flows.length) out.push({ modelId: model.id, modelName: model.name, civitaiId: news.civitaiId, used: news.used.name, latest: { ...news.latest, tag }, skipped: news.skipped, flows });
+  }
+  return { news: out, offline };
+}
+
+// ✨ Set it up on a newer version: a workflow for it next to each one of the version you have, and the download of
+// the new file wherever the old one is here (Civitai hands a model's file only to a connected account).
+async function addVersion(settings, body) {
+  const item = (await versionNews(settings)).news.find(n => n.modelId === body.modelId && n.latest.versionId === Number(body.versionId));
+  if (!item) throw store.httpError(404, 'That version isn\'t on offer any more. Close ⬇ Model files and open it again.');
+  const d = await modelFiles(settings);
+  const here = new Set((d.models.find(m => m.id === item.modelId)?.files || []).filter(f => f.have === true).map(f => f.file));
+  const folders = d.comfy ? await comfy.modelFolders(settings.comfyUrl).catch(() => null) : null;
+  const connected = (await loras.status()).connected;
+  const made = [];
+  const downloads = [];
+  let failed = '';
+  for (const flow of item.flows) {
+    const w = await wf.getWorkflow(flow.id);
+    if (!w) continue;
+    const folder = models.workflowFiles(w.prompt, null, await workflowLinks(w, settings.comfyUrl).catch(() => w.models || [])).find(f => f.file === flow.file)?.folder || 'diffusion_models';
+    const copy = await copyWithFile(w, settings, { from: flow.file, to: flow.to.name, url: flow.to.url, folder, name: flow.newName });
+    made.push({ id: copy.id, name: copy.name, like: w.name });
+    if (!here.has(flow.file) || !folders || !connected) continue;
+    await models.startDownload(folders, { name: flow.to.name, folder, url: flow.to.url }).then(job => downloads.push(job), err => { failed = err.message; });
+  }
+  if (!made.length) throw store.httpError(404, 'The workflows that version would be copied from are gone.');
+  checkAllWorkflows(settings).catch(() => {});
+  return { ok: true, modelId: item.modelId, modelName: item.modelName, version: item.latest.tag, workflows: made, downloads, connected, ...(failed ? { failed } : {}) };
+}
+
+// ✨ Set it up on a model file you put in ComfyUI's folder yourself: a workflow for it, copied from the one it is a
+// version of. Civitai says which that is; when it can't, the answer lists the workflows to pick from (like: the one
+// you picked).
+async function adoptFile(settings, body) {
+  const folders = await comfy.modelFolders(settings.comfyUrl);
+  const place = models.placeOf(folders, body.path);
+  const st = place && await fs.stat(place.full).catch(() => null);
+  if (!place || !st?.isFile()) throw store.httpError(404, 'That file isn\'t in ComfyUI\'s models folder any more.');
+  if (!MAIN_FOLDERS.has(place.folder)) throw store.httpError(400, 'Only a model\'s own file can be set up this way. A VAE, a text encoder or a LoRA belongs to a workflow that names it.');
+  const mains = await mainFiles(settings);
+  if (mains.some(x => x.f.file === fileBase(place.rel))) throw store.httpError(400, 'A workflow here loads that file already.');
+  if (!mains.length) throw store.httpError(400, 'No workflow here loads a model yet, so there is none to copy. Add a workflow to a model first.');
+  const known = await loras.recognise(place.full).catch(() => undefined);
+  let target = body.like ? mains.find(x => x.w.id === body.like) : null;
+  if (body.like && !target) throw store.httpError(404, 'That workflow is gone. Pick another one.');
+  if (!target && known) {
+    // The workflows of the same model on Civitai: the same kind of file first, then the newest version.
+    const kin = [];
+    for (const x of mains.filter(x => models.sourceOf(x.f.url) === 'civitai')) {
+      const of = await loras.kinOf(x.f.url, known).catch(() => null);
+      if (of) kin.push({ x, ...of });
+    }
+    target = kin.sort((a, b) => Number(b.same) - Number(a.same) || String(b.published).localeCompare(String(a.published)))[0]?.x || null;
+  }
+  const about = known ? { name: known.modelName, version: known.version, base: known.base, page: known.page } : null;
+  if (!target) {
+    const choices = [...new Map(mains.map(x => [x.w.id, x])).values()].sort((a, b) => Number(b.f.folder === place.folder) - Number(a.f.folder === place.folder) || a.model.name.localeCompare(b.model.name) || a.w.name.localeCompare(b.w.name));
+    return { pick: true, file: fileBase(place.rel), known: about, offline: known === undefined, choices: choices.map(x => ({ id: x.w.id, name: x.w.name, modelId: x.model.id, model: x.model.name, file: x.f.file })) };
+  }
+  const names = [target.model.name, known?.modelName];
+  const tag = versionTag(known?.version || fileBase(place.rel).replace(/\.\w+$/, ''), names);
+  const copy = await copyWithFile(target.w, settings, { from: target.f.file, to: place.rel, url: known?.url || '', folder: place.folder, name: versionedName(target.w.name, tag) });
+  checkAllWorkflows(settings).catch(() => {});
+  return { ok: true, modelId: target.model.id, modelName: target.model.name, version: tag, workflows: [{ id: copy.id, name: copy.name, like: target.w.name }], known: about };
+}
+
 // 🗑 in ⬇ Model files: the files go from the disk (lib/models.js: deleteFiles). A render that's running or waiting
 // keeps the files it loads; ComfyUI drops a file from memory before it goes. Once they're gone, a LoRA you had
 // added comes off its workflows (they'd stop at "a file is missing"), and every workflow is checked again.
@@ -2187,6 +2330,15 @@ async function route(req, res) {
   // 🗑 in the Brain menu: a Brain's files on this computer, and deleting them (followed with GET /api/models/files/delete).
   if (p === '/api/brains/files' && m === 'GET') return sendJson(res, 200, await brainFiles((await store.getSettings()).lmStudioUrl, url.searchParams.get('id') || ''));
   if (p === '/api/brains/delete' && m === 'POST') return sendJson(res, 200, await deleteBrain(await store.getSettings(), await readBody(req)));
+  // 🆕 A newer version of a model that lives on Civitai, ✨ Set it up, and "Not now"; and ✨ Set it up on a model file
+  // you downloaded yourself.
+  if (p === '/api/models/versions' && m === 'GET') return sendJson(res, 200, await versionNews(await store.getSettings(), { fresh: url.searchParams.has('fresh') }));
+  if (p === '/api/models/versions/add' && m === 'POST') return sendJson(res, 200, await addVersion(await store.getSettings(), await readBody(req)));
+  if (p === '/api/models/versions/skip' && m === 'POST') {
+    const body = await readBody(req);
+    return sendJson(res, 200, await loras.skipModelVersion(body.civitaiId, body.versionId, body.on !== false));
+  }
+  if (p === '/api/models/files/adopt' && m === 'POST') return sendJson(res, 200, await adoptFile(await store.getSettings(), await readBody(req)));
   // Newer versions of the model files that are here (lib/models.js: fileUpdates).
   if (p === '/api/models/updates' && m === 'POST') {
     const body = await readBody(req);
