@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.92.1 — ⬆ Update ComfyUI no longer stops over a tidied models folder.** ComfyUI puts an empty note in each of its models folders (*put_loras_here*). Deleting one while sorting your files made the update pause with *Some installed ComfyUI files have been edited*. The update now carries on.
+
 **1.92.0 — Choose 3 or 7 passes for 🛡 DoD wipe.** Turn it on under **Settings → Data & updates → Delete everything**, then choose the number of passes. Three is the default. Seven takes longer. You can also change the choice in the confirmation dialog, and Prompt Maker remembers it for future deletions. Both options verify the last pass. [See the setting](docs/screenshots/wipe.png) or [read how it works](docs/guide.md#deleting-for-good).
 
 **1.91.1 — Stronger checks for 🛡 DoD wipe.** Prompt Maker checks every part of the final pass, then gives the file three random names in turn before removing it. If a write or check fails, the file stays in place for another wipe attempt. Its contents may already have changed. [See the setting](docs/screenshots/wipe.png) and [what it can and cannot erase](docs/guide.md#deleting-for-good).

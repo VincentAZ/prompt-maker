@@ -1676,8 +1676,8 @@ esac
     const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-C', cwd, ...args], { stdio: 'pipe' });
     await fs.mkdir(upstream);
     git(upstream, 'init');
-    for (const folder of ['input', 'output']) await fs.mkdir(path.join(upstream, folder));
-    const examples = ['input/example.png', 'output/_output_images_will_be_put_here'];
+    for (const folder of ['input', 'output', 'models/loras']) await fs.mkdir(path.join(upstream, folder), { recursive: true });
+    const examples = ['input/example.png', 'output/_output_images_will_be_put_here', 'models/loras/put_loras_here'];
     for (const file of ['main.py', ...examples]) await fs.writeFile(path.join(upstream, file), '');
     const versionFile = path.join(upstream, 'comfyui_version.py');
     await fs.writeFile(versionFile, '__version__ = "1.0"');
