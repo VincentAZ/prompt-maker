@@ -3162,25 +3162,30 @@ esac
     await js('document.querySelector(\'#reel .reel-cell[data-rating="0"]\').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))');
     await shot('24b-your-renders');
     // Its filters: only the excellent one, then all again.
-    await click('#reelRated button[data-min="3"]');
+    await click('#reelRated button[data-stars="3"]');
     await waitFor('document.querySelectorAll("#reel .reel-cell").length === 1 && !!document.querySelector(\'#reel .reel-cell[data-rating="3"]\')', '★★★ only');
     assert((await text('#reelCount')).startsWith('1 of '), `the count says so: ${await text('#reelCount')}`);
-    await click('#reelRated button[data-min="3"]');
+    await click('#reelRated button[data-stars="3"]');
     await waitFor('document.querySelectorAll("#reel .reel-cell").length >= 3', 'all again');
     await click('#reel .reel-cell .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'a render opens in the lightbox');
     await press('Escape');
     await click('.tabs button[data-view="gallery"]');
-    await click('#reelRated button[data-min="2"]');
-    await waitFor('document.querySelectorAll("#galleryHome .reel-cell").length === 1 && !!document.querySelector(\'#galleryHome .reel-cell[data-rating="3"]\')', 'very good and up: only the excellent one');
+    // Each star chip is its own switch: ★★ alone shows none here, ★★ with ★★★ the excellent one.
+    await click('#reelRated button[data-stars="2"]');
+    await waitFor('document.querySelectorAll("#galleryHome .reel-cell").length === 0', '★★ only: none is rated very good');
+    await click('#reelRated button[data-stars="3"]');
+    eq(await js('[...document.querySelectorAll("#reelRated button[aria-pressed=\'true\']")].map(b => b.dataset.stars).join("")'), '23', 'both chips are on');
+    await waitFor('document.querySelectorAll("#galleryHome .reel-cell").length === 1 && !!document.querySelector(\'#galleryHome .reel-cell[data-rating="3"]\')', '★★ and ★★★: only the excellent one');
     await click('#galleryHome .reel-cell .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'lightbox');
     await click('[data-lb-rate="3"]');
-    // Rated out of ★★ & up, the only one shown leaves what's browsed, so the viewer closes.
+    // Rated out of ★★ and ★★★, the only one shown leaves what's browsed, so the viewer closes.
     await waitFor('document.querySelector("#lightbox").hidden', 'rating taken off: it left, and the viewer closed');
     await toastText('it no longer fits your filters');
     eq((await rated()).length, 0, 'no rating left');
-    await click('#reelRated button[data-min="2"]');
+    await click('#reelRated button[data-stars="2"]');
+    await click('#reelRated button[data-stars="3"]');
     await click('#reelKinds button[data-kind=""]');
     await click('#reelGrid .reel-cell:nth-of-type(2) .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'lightbox');
@@ -3871,7 +3876,7 @@ esac
     const rated = await js('[...document.querySelectorAll("#reelGrid .reel-cell:not([data-rating=\'1\']):not([data-rating=\'2\']):not([data-rating=\'3\'])")].slice(0, 2).map(c => (c.querySelector(".rate-bar [data-rate=\'3\']").click(), c.dataset.key))');
     await waitFor(`${JSON.stringify(rated)}.every(k => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === "3")`, 'two rated excellent');
     const before3 = await js('document.querySelectorAll("#reelGrid .reel-cell[data-rating=\'3\']").length');
-    await click('#reelRated button[data-min="3"]');
+    await click('#reelRated button[data-stars="3"]');
     eq(await count('#reelGrid .reel-cell'), before3, 'only the excellent ones');
     await click('#reelGrid .reel-cell:nth-child(1) .rtile');
     assert((await text('#lbInfo')).includes(`1 of ${before3}`), 'browsing the excellent ones');
@@ -3894,7 +3899,7 @@ esac
     await waitFor(`document.querySelector("#lbInfo").textContent.includes("of ${before3}")`, 'Undo puts it back');
     await press('Escape');
     eq(await count('#reelGrid .reel-cell'), before3, 'still excellent after Undo');
-    await click('#reelRated button[data-min="3"]');
+    await click('#reelRated button[data-stars="3"]');
     for (const k of rated) await js(`document.querySelector('#reelGrid .reel-cell[data-key="${k}"] .rate-bar [data-rate="3"]').click()`);
     await waitFor(`${JSON.stringify(rated)}.every(k => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === "0")`, 'ratings taken off again');
     await viewport(390, 844, true);
@@ -3928,8 +3933,8 @@ esac
     await click('#reelUnrated');
     assert((await text('#reelFilterToggle')).includes('2'), 'two filters on');
     assert(await js('[...document.querySelectorAll("#reelGrid .reel-cell .rate-bar .on")].length === 0'), 'none of them rated');
-    await click('#reelRated button[data-min="1"]');
-    eq(await js('document.querySelector("#reelUnrated").getAttribute("aria-pressed")'), 'false', 'a star filter lets go of Not rated');
+    await click('#reelRated button[data-stars="1"]');
+    eq(await js('document.querySelector("#reelUnrated").getAttribute("aria-pressed")'), 'true', 'a star filter adds to Not rated: both show');
     assert(await visible('#reelWorkflow') || (await count('#reelWorkflow option')) < 3, 'the workflow menu shows once there is a choice');
     const seed = await js('document.querySelector("#reelGrid .reel-cell .rt-meta, #reelGrid .reel-cell .rt-cap")?.textContent.match(/seed (\\d+)/)?.[1] || ""');
     await click('#reelFilterClear');

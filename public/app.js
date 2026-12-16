@@ -3861,7 +3861,8 @@ function renderSharedBar(entry, running) {
   if (!first) { body.innerHTML = '<p class="muted small">Select a take above to change its render settings.</p>'; return; }
   const card = { model: first.model, el: body, rb: structuredClone(first.rb), shared: true };
   card.rb.panelOpen = true;
-  body.innerHTML = `<p class="muted small">Showing Take ${first.index + 1}’s settings. Each change applies to all selected takes; their other settings stay as they are.</p><div class="render-bar"><span class="rb-title">🎨 Render</span><select class="rb-wf" aria-label="Workflow for selected takes">${renderFlowOptions(first.model, card.rb.workflowId, entry)}</select><button type="button" class="chip-btn" data-workflow-help aria-haspopup="dialog">Help</button><div class="seg rb-count" role="radiogroup" aria-label="Renders per selected take">${[1, 2, 3, 4].map(n => `<button type="button" role="radio" data-value="${n}">×${n}</button>`).join('')}</div><button type="button" class="btn small primary rb-go">▶ Render selected (${targets().length})</button><div class="rb-panel" aria-label="Selected takes’ settings"></div></div>`;
+  body.innerHTML = `<p class="muted small">Showing Take ${first.index + 1}’s settings. Each change applies to all selected takes; their other settings stay as they are.</p><div class="render-bar"><span class="rb-title">🎨 Render</span><select class="rb-wf" aria-label="Workflow for selected takes">${renderFlowOptions(first.model, card.rb.workflowId, entry)}</select><button type="button" class="chip-btn" data-workflow-help aria-haspopup="dialog">Help</button><div class="seg rb-count" role="radiogroup" aria-label="Renders per selected take">${[1, 2, 3, 4].map(n => `<button type="button" role="radio" data-value="${n}">×${n}</button>`).join('')}</div><button type="button" class="btn small primary rb-go">▶ Render selected (${targets().length})</button><span class="rb-status rb-line" aria-live="polite"></span><div class="rb-panel" aria-label="Selected takes’ settings"></div></div>`;
+  updateLineStatus({ bump: false }); // (the bar was redrawn: nothing new)
   card.changed = change => {
     for (const target of targets()) {
       if (change.reset) target.rb.size = target.rb.seed = target.rb.overrides = target.rb.loras = null;
@@ -4109,8 +4110,10 @@ function allRenders() {
 }
 
 // The filters, remembered (all but the words to find).
-const REEL_FILTER_NONE = { kind: '', session: false, min: 0, model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '' };
+// (stars: the ratings picked, as digits: '13' shows the ★ and the ★★★ ones.)
+const REEL_FILTER_NONE = { kind: '', session: false, stars: '', model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '' };
 const reelFilter = { ...REEL_FILTER_NONE, ...saved.get('reelFilter', {}), q: '', hidden: false };
+if ('min' in reelFilter) { if (!reelFilter.stars && reelFilter.min > 0) reelFilter.stars = '123'.slice(reelFilter.min - 1); delete reelFilter.min; } // (saved by an older version, as "★★ & up")
 const REEL_PAGE = 60; // pictures drawn at a time; more as you scroll down
 let reelShown = REEL_PAGE;
 let reelItems = []; // what the box shows, in order (for the lightbox)
@@ -4182,8 +4185,8 @@ function reelMatch(it) {
   if (!inGallery() && Boolean(it.render.hidden) !== f.hidden) return false;
   if (f.kind && it.file.kind !== f.kind) return false;
   if (f.session && (it.render.createdAt || '') < sinceStart()) return false;
-  if (ratingOf(it.render) < f.min || (f.model && renderModelOf(it).id !== f.model)) return false;
-  if (f.unrated && ratingOf(it.render)) return false;
+  if (f.model && renderModelOf(it).id !== f.model) return false;
+  if (f.stars || f.unrated) { const r = ratingOf(it.render); if (r ? !f.stars.includes(r) : !f.unrated) return false; } // any of the ratings picked
   if (f.when && !whenIn(madeWhen(it.render.createdAt), f.when)) return false;
   if (f.shape && shapeOf(reelRatioOf(it)) !== f.shape) return false;
   if (f.line && !it.entry.line) return false;
@@ -4199,7 +4202,7 @@ function reelJobMatch(j) {
   const f = reelFilter;
   if (f.hidden && !inGallery()) return false;
   const kind = modelById(j.modelId)?.kind === 'video' ? 'video' : 'image';
-  if (f.min || (f.kind && kind !== f.kind) || (f.model && j.modelId !== f.model)) return false;
+  if ((f.stars && !f.unrated) || (f.kind && kind !== f.kind) || (f.model && j.modelId !== f.model)) return false;
   if ((f.when && f.when !== 'today') || f.line || f.lora || f.look || (f.workflow && j.workflowName !== f.workflow)) return false;
   if (f.shape) { const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(j.aspectRatio || ''); if (!m || shapeOf(m[1] / m[2]) !== f.shape) return false; }
   const text = `${j.theme || ''} ${j.modelName || ''} ${j.workflowName || ''}`.toLowerCase();
@@ -4318,7 +4321,7 @@ function renderReelFilters(all) {
   menuOf('#reelLook', 'look', 'Any look', all.map(it => [reelLookOf(it.entry), reelLookOf(it.entry)]));
   $('#reelLine').hidden = !f.line && !all.some(it => it.entry.line);
   $$('#reelKinds button').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === f.kind));
-  $$('#reelRated button').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.min) === f.min));
+  $$('#reelRated button').forEach(b => b.setAttribute('aria-pressed', f.stars.includes(b.dataset.stars)));
   $$('#reelWhen button').forEach(b => b.setAttribute('aria-pressed', b.dataset.when === f.when));
   $$('#reelShape button').forEach(b => b.setAttribute('aria-pressed', b.dataset.shape === f.shape));
   $('#reelSession').setAttribute('aria-pressed', f.session);
@@ -4343,7 +4346,7 @@ $('#reelFilterToggle').addEventListener('click', () => {
 $('#reelFilterClear').addEventListener('click', () => setReelFilter({ ...REEL_FILTER_NONE, hidden: false, q: '' }));
 $('#reelWhen').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ when: b.dataset.when === reelFilter.when ? '' : b.dataset.when }); });
 $('#reelShape').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ shape: b.dataset.shape === reelFilter.shape ? '' : b.dataset.shape }); });
-$('#reelUnrated').addEventListener('click', () => setReelFilter({ unrated: !reelFilter.unrated, ...(reelFilter.unrated ? {} : { min: 0 }) }));
+$('#reelUnrated').addEventListener('click', () => setReelFilter({ unrated: !reelFilter.unrated }));
 $('#reelLine').addEventListener('click', () => setReelFilter({ line: !reelFilter.line }));
 for (const [id, field] of [['#reelWorkflow', 'workflow'], ['#reelLora', 'lora'], ['#reelLook', 'look']]) $(id).addEventListener('change', e => setReelFilter({ [field]: e.target.value }));
 
@@ -4365,9 +4368,11 @@ function reelJobTile(j) {
     t = document.createElement('div');
     t.className = 'reel-job rtile running';
     t.dataset.run = j.runId;
-    t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage"></span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" data-act="cancel" aria-label="Cancel render" title="Cancel this render">✕ Cancel</button>';
+    t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage"></span><span class="rt-flow"></span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" data-act="cancel" aria-label="Cancel render" title="Cancel this render">✕ Cancel</button>';
     reelJobs.set(j.runId, t);
   }
+  $('.rt-flow', t).textContent = j.workflowName || '';
+  t.classList.toggle('in-line', Boolean(j.line)); // waits for the render before it
   t.style.setProperty('--m', modelColor(modelById(j.modelId) || { id: j.modelId }));
   const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(j.aspectRatio || '');
   t.style.setProperty('--ar', m ? m[1] / m[2] : 1);
@@ -4963,7 +4968,7 @@ document.addEventListener('keydown', e => {
 
 $('#reelToggle').addEventListener('click', () => { saved.set('reelClosed', reelOpen()); renderReel(); pollRenders(); });
 $('#reelKinds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ kind: b.dataset.kind }); });
-$('#reelRated').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ min: Number(b.dataset.min) === reelFilter.min ? 0 : Number(b.dataset.min), unrated: false }); });
+$('#reelRated').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ stars: ['1', '2', '3'].filter(n => reelFilter.stars.includes(n) !== (n === b.dataset.stars)).join('') }); }); // each star chip is its own switch: any of them, together
 $('#reelSession').addEventListener('click', () => setReelFilter({ session: !reelFilter.session }));
 $('#reelHidden').addEventListener('click', () => setReelFilter({ hidden: !reelFilter.hidden }));
 $('#reelModel').addEventListener('change', e => setReelFilter({ model: e.target.value }));
@@ -11469,12 +11474,36 @@ function pendingTile() {
 }
 
 // shape: the shape of the size it renders at (CSS aspect-ratio), so the tile is the picture's shape from the start.
-function runningTile(shape) {
+// flowName: the workflow it renders with, on the tile (several can wait in line, each with another one).
+function runningTile(shape, flowName = '') {
   const t = document.createElement('div');
   t.className = 'rtile running';
   t.style.setProperty('--ar', shape || SIZE_CSS(state.entry));
-  t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage">Waiting for ComfyUI…</span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" aria-label="Cancel render" title="Cancel this render (a page reload keeps it going)">✕ Cancel</button>';
+  t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage">Waiting for ComfyUI…</span><span class="rt-flow"></span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" aria-label="Cancel render" title="Cancel this render (a page reload keeps it going)">✕ Cancel</button>';
+  $('.rt-flow', t).textContent = flowName;
   return t;
+}
+
+// A render that waits for the one before it: its tile says so until its turn comes.
+const IN_LINE = 'In line: starts when the one before is done';
+function tileInLine(t, on) {
+  if (!t || t.classList.contains('failed') || t.classList.contains('in-line') === on) return;
+  t.classList.toggle('in-line', on);
+  if (on) { $('.rt-pct', t).textContent = '⏳'; $('.rt-stage', t).textContent = IN_LINE; }
+}
+
+// Beside ▶ Render selected: how many renders of the takes on stage are going, so a click on Render shows at once
+// that it was taken (the tiles themselves may be further down the page).
+function updateLineStatus({ bump = true } = {}) {
+  const n = state.cards.reduce((sum, c) => sum + [...(c.running?.values() || [])].filter(t => !t.classList.contains('failed')).length, 0);
+  const text = n > 1 ? `🎨 1 rendering · ⏳ ${n - 1} in line` : n ? '🎨 Rendering…' : '';
+  for (const el of $$('.rb-line')) {
+    if (el.textContent === text) continue;
+    el.textContent = text;
+    el.classList.remove('bump');
+    void el.offsetWidth; // (so the little bump plays again)
+    if (text && bump) el.classList.add('bump');
+  }
 }
 
 // setup: the workflow, LoRAs and sampler settings a Generate was clicked with (see the line), instead of today's.
@@ -11590,14 +11619,21 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
   const run = { controller, runId, entryId: entry.id, card, cancelled: false, detached: false };
   // Another view of this take took over its live tiles: this one just lets go, quietly.
   run.detach = () => { run.detached = true; controller.abort(); };
+  // A new render started while another is going (here, on another take or in another tab) waits its turn.
+  const behind = !runId && (state.renderRuns.size > 0 || rendersNow.some(j => j.finished < j.count));
   state.renderRuns.add(run);
   const keys = Array.from({ length: count }, () => `run-${++runTileSeq}`); // (a time would repeat when several start at once)
-  const tiles = keys.map(() => runningTile(shape));
+  const tiles = keys.map(() => runningTile(shape, flowName));
+  if (behind) tiles.forEach(t => tileInLine(t, true));
   keys.forEach((k, i) => card.running.set(k, tiles[i]));
-  card.slots = keys; // the run's tiles in order: a render that lands takes its own tile's place (see renderTiles)
+  // The run's tiles in order: a render that lands takes its own tile's place (see renderTiles). Runs still going keep
+  // theirs behind it (render, pick another workflow, render again: each one has its tile, the newest first).
+  card.slotRuns = [keys, ...(card.slotRuns || []).filter(ks => ks.some(k => card.running.has(k)))];
+  card.slots = card.slotRuns.flat();
   card.pending = false;
   // Newest first: the tile for render 1 goes first.
   renderTiles(card);
+  updateLineStatus();
   // The server's job is what renders, so cancelling tells it (leaving the page or reloading doesn't).
   const cancelRun = () => {
     run.cancelled = true;
@@ -11626,10 +11662,12 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
         if (run.cancelled) cancelRun(); // ✕ before ComfyUI even had it
         pollRenders();
       }
+      else if (ev.type === 'line') tileInLine(tiles[i], true);
       else if (ev.type === 'queued' && ev.position != null) {
         const ahead = ev.position - 1;
         setTile(i, null, ahead > 0 ? `Waiting: ${ahead} job${ahead > 1 ? 's' : ''} ahead in ComfyUI` : 'Next up in ComfyUI', `#${ev.position}`);
       } else if (ev.type === 'queued') {
+        tileInLine(tiles[i], false); // its turn
         setTile(i, null, 'Sent to ComfyUI…', '⏳');
         // The size the workflow really uses (it may round what was asked): this tile and the ones still to come.
         sized = Boolean(ev.applied?.size);
@@ -11669,6 +11707,7 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
           if (v && !(v.renders || []).some(r => r.id === ev.render.id)) (v.renders ||= []).push(ev.render); // (replayed when picked up again)
         }
         renderTiles(card);
+        updateLineStatus();
         noteSession(live);
         announce(`Render ${i + 1} of ${count} done`);
         if (done.size === 1 && isView('create') && stageTab !== 'renders') $('#tabRenders').classList.add('fresh'); // (never switches the tab by itself: the dot says a render landed)
@@ -11701,6 +11740,7 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
     setTimeout(() => { card.running.delete(k); t.remove(); }, 12000); // (kept through a redraw of the take)
   });
   renderTiles(card);
+  updateLineStatus();
   pollRenders();
   if (run.detached) return;
   if (failed) showError(failed);

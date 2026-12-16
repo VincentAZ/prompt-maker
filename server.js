@@ -1983,7 +1983,7 @@ async function renderTake(req, res) {
     let releaseGpu;
     const onAbort = () => { if (promptId) comfy.cancel(base, promptId); };
     try {
-      releaseGpu = await acquireGpu('render', settings, { signal: stream.signal, onStatus: title => stream.send({ type: 'node', i, title }) });
+      releaseGpu = await acquireGpu('render', settings, { signal: stream.signal, onStatus: (title, wait) => stream.send(wait?.line ? { type: 'line', i } : { type: 'node', i, title }) }); // line: another render (or the Brain) goes first
       const seed = seeds[i];
       const built = wf.buildPrompt(workflow, {
         text,
@@ -2246,7 +2246,9 @@ function openRenderJob(meta, wantedId = null) {
   const track = ev => {
     const now = job.now;
     if (ev.i != null && ev.type !== 'render' && ev.type !== 'preview') { if (ev.i !== now.i) Object.assign(now, { pct: null }); now.i = ev.i; }
-    if (ev.type === 'queued') now.stage = ev.position > 1 ? `Waiting: ${ev.position - 1} ahead in ComfyUI` : ev.position === 1 ? 'Next up in ComfyUI' : 'Sent to ComfyUI…';
+    if (ev.type !== 'preview' && ev.type !== 'line') now.line = false; // its turn came
+    if (ev.type === 'line') Object.assign(now, { line: true, stage: 'In line: starts when the one before is done' });
+    else if (ev.type === 'queued') now.stage = ev.position > 1 ? `Waiting: ${ev.position - 1} ahead in ComfyUI` : ev.position === 1 ? 'Next up in ComfyUI' : 'Sent to ComfyUI…';
     else if (ev.type === 'running') Object.assign(now, { stage: 'Starting…', pct: 0 });
     else if (ev.type === 'node') now.stage = ev.title;
     else if (ev.type === 'progress' && ev.max) now.pct = Math.round(ev.overall ?? (ev.value / ev.max) * 100);

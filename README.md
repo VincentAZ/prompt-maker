@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.97.0 — Line up renders with different models, and pick any mix of ratings.** Trying a prompt on several models? Pick a workflow, click **Render**, pick the next one and click again, without waiting. Each render gets its own tile with the workflow's name: the one rendering shows its progress, the others say **⏳ In line** and start by themselves, and **Render selected takes** counts them beside its button (before, a second render hid the first one's tile until it was done). In the Library and 🎞 Your renders, the rating filters are now **★**, **★★** and **★★★**, each its own switch: pick one, two or all three, also together with **Not rated yet**. [How rendering a take works](docs/guide.md#2-render).
+
 **1.96.1 — Dirty-Moss workflows say which version they are.** The two workflows for Dirty-Moss V2 were called just *8-bit* and *Full*, next to *V1* ones whose files have no number in their name, so the list didn't match the files on your disk. They are now **V2 8-bit** and **V2 Full** (the ones you have are renamed, unless you gave them a name of your own), and a model's newest version is listed first.
 
 **1.96.0 — Help, inside the app.** **Help**, at the bottom of the sidebar, is the whole guide in the app: the questions people come with on its first page, every topic in a list, a search that finds any word and marks it, the pictures, and what's new in each version. It works offline, and **✦ Ask the assistant** is one click away when you can't find something. [See it](docs/screenshots/help.png).

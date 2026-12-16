@@ -49,7 +49,7 @@ const open = async (url, assistant = false) => {
 const clickBtn = (re) => js(`(() => { const vis = e => e.offsetParent; const b = [...document.querySelectorAll('button')].find(b => ${re}.test(b.textContent) && vis(b)); b?.click(); return !!b; })()`);
 const pictures = async size => {
   await clickBtn('/^\\s*(📷\\s*)?Images\\s*$/'); await sleep(500);
-  await clickBtn('/^\\s*★ & up\\s*$/'); await sleep(500);
+  await js(`document.querySelectorAll('#reelRated button[aria-pressed="false"]').forEach(b => b.click()); 1`); await sleep(500); // every rated one: ★, ★★ and ★★★
   await js(`(() => { const r = [...document.querySelectorAll('input[aria-label="Picture size"]')].find(e => e.offsetParent); if (r) { r.value = ${size}; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); } return !!r; })()`);
 };
 
