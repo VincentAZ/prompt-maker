@@ -259,9 +259,12 @@ test('MOSS Image and Dirty-Moss ship scrubbed, at the template settings, each va
     assert.deepEqual([built.prompt['6'].inputs.width, built.prompt['6'].inputs.height, built.prompt['7'].inputs.seed, built.prompt['4'].inputs.text, built.prompt['5'].inputs.text], [1152, 1440, 7, 'a sign that says "OPEN"', '']);
     assert.equal(built.applied.size, '1152×1440');
   }
-  // The 8-bit one, the newest, is the one a model starts with (workflows list by name).
-  const sorted = [...names].sort((a, b) => a.localeCompare(b));
-  assert.equal(sorted[0], 'Dirty-Moss · 8-bit: text to image'); assert.equal(sorted[4], 'MOSS Image · 8-bit: text to image');
+  // The 8-bit one of the newest version is the one a model starts with (workflows list by name, a newer version first),
+  // and each Dirty-Moss says which version's file it loads.
+  const sorted = names.map(name => ({ name })).sort(wf.byName).map(w => w.name);
+  assert.deepEqual(sorted.slice(0, 5), ['Dirty-Moss · V2 8-bit: text to image', 'Dirty-Moss · V2 Full: text to image', 'Dirty-Moss · V1 8-bit: text to image', 'Dirty-Moss · V1 Full: text to image', 'MOSS Image · 8-bit: text to image']);
+  const order = list => list.map(name => ({ name })).sort(wf.byName).map(w => w.name);
+  assert.deepEqual(order(['M · V2 8-bit', 'M · V10 Full', 'M · my merge', 'M · V2.1 8-bit', 'Another', 'M · V10 8-bit', 'M · 8-bit']), ['Another', 'M · V10 8-bit', 'M · V10 Full', 'M · V2.1 8-bit', 'M · V2 8-bit', 'M · 8-bit', 'M · my merge']);
   for (const id of ['moss-image', 'dirty-moss']) {
     const m = JSON.parse(await fs.readFile(new URL(`../playbooks/${id}.json`, import.meta.url), 'utf8'));
     assert(m.resolutions.includes(m.defaults.resolution) && m.aspectRatios.includes(m.defaults.aspectRatio));

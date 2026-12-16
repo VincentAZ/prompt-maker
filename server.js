@@ -1076,10 +1076,15 @@ function addStarters() {
     }
     if (changed) await fs.writeFile(STARTERS_ADDED, JSON.stringify(added, null, 2) + '\n');
     // A starter that now takes more pictures (MiniMax H3 Image Edit: 3 → 16) updates the copy you have, keeping your
-    // settings and LoRAs.
+    // settings and LoRAs. One that got a clearer name (Dirty-Moss · 8-bit → V2 8-bit, after the file it loads) gives
+    // it to the copy you have, unless you named yours yourself.
     for (const flow of flows.filter(f => f.source?.startsWith('starter:') && !triedUpdate.has(f.id))) {
       triedUpdate.add(flow.id); // (once a run: a failed update isn't tried at every look)
       const shipped = await fs.readFile(starterFile(flow.source.slice('starter:'.length)) || '', 'utf8').then(JSON.parse).catch(() => null);
+      if (shipped?.name && addedKeys(shipped.was).includes(flow.name) && !flows.some(f => f.modelId === flow.modelId && f.name === shipped.name)) {
+        const mine = await wf.getWorkflow(flow.id).catch(() => null);
+        if (mine) await wf.saveWorkflow({ name: shipped.name }, mine).then(() => { flow.name = shipped.name; }, err => console.warn(`Couldn't rename the starter workflow ${flow.name}: ${err.message}`));
+      }
       if ((shipped?.mapping?.images?.length || 0) <= (flow.mapping?.images?.length || 0)) continue;
       await refreshWorkflow(flow, {}).catch(err => console.warn(`Couldn't update the starter workflow ${flow.name}: ${err.message}`));
     }
@@ -1766,7 +1771,7 @@ async function adoptFile(settings, body) {
   }
   const about = known ? { name: known.modelName, version: known.version, base: known.base, page: known.page } : null;
   if (!target) {
-    const choices = [...new Map(mains.map(x => [x.w.id, x])).values()].sort((a, b) => Number(b.f.folder === place.folder) - Number(a.f.folder === place.folder) || a.model.name.localeCompare(b.model.name) || a.w.name.localeCompare(b.w.name));
+    const choices = [...new Map(mains.map(x => [x.w.id, x])).values()].sort((a, b) => Number(b.f.folder === place.folder) - Number(a.f.folder === place.folder) || a.model.name.localeCompare(b.model.name) || wf.byName(a.w, b.w));
     return { pick: true, file: fileBase(place.rel), known: about, offline: known === undefined, choices: choices.map(x => ({ id: x.w.id, name: x.w.name, modelId: x.model.id, model: x.model.name, file: x.f.file })) };
   }
   const names = [target.model.name, known?.modelName];

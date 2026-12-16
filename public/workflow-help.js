@@ -76,7 +76,7 @@ export function workflowGuide(flow, model) {
   if (starter === 'dirty-moss') {
     purpose = 'Make a photo that looks taken, not generated.';
     tip = 'It starts at 1152×1440, the size its maker uses; the smaller sizes are for quick tries.';
-    if (flow.source.includes('-v1')) tip += ' This is the first Dirty-Moss, which its maker calls a little more polished than V2. Try the same seed in both to compare.';
+    if (flow.source.includes('-v1')) tip += ' This is the first Dirty-Moss, which its maker calls a little more polished than V2. Its file is the one with no number in its name (Dirty-Moss, not Dirty-MossV2). Try the same seed in both to compare.';
   }
   if (moss && flow.source.endsWith('-bf16.json')) tip += ' Full is the model and its text encoder unrounded (30 GB of files): it needs a graphics card with room to spare. 8-bit holds about 11 GB.';
   if (starter === 'ltx-2-3' || starter === 'ltx-2-3-t2v') tip = 'For a clip with sound, describe what you hear as the action happens. Put any spoken words in quotes.';

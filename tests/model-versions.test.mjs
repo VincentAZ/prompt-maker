@@ -24,13 +24,7 @@ const api = async (route, body) => {
 const flowsOf = async () => (await (await fetch(`${APP}/api/workflows`)).json()).filter(f => f.modelId === 'dirty-moss');
 const here = file => fs.stat(file).then(() => true, () => false);
 let comfy, app;
-
-test.before(async () => {
-  for (const d of ['diffusion_models', 'text_encoders', 'vae', 'checkpoints', 'loras']) await fs.mkdir(path.join(comfyRoot, 'models', d), { recursive: true });
-  await fs.mkdir(path.join(tmp, 'data'), { recursive: true });
-  comfy = startMockComfy(COMFY, { png: Buffer.alloc(8), root: comfyRoot, parts: true });
-  await comfy.start();
-  await fs.writeFile(path.join(tmp, 'data', 'settings.json'), JSON.stringify({ lmStudioUrl: 'http://127.0.0.1:1', comfyUrl: `http://127.0.0.1:${COMFY}` }));
+async function startApp() {
   const home = path.join(tmp, 'home');
   const env = { ...process.env, PORT: String(PORT), PROMPT_MAKER_DATA: path.join(tmp, 'data'), HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), XDG_CACHE_HOME: path.join(home, '.cache'),
     SYSTEMCTL_BIN: '/bin/true', LMS_BIN: path.join(home, 'no-lms'), PM_CIVITAI_API: `http://127.0.0.1:${COMFY}` };
@@ -40,6 +34,15 @@ test.before(async () => {
   app.stderr.on('data', d => { log += d; });
   for (let i = 0; i < 100 && !log.includes('running at'); i++) await sleep(100);
   assert(log.includes('running at'), `the app starts:\n${log}`);
+}
+
+test.before(async () => {
+  for (const d of ['diffusion_models', 'text_encoders', 'vae', 'checkpoints', 'loras']) await fs.mkdir(path.join(comfyRoot, 'models', d), { recursive: true });
+  await fs.mkdir(path.join(tmp, 'data'), { recursive: true });
+  comfy = startMockComfy(COMFY, { png: Buffer.alloc(8), root: comfyRoot, parts: true });
+  await comfy.start();
+  await fs.writeFile(path.join(tmp, 'data', 'settings.json'), JSON.stringify({ lmStudioUrl: 'http://127.0.0.1:1', comfyUrl: `http://127.0.0.1:${COMFY}` }));
+  await startApp();
   // The starter workflows come by themselves: Dirty-Moss has four (V2 and V1, 8-bit and Full each).
   for (let i = 0; i < 100 && (await flowsOf()).length < 4; i++) await sleep(100);
   // The V2 8-bit file is here, and the Civitai account is connected.
@@ -53,7 +56,8 @@ test.after(async () => {
 });
 
 test('a newer version on Civitai is offered once, with the file of the kind you have; ✨ Set it up copies the workflows and downloads it', async () => {
-  assert.deepEqual((await flowsOf()).map(f => f.name).sort(), ['Dirty-Moss · 8-bit: text to image', 'Dirty-Moss · Full: text to image', 'Dirty-Moss · V1 8-bit: text to image', 'Dirty-Moss · V1 Full: text to image']);
+  // Named after the file each one loads, the newest version first: that is the one the model starts with.
+  assert.deepEqual((await flowsOf()).map(f => f.name), ['Dirty-Moss · V2 8-bit: text to image', 'Dirty-Moss · V2 Full: text to image', 'Dirty-Moss · V1 8-bit: text to image', 'Dirty-Moss · V1 Full: text to image']);
   assert.deepEqual((await api('/api/models/versions')).news, [], 'V2 is the newest: nothing to offer');
 
   const back = releaseVersion(3600001, 'Dirty-MossV3', [[3600011, 'Dirty-MossV3-CONVROT8.safetensors', 5286831.49], [3600012, 'Dirty-MossV3.safetensors', 9926439.125]], '2026-12-10T10:00:00.000Z');
@@ -63,8 +67,8 @@ test('a newer version on Civitai is offered once, with the file of the kind you 
     const [n] = news;
     assert.equal(`${n.modelId}|${n.modelName}|${n.used}|${n.latest.tag}|${n.latest.name}|${n.skipped}`, 'dirty-moss|Dirty-Moss|Dirty-MossV2|V3|Dirty-MossV3|false');
     assert.deepEqual(n.flows.map(f => `${f.name} → ${f.newName} (${f.file} → ${f.to.name})`).sort(), [
-      'Dirty-Moss · 8-bit: text to image → Dirty-Moss · V3 8-bit: text to image (Dirty-MossV2-CONVROT8.safetensors → Dirty-MossV3-CONVROT8.safetensors)',
-      'Dirty-Moss · Full: text to image → Dirty-Moss · V3 Full: text to image (Dirty-MossV2.safetensors → Dirty-MossV3.safetensors)',
+      'Dirty-Moss · V2 8-bit: text to image → Dirty-Moss · V3 8-bit: text to image (Dirty-MossV2-CONVROT8.safetensors → Dirty-MossV3-CONVROT8.safetensors)',
+      'Dirty-Moss · V2 Full: text to image → Dirty-Moss · V3 Full: text to image (Dirty-MossV2.safetensors → Dirty-MossV3.safetensors)',
     ], 'the workflows of the newest version you have (not V1), each with the same kind of file');
     assert(n.flows.every(f => f.to.url.startsWith('https://civitai.com/api/download/models/3600001?fileId=36000') && f.to.size > 5e9), 'with its link and size');
 
@@ -77,7 +81,7 @@ test('a newer version on Civitai is offered once, with the file of the kind you 
     const made = await api('/api/models/versions/add', { modelId: 'dirty-moss', versionId: n.latest.versionId });
     assert.equal(made.status, 200, made.error);
     assert.equal(`${made.modelName} ${made.version}`, 'Dirty-Moss V3');
-    assert.deepEqual(made.workflows.map(w => `${w.name} ← ${w.like}`).sort(), ['Dirty-Moss · V3 8-bit: text to image ← Dirty-Moss · 8-bit: text to image', 'Dirty-Moss · V3 Full: text to image ← Dirty-Moss · Full: text to image']);
+    assert.deepEqual(made.workflows.map(w => `${w.name} ← ${w.like}`).sort(), ['Dirty-Moss · V3 8-bit: text to image ← Dirty-Moss · V2 8-bit: text to image', 'Dirty-Moss · V3 Full: text to image ← Dirty-Moss · V2 Full: text to image']);
     assert.deepEqual(made.downloads.map(d => d.file), ['Dirty-MossV3-CONVROT8.safetensors'], 'only the kind of file that is here is downloaded: the 8-bit one');
 
     const got = path.join(models, 'Dirty-MossV3-CONVROT8.safetensors');
@@ -125,7 +129,8 @@ test('✨ Set it up on a file you downloaded yourself: Civitai says what it is a
     const ask = await api('/api/models/files/adopt', { path: own });
     assert.equal(`${ask.pick}|${ask.known}|${ask.offline}|${ask.file}`, 'true|null|false|my_own_merge.safetensors');
     assert(ask.choices.length > 6 && ask.choices.some(c => c.model === 'Dirty-Moss') && ask.choices.every(c => c.id && c.name && c.model));
-    const like = ask.choices.find(c => c.name === 'Dirty-Moss · Full: text to image');
+    assert.deepEqual(ask.choices.filter(c => c.model === 'Dirty-Moss').map(c => c.name.split(' · ')[1].split(':')[0]), ['V4 8-bit', 'V3 8-bit', 'V3 Full', 'V2 8-bit', 'V2 Full', 'V1 8-bit', 'V1 Full'], 'a model\'s newest version first');
+    const like = ask.choices.find(c => c.name === 'Dirty-Moss · V2 Full: text to image');
     const picked = await api('/api/models/files/adopt', { path: own, like: like.id });
     assert.equal(picked.workflows[0].name, 'Dirty-Moss · my_own_merge Full: text to image');
     const second = await (await fetch(`${APP}/api/workflows/${picked.workflows[0].id}`)).json();
@@ -137,4 +142,24 @@ test('✨ Set it up on a file you downloaded yourself: Civitai says what it is a
     assert.equal((await api('/api/models/files/adopt', { path: vae })).status, 400);
     assert.equal((await api('/api/models/files/adopt', { path: path.join(tmp, 'data', 'settings.json') })).status, 404);
   } finally { back(); }
+});
+
+test('a starter that got a clearer name gives it to the copy you have, unless you named yours yourself', async () => {
+  // Before 1.96.1 the V2 workflows had no version in their name ("Dirty-Moss · 8-bit"), next to "V1" ones whose
+  // files have none: put two copies back the way they were, and one under a name of its own.
+  const stop = () => new Promise(done => { app.once('exit', done); app.kill('SIGTERM'); });
+  await stop();
+  const dir = path.join(tmp, 'data', 'workflows');
+  const was = { 'starter:dirty-moss/text-to-image.json': 'Dirty-Moss · 8-bit: text to image', 'starter:dirty-moss/text-to-image-bf16.json': 'Dirty-Moss · Full: text to image', 'starter:dirty-moss/text-to-image-v1.json': 'My favourite' };
+  for (const f of await fs.readdir(dir)) {
+    const w = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'));
+    if (was[w.source]) await fs.writeFile(path.join(dir, f), JSON.stringify({ ...w, name: was[w.source] }));
+  }
+  await startApp();
+  let flows = [];
+  for (let i = 0; i < 100 && !flows.some(f => f.name === 'Dirty-Moss · V2 Full: text to image'); i++) { await sleep(100); flows = await flowsOf(); }
+  const starters = flows.filter(f => f.source.startsWith('starter:')).map(f => `${f.source.split('/').pop()} = ${f.name}`).sort();
+  assert.deepEqual(starters, ['text-to-image-bf16.json = Dirty-Moss · V2 Full: text to image', 'text-to-image-v1-bf16.json = Dirty-Moss · V1 Full: text to image', 'text-to-image-v1.json = My favourite', 'text-to-image.json = Dirty-Moss · V2 8-bit: text to image']);
+  // The newest version leads, and the copies made for V3 and V4 are untouched.
+  assert.deepEqual(flows.map(f => f.name).filter(n => /· V\d/.test(n)).map(n => n.split(' · ')[1].split(':')[0]), ['V4 8-bit', 'V3 8-bit', 'V3 Full', 'V2 8-bit', 'V2 Full', 'V1 Full']);
 });
