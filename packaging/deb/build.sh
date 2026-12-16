@@ -36,9 +36,10 @@ PKG="$STAGE/pkg"
 APP="$PKG/opt/prompt-maker/app"
 mkdir -p "$APP" "$PKG/opt/prompt-maker/node" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/scalable/apps" "$PKG/DEBIAN"
 
-# The app: what the repo ships, nothing else (no data folder, no tests, no screenshots).
+# The app: what the repo ships, nothing else (no data folder, no tests).
 for f in server.js package.json start.sh LICENSE README.md lib public playbooks chains workflows; do cp -r "$ROOT/$f" "$APP/"; done
-mkdir -p "$APP/docs" && cp "$ROOT/docs/guide.md" "$APP/docs/" # the in-app assistant reads it (no screenshots or renders in the package)
+mkdir -p "$APP/docs" && cp "$ROOT/docs/guide.md" "$APP/docs/" # the in-app assistant and Help read it
+cp -r "$ROOT/docs/screenshots" "$APP/docs/" # Help shows the guide's pictures (no sample renders in the package)
 find "$APP" -name '*.tmp' -delete
 chmod 755 "$APP/start.sh"
 

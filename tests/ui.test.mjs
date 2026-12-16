@@ -866,6 +866,44 @@ esac
     assert((await value('#theme')).includes('beach'), 'try chip filled beach theme');
   });
 
+  await test('❓ Help: the guide inside the app, with topics, a search that marks what it finds, links that stay inside, and Back', async () => {
+    await click('.tabs button[data-view="help"]');
+    await waitFor('document.querySelector("#view-help").classList.contains("active") && document.querySelectorAll("#helpArticle .help-start").length > 8', 'the first page, with its shortcuts');
+    eq(await text('#helpArticle h1'), 'How can we help?', 'it opens on the first page');
+    assert((await text('#helpTopics')).includes('Troubleshooting') && (await text('#helpTopics')).includes('What\'s new') && !(await text('#helpTopics')).includes('Development'), 'every topic a creator needs, in a list');
+    await shot('02a-help');
+    // A shortcut opens its page, at that part.
+    await js('[...document.querySelectorAll("#helpArticle .help-start")].find(b => b.textContent.includes("LoRA")).click()');
+    await waitFor('location.hash === "#help/loras" && document.querySelector("#helpArticle h1")?.textContent === "Rendering with ComfyUI (optional)"', 'the LoRAs part of its topic, with an address of its own');
+    assert(await js('(() => { const r = document.querySelector("#help-loras").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()'), 'scrolled to it');
+    eq(await text('#helpTopics .help-subs [aria-current="true"]'), 'LoRAs', 'and the list says where you are');
+    // A link in the text stays inside the help.
+    await js('document.querySelector("#helpArticle a[data-help]").click()');
+    await waitFor('location.hash.startsWith("#help/") && location.hash !== "#help/loras"', 'a link leads to another help page');
+    await js('history.back()');
+    await waitFor('location.hash === "#help/loras" && !!document.querySelector("#help-loras")', 'Back comes back');
+    // The search: every word, marked where it is.
+    await type('#helpSearch', 'seed fixed');
+    await waitFor('document.querySelectorAll("#helpArticle [data-hit]").length > 0', 'places found');
+    assert((await text('#helpArticle h1')).includes('for “seed fixed”') && (await count('#helpArticle [data-hit] mark')) > 0, `the results, the words marked: ${await text('#helpArticle h1')}`);
+    await click('#helpArticle [data-hit]');
+    await waitFor('document.querySelectorAll("#helpArticle mark").length > 0 && !document.querySelector("#helpArticle [data-hit]")', 'its page, with the words marked');
+    assert(await js('(() => { const r = document.querySelector("#helpArticle mark").getBoundingClientRect(); return r.width > 0; })()'), 'in sight');
+    await type('#helpSearch', 'qqqzzz');
+    await waitFor('(document.querySelector("#helpArticle h1")?.textContent || "").startsWith("Nothing for")', 'nothing found says so');
+    assert(await visible('#helpArticle [data-help-ask]'), 'and offers the assistant');
+    // A page's address opens it directly, and a picture opens large.
+    await goto(`${APP}/#help/troubleshooting`);
+    await waitFor('document.querySelector("#helpArticle h1")?.textContent === "Troubleshooting" && document.querySelectorAll("#helpArticle details").length > 10', 'opened by its address');
+    await goto(`${APP}/#help/create`);
+    await waitFor('!!document.querySelector("#helpArticle figure img")', 'a page with a picture');
+    await js('document.querySelector("#helpArticle figure a").click()');
+    await waitFor('document.querySelector("#helpShot").open && document.querySelector("#helpShotImg").src.includes("/help/screenshots/create.png")', 'the picture, large');
+    await press('Escape');
+    eq((await fetch(`${APP}/help/screenshots/..%2Fguide.md`)).status, 404, 'only the guide\'s pictures are served there');
+    await click('.tabs button[data-view="create"]');
+  });
+
   await test('clear empties the theme, undo brings it back', async () => {
     const orig = await value('#theme');
     await type('#theme', '');

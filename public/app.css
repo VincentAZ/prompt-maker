@@ -870,6 +870,61 @@ details.assist[open] { display: flex; flex-direction: column; gap: 10px; }
   box-shadow: 0 16px 50px -10px color-mix(in srgb, var(--black) 90%, transparent), 0 0 0 1px color-mix(in srgb, var(--hot) 25%, transparent);
   animation: pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
+/* ❓ Help: topics and a search on the left, the page on the right. */
+.help { display: grid; grid-template-columns: 250px minmax(0, 860px); gap: 36px; align-items: start; }
+.help-side { position: sticky; top: calc(var(--topbar-h, 72px) + 16px); display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - var(--topbar-h, 72px) - 40px); }
+.help-side input { width: 100%; box-sizing: border-box; }
+.help-topics { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; padding-right: 4px; }
+.help-topics button { text-align: left; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; }
+.help-topics button:hover { background: var(--panel-2); color: var(--text); }
+.help-topics .help-topic.active { background: var(--panel-2); color: var(--text); font-weight: 700; }
+.help-subs { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px 12px; padding-left: 8px; border-left: 2px solid var(--line-2); }
+.help-subs button { font-size: 13px; padding: 5px 10px; }
+.help-subs button[aria-current="true"] { color: var(--text); font-weight: 700; }
+.help-article { min-width: 0; font-size: 15.5px; line-height: 1.65; color: var(--text); scroll-margin-top: calc(var(--topbar-h, 72px) + 16px); }
+.help-article h1 { margin: 0 0 14px; font-size: 30px; line-height: 1.2; }
+.help-article h2 { margin: 34px 0 10px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 21px; scroll-margin-top: calc(var(--topbar-h, 72px) + 12px); }
+.help-article h4 { margin: 20px 0 6px; font-size: 16px; }
+.help-article p { margin: 0 0 12px; }
+.help-article ul, .help-article ol { margin: 0 0 12px; padding-left: 22px; }
+.help-article li { margin: 0 0 7px; }
+.help-article li > ul, .help-article li > ol { margin: 7px 0 0; }
+.help-article a { color: var(--hot); text-decoration: underline; }
+.help-article code { font-family: var(--mono, monospace); font-size: 0.88em; padding: 1px 5px; border-radius: 5px; background: var(--panel-2); overflow-wrap: anywhere; }
+.help-article pre { margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); overflow-x: auto; }
+.help-article pre code { padding: 0; background: none; }
+.help-article blockquote { margin: 0 0 12px; padding: 2px 14px; border-left: 3px solid var(--line-2); color: var(--text-2); }
+.help-article figure { margin: 6px 0 18px; }
+.help-article figure img { display: block; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+.help-article details { margin: 0 0 8px; padding: 10px 14px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
+.help-article details > summary { cursor: pointer; }
+.help-article details[open] > summary { margin-bottom: 8px; }
+.help-article mark { background: color-mix(in srgb, var(--sun, #f5c542) 55%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.help-table { overflow-x: auto; margin: 0 0 14px; }
+.help-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.help-table th, .help-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.help-table th { color: var(--text-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+.help-lead { font-size: 17px; color: var(--text-2); }
+.help-starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 18px 0 22px; }
+.help-start { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.help-start:hover { border-color: var(--hot); }
+.help-start span { font-size: 20px; flex: none; }
+.help-ask { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; padding: 16px 18px; margin: 0 0 16px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.help-ask p { margin: 0; flex: 1 1 300px; }
+.help-hits { list-style: none; margin: 0; padding: 0 !important; display: grid; gap: 8px; }
+.help-hits button { display: grid; gap: 3px; width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.help-hits button:hover { border-color: var(--hot); }
+.help-hits button span { color: var(--text-2); font-size: 14px; }
+.help-steps { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--line); }
+.help-shot { max-width: min(96vw, 1800px); max-height: 94vh; padding: 0; border: 0; border-radius: 12px; background: transparent; overflow: auto; }
+.help-shot::backdrop { background: color-mix(in srgb, var(--black, #000) 78%, transparent); }
+.help-shot img { display: block; max-width: 100%; height: auto; cursor: zoom-out; }
+@media (max-width: 900px) {
+  .help { grid-template-columns: 1fr; gap: 18px; }
+  .help-side { position: static; max-height: none; }
+  .help-topics { max-height: 200px; }
+}
+
 /* 🛡 DoD wipe: how far it is. In the corner of the page, or inside the dialog the delete was started from. */
 .wipe-bar {
   position: fixed; inset: auto auto 24px 24px; z-index: 85; width: min(440px, calc(100vw - 48px)); height: auto; box-sizing: border-box;

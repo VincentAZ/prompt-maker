@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -222,6 +222,21 @@ const steps = {
     await sleep(6000);
     await js(`document.querySelector('#mfList [data-act="mf-del-model"]').click(); 1`);
     await sleep(700); await shot('model-delete');
+  },
+  // ❓ Help: the first page, with its search and shortcuts. (SHOT_HELP_MORE: a topic and a search too, to look at.)
+  async help() {
+    await open(`${DEMO}/#help`);
+    for (let i = 0; i < 100 && !(await js(`!!document.querySelector('#helpArticle .help-start')`)); i++) await sleep(100);
+    await sleep(400); await shot('help');
+    if (!process.env.SHOT_HELP_MORE) return;
+    await js(`document.querySelector('#helpTopics [data-help="rendering-with-comfyui-optional"]').click(); 1`);
+    await sleep(700); await shot('help-topic');
+    await js(`(() => { const i = document.querySelector('#helpSearch'); i.value = 'lora strength'; i.dispatchEvent(new Event('input')); return 1; })()`);
+    await sleep(600); await shot('help-search');
+    await js(`document.querySelector('#helpArticle [data-hit]').click(); 1`);
+    await sleep(700); await shot('help-found');
+    await js(`document.querySelector('#helpTopics [data-help="troubleshooting"]').click(); 1`);
+    await sleep(700); await shot('help-trouble');
   },
   // 🆕 A newer version of a model that lives on Civitai (demo-shots.mjs has its maker put one out for this shot):
   // the notice under the model's name, with ✨ Set it up.

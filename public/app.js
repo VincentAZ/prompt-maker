@@ -4,6 +4,7 @@ import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createVideoEditor } from './video-editor.js';
 import { normalizeSweep, sweepRows, sweepSetup } from './batches.js';
+import { createHelp } from './help.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -744,8 +745,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings' };
+const VIEWS = ['create', 'history', 'gallery', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -772,7 +773,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   $$('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
   reelFullScreen(false);
   placeReel(name);
-  const hash = `#${name}`;
+  const hash = name === 'help' && sub ? `#help/${sub}` : `#${name}`; // (a help page has its own address)
   $('#studioPage').textContent = VIEW_LABELS[name];
   $('#studioGroup').textContent = ['create', 'gallery', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
@@ -781,6 +782,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
   if (name === 'history') loadHistory();
+  if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
   if (name === 'gallery') loadGallery();
   if (name === 'voices') loadVoices();
@@ -803,6 +805,8 @@ function showView(name, { push = true, byUser = false } = {}) {
   requestAnimationFrame(resizeTextareas);
 }
 window.addEventListener('popstate', () => showView(location.hash.slice(1), { push: false, byUser: true }));
+// ❓ Help (public/help.js): the guide inside the app. Its own links and the search move within it.
+const help = createHelp({ $, api, askAssistant: () => openAssistant(true) });
 function setNavigation(open) {
   open = open && innerWidth <= 760;
   const wasOpen = document.body.classList.contains('nav-open');

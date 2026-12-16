@@ -47,10 +47,11 @@ $stage = Join-Path $env:TEMP ('prompt-maker-stage-' + [guid]::NewGuid().ToString
 $app = Join-Path $stage 'app'
 New-Item -ItemType Directory -Force $app | Out-Null
 try {
-  # The app: what the repo ships, nothing else (no data folder, no tests, no screenshots).
+  # The app: what the repo ships, nothing else (no data folder, no tests).
   foreach ($f in 'server.js', 'package.json', 'start.bat', 'LICENSE', 'README.md', 'lib', 'public', 'playbooks', 'chains', 'workflows') { Copy-Item (Join-Path $root $f) $app -Recurse }
   New-Item -ItemType Directory -Force (Join-Path $app 'docs') | Out-Null
-  Copy-Item (Join-Path $root 'docs\guide.md') (Join-Path $app 'docs') # the in-app assistant reads it (no screenshots or renders in the installer)
+  Copy-Item (Join-Path $root 'docs\guide.md') (Join-Path $app 'docs') # the in-app assistant and Help read it
+  Copy-Item (Join-Path $root 'docs\screenshots') (Join-Path $app 'docs') -Recurse # Help shows the guide's pictures (no sample renders in the installer)
   Get-ChildItem $app -Recurse -Filter '*.tmp' | Remove-Item -Force
   # Node, without npm and its docs (the app has no dependencies).
   Expand-Archive $zip $stage

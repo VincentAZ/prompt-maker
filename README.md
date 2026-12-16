@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.96.0 — Help, inside the app.** **Help**, at the bottom of the sidebar, is the whole guide in the app: the questions people come with on its first page, every topic in a list, a search that finds any word and marks it, the pictures, and what's new in each version. It works offline, and **✦ Ask the assistant** is one click away when you can't find something. [See it](docs/screenshots/help.png).
+
 **1.95.0 — A new version of a model, set up in one click.** When the maker of a model that lives on Civitai, like Dirty-Moss, puts out a new version, **⬇ Model files** now says so under the model's name. **✨ Set it up** downloads the new file of the kind you have and adds its own workflow, copied from the one you use; your current version stays, so you can compare. [See it](docs/screenshots/model-update.png). Downloaded a model file yourself? It shows under *Not used by any workflow here* with **✨ Set it up**: Prompt Maker recognises it and makes its workflow, or asks which model it works like. [How it works](docs/guide.md#getting-the-model-files--model-files).
 
 **1.94.0 — Every change you asked for, in one list.** Send a change in **Tweak it…** and the box empties at once, ready for the next one. Each take keeps what you asked for: click **🕘 3 changes** under its prompt for every change that take got, the latest first, each with the version it made. Click one to see that version again. [How refining works](docs/guide.md#refine-and-versions).

@@ -37,6 +37,7 @@ import { convertUiWorkflow, isApiWorkflow, isUiWorkflow, pruneToOutputs, Convert
 const PORT = Number(process.env.PORT) || 5317;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
+const HELP_SHOTS = path.join(import.meta.dirname, 'docs', 'screenshots'); // the guide's pictures, for the Help page
 const MAX_BODY = 30 * 1024 * 1024;
 const BATCH_MAX = store.BATCH_MAX; // takes per request and renders per take (a batch is either)
 
@@ -3065,6 +3066,17 @@ async function route(req, res) {
   }
   if ((match = p.match(/^\/api\/history\/([\w-]+)\/renders\/([\w-]+)$/)) && m === 'DELETE') {
     return sendJson(res, 200, await store.withWipeReport(async () => store.withPresentFiles(await deleteOneRender(match[1], match[2]))));
+  }
+  // ❓ Help: the guide and the README (its "What's new"), as the Help page shows them, and the guide's pictures.
+  if (p === '/api/help' && m === 'GET') {
+    const read = f => fs.readFile(path.join(import.meta.dirname, f), 'utf8').catch(() => '');
+    const shots = (await fs.readdir(HELP_SHOTS).catch(() => [])).filter(f => /^[\w.-]+\.(png|jpe?g|webp)$/i.test(f));
+    return sendJson(res, 200, { version: VERSION, guide: await read(path.join('docs', 'guide.md')), readme: await read('README.md'), shots });
+  }
+  if (p.startsWith('/help/screenshots/') && m === 'GET') {
+    const name = decodeURIComponent(p.slice('/help/screenshots/'.length));
+    const file = /^[\w.-]+\.(png|jpe?g|webp)$/i.test(name) ? within(HELP_SHOTS, name) : null;
+    return file ? serveFile(req, res, file) : sendJson(res, 404, { error: 'Not found' });
   }
   if (p.startsWith('/renders/') && m === 'GET') {
     const file = within(store.RENDERS_DIR, decodeURIComponent(p.slice('/renders/'.length)));
