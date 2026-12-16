@@ -858,6 +858,26 @@ details.assist[open] { display: flex; flex-direction: column; gap: 10px; }
   box-shadow: 0 16px 50px -10px color-mix(in srgb, var(--black) 90%, transparent), 0 0 0 1px color-mix(in srgb, var(--hot) 25%, transparent);
   animation: pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
+/* 🛡 DoD wipe: how far it is. In the corner of the page, or inside the dialog the delete was started from. */
+.wipe-bar {
+  position: fixed; inset: auto auto 24px 24px; z-index: 85; width: min(440px, calc(100vw - 48px)); height: auto; box-sizing: border-box;
+  display: grid; gap: 8px; margin: 0; padding: 14px 16px; overflow: visible; border-radius: var(--radius-md, 14px); /* (in the corner it is a popover: over the viewer and any dialog) */
+  background: var(--panel-solid, var(--panel-2)); border: 2px solid var(--ok); color: var(--text);
+  box-shadow: 0 16px 50px -10px color-mix(in srgb, var(--black) 90%, transparent);
+}
+.wipe-bar[hidden] { display: none; }
+.cloud-dialog .modal-body > .wipe-slot { display: block; padding: 0; overflow: visible; flex: none; } /* (a dialog lays its own blocks out as columns) */
+.cloud-dialog .modal-body > .wipe-slot:empty { display: none; }
+.wipe-slot .wipe-bar { position: static; width: auto; box-shadow: none; background: color-mix(in srgb, var(--ok) 11%, var(--panel-2)); }
+.wipe-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 16px; }
+.wipe-pct { font-weight: 800; font-variant-numeric: tabular-nums; }
+.wipe-bar progress { width: 100%; height: 12px; accent-color: var(--ok); }
+.wipe-bar p { margin: 0; }
+.wipe-now { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wipe-bar.done .wipe-now { white-space: normal; }
+.wipe-meta { color: var(--text-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.wipe-bar.bad { border-color: var(--danger); }
+.wipe-bar.bad progress { accent-color: var(--danger); }
 .toast.bad { border-color: var(--danger); box-shadow: 0 16px 50px -10px color-mix(in srgb, var(--black) 90%, transparent), 0 0 0 1px var(--danger); }
 .toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 7px 7px 7px 20px; }
 a.btn { text-decoration: none; }

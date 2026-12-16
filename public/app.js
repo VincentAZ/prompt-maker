@@ -175,7 +175,16 @@ function friendly(err) {
   return msg;
 }
 
+// 🛡 The DoD wipe's progress bar (see watchWipe): what it follows right now.
+const wipeWatch = { timer: null, hide: null, id: null, frac: 0, asked: 0, pending: 0, shownDone: null, batch: null, exact: false, modals: 0, old: false };
+
 async function api(path, { method = 'GET', body } = {}) {
+  // Deleting your work with the DoD wipe on takes a while: its progress bar follows it.
+  const wipes = method === 'DELETE' && state.dodWipe && path.startsWith('/api/history');
+  if (wipes) {
+    wipeWatch.pending++;
+    watchWipe();
+  }
   let res;
   try {
     res = await fetch(path, {
@@ -185,6 +194,8 @@ async function api(path, { method = 'GET', body } = {}) {
     });
   } catch (err) {
     throw Object.assign(new Error(friendly(err)), { appDown: true }); // the Prompt Maker server itself didn't answer
+  } finally {
+    if (wipes) wipeWatch.pending--;
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `${res.status} ${res.statusText}`), { status: res.status }, data.missing ? { missing: data.missing } : {});
@@ -6002,6 +6013,7 @@ function deleteManySoon(list, what, redraw) {
     stopWaiting(gid);
     let done = 0;
     const warnings = [];
+    wipeBatchStart(list.filter(x => going.get(x.id)?.group === gid).length);
     for (const x of list) {
       const item = going.get(x.id);
       if (item?.group !== gid) continue; // undone, or already deleted another way
@@ -6011,7 +6023,9 @@ function deleteManySoon(list, what, redraw) {
         if (left) warnings.push(left);
         done++;
       } catch (err) { warnings.push(err.message); }
+      wipeBatchStep();
     }
+    wipeBatchEnd(warnings.length > 0);
     redraw();
     if (warnings.length) toast(`${done} of ${list.length} deleted. ${warnings[0]}`, true);
     else if (done) toast(`🗑️ ${done === list.length ? what : done} deleted`);
@@ -6055,6 +6069,139 @@ async function deleteWarning() {
   if (dlg.returnValue !== 'ok') return false;
   if ($('#ddQuiet').checked) saved.set('deleteWarned', true);
   return true;
+}
+
+// ---------- 🛡 DoD wipe: how far it is ----------
+// A delete with the DoD wipe on writes over every file several times, which takes from a moment (a picture) to an
+// hour (a model): a bar says how far it is, which file it's on and how long is left, then that it's done. The
+// server counts (GET /api/wipe); the page asks while a delete it started is going. The bar sits in the dialog the
+// delete was started from, else in the corner of the page.
+
+// show: put the bar up before the server's first answer (a delete that's sure to take a while). exact: the files
+// are the ones you ticked (model files), where deleting your work also takes its backup copies and previews.
+function watchWipe({ show = false, exact = false } = {}) {
+  const w = wipeWatch;
+  if (w.old) return; // the app that's running is from before this bar (updated, not restarted yet)
+  w.asked = Date.now();
+  if (exact) w.exact = true;
+  if (show && $('#wipeBar').hidden) drawWipe({ state: 'running', passes: state.dodPasses, files: 0, filesDone: 0, failed: 0, total: 0, done: 0, file: '', step: '', ms: 0 });
+  if (!w.timer) w.timer = setTimeout(wipeTick, 120);
+}
+async function wipeTick() {
+  const w = wipeWatch;
+  const p = await api('/api/wipe').catch(err => { w.old = err.status === 404; return null; });
+  w.timer = null;
+  if (w.old) return hideWipe();
+  // One that ended before this delete was asked for, or whose end was shown already, is old news.
+  const ours = p?.state === 'running' || (p?.state === 'done' && p.id !== w.shownDone && (p.id === w.id || Date.now() - p.ago > w.asked - 300));
+  if (ours) {
+    if (p.id !== w.id) Object.assign(w, { id: p.id, frac: 0 });
+    if (p.state === 'done' && !w.batch) { // (several deletes in a row end with wipeBatchEnd)
+      w.shownDone = p.id;
+      return drawWipe(p, { failed: p.failed > 0 });
+    }
+    drawWipe(p);
+  }
+  if (p?.state === 'running' || w.pending > 0 || w.batch || Date.now() - w.asked < 2000) w.timer = setTimeout(wipeTick, 300);
+  else if (!ours) hideWipe(); // nothing was wiped after all (an ordinary delete)
+}
+function hideWipe() {
+  const w = wipeWatch;
+  clearTimeout(w.hide);
+  if ($('#wipeBar').matches(':popover-open')) $('#wipeBar').hidePopover();
+  $('#wipeBar').hidden = true;
+  Object.assign(w, { id: null, frac: 0, exact: false });
+}
+// Several deletes in a row (a selection) are one bar: "deleting 2 of 5".
+function wipeBatchStart(total) {
+  if (state.dodWipe && total > 1) wipeWatch.batch = { total, done: 0, spent: null };
+}
+function wipeBatchStep() {
+  const b = wipeWatch.batch;
+  if (b) Object.assign(b, { done: b.done + 1, spent: wipeWatch.id });
+}
+async function wipeBatchEnd(failed) {
+  const w = wipeWatch;
+  if (!w.batch) return;
+  // (Small files are written over between two looks at the server: its last word says whether any were.)
+  const p = await api('/api/wipe').catch(() => null);
+  w.batch = null;
+  if (!p || p.state === 'idle' || (p.id !== w.id && Date.now() - p.ago < w.asked - 300)) return hideWipe();
+  w.shownDone = p.id;
+  drawWipe({ state: 'done', passes: p.passes, files: 0, filesDone: 0, failed: 0, total: 0, done: 0 }, { failed, many: true });
+}
+// The bar belongs in the dialog the delete was started from while that's open, else in the corner of the page.
+function homeWipe() {
+  const bar = $('#wipeBar');
+  const dlg = [$('#wipeRunDlg'), $('#modelDeleteDlg'), $('#modelFilesDlg')].find(d => d.open);
+  const home = dlg ? $('.wipe-slot', dlg) : document.body;
+  if (bar.parentElement !== home) {
+    if (bar.matches(':popover-open')) bar.hidePopover();
+    home.append(bar);
+  }
+  // In the corner it floats over everything (the viewer, any dialog): shown again when a dialog opened since.
+  const modals = $$('dialog:modal').length;
+  if (home !== document.body) bar.removeAttribute('popover');
+  else if (!bar.hidden && bar.showPopover && (!bar.matches(':popover-open') || modals !== wipeWatch.modals)) {
+    bar.popover = 'manual';
+    if (bar.matches(':popover-open')) bar.hidePopover();
+    bar.showPopover();
+  }
+  wipeWatch.modals = modals;
+  return home;
+}
+const wipeLeft = secs => (secs < 50 ? 'less than a minute left' : secs < 5400 ? `about ${Math.max(1, Math.round(secs / 60))} min left` : `about ${Math.round(secs / 3600)} hours left`);
+const filesWord = n => `${n} file${n === 1 ? '' : 's'}`;
+
+// p: the server's answer. over: it has ended ({ failed, many: several deletes in a row }).
+function drawWipe(p, over = null) {
+  const w = wipeWatch;
+  const bar = $('#wipeBar');
+  const b = over ? null : w.batch;
+  const home = homeWipe();
+  clearTimeout(w.hide);
+  const times = wipeTimes(p.passes);
+  w.frac = Math.max(w.frac, p.total ? p.done / p.total : 0); // (more files found on the way never take it back)
+  // Of several deletes, the ones done plus how far this one is (the last one's wipe may still be the server's answer).
+  const frac = b ? (b.done + (p.id === b.spent ? 0 : w.frac)) / b.total : w.frac;
+  const measured = b ? true : p.total > 0;
+  let title, now, meta = '', note = '';
+  if (over) {
+    const wiped = Math.max(0, p.filesDone - p.failed);
+    title = over.failed ? '🛡 DoD wipe ended, but some files stayed' : '✓ DoD wipe done';
+    now = over.many
+      ? (over.failed ? 'Some files couldn\'t be written over, so they are still on the disk. Delete them again to retry.' : `Every file was written over ${times}, checked and deleted.`)
+      : [wiped ? `${filesWord(wiped)} written over ${times}, checked and deleted${wiped > 1 && !w.exact ? ', backup copies and previews included' : ''}.` : '', p.failed ? `${filesWord(p.failed)} couldn't be written over, so ${p.failed === 1 ? 'it is' : 'they are'} still on the disk. Delete ${p.failed === 1 ? 'it' : 'them'} again to retry.` : ''].filter(Boolean).join(' ') || 'Nothing was left to write over.';
+  } else {
+    title = b ? `🛡 DoD wipe · deleting ${Math.min(b.done + 1, b.total)} of ${b.total}` : '🛡 DoD wipe in progress';
+    now = p.file ? (p.step === 'check' ? `Checking the last pass of ${p.file}` : p.step === 'remove' ? `Deleting ${p.file}` : `Writing over ${p.file} · pass ${Math.max(1, p.pass)} of ${p.passes}`)
+      : p.filesDone ? 'Looking for copies and previews…' : 'Getting ready…';
+    const left = !b && p.ms > 4000 && w.frac > 0.03 && w.frac < 1 ? wipeLeft((p.ms / w.frac) * (1 - w.frac) / 1000) : '';
+    meta = [p.files > 1 ? `File ${Math.min(p.filesDone + 1, p.files)} of ${p.files}` : '', left].filter(Boolean).join(' · ');
+    note = `Each file is written over ${times}, checked, then deleted. Leave your computer on until it's done.`;
+  }
+  const first = bar.hidden;
+  bar.hidden = false;
+  homeWipe();
+  bar.classList.toggle('done', Boolean(over));
+  bar.classList.toggle('bad', Boolean(over?.failed));
+  $('#wipeBarTitle').textContent = title;
+  $('#wipeBarPct').textContent = !over && measured ? `${Math.floor(frac * 100)}%` : '';
+  const meter = $('#wipeBarMeter');
+  if (over || measured) meter.value = over ? 1 : frac; else meter.removeAttribute('value'); // (no value: it moves to and fro)
+  $('#wipeBarNow').textContent = now;
+  $('#wipeBarNow').title = now;
+  $('#wipeBarMeta').textContent = meta;
+  $('#wipeBarMeta').hidden = !meta;
+  $('#wipeBarNote').textContent = note;
+  $('#wipeBarNote').hidden = !note;
+  // (The model files dialog says the same in one line until the bar is up.)
+  if (!over && home.closest('#modelDeleteDlg, #modelFilesDlg')) $('#mdResult').hidden = $('#mfResult').hidden = true;
+  if (first && !over) announce('DoD wipe started.');
+  if (over) {
+    announce(`${title.replace(/^\S+ /, '')}. ${now}`);
+    w.hide = setTimeout(hideWipe, over.failed ? 10000 : 5000);
+  }
 }
 
 // The switch and pass count save immediately, whether changed in Settings or the confirmation dialog.
@@ -6123,7 +6270,16 @@ $('#wipeBtn').addEventListener('click', async () => {
   await new Promise(resolve => dlg.addEventListener('close', resolve, { once: true }));
   if (dlg.returnValue !== 'ok') return;
   $('#wipeBtn').disabled = true;
-  toast(state.dodWipe ? '🛡 Writing over and deleting everything… This can take a few minutes.' : '🗑 Deleting everything…');
+  // With the DoD wipe it takes minutes: a dialog with the progress bar stays up until it's done.
+  const run = $('#wipeRunDlg');
+  if (state.dodWipe) {
+    run.showModal();
+    watchWipe({ show: true });
+  } else toast('🗑 Deleting everything…');
+  const ran = () => {
+    if (run.open) run.close();
+    hideWipe();
+  };
   try {
     const work = new Set(WORK_KEYS.map(k => `pm.${k}`));
     const keep = {};
@@ -6132,6 +6288,7 @@ $('#wipeBtn').addEventListener('click', async () => {
       if (!work.has(k)) keep[k] = localStorage.getItem(k);
     }
     const { prompts, renders: gone, left, window: win, dodWipe, dodPasses } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
+    ran();
     for (const k of work) localStorage.removeItem(k);
     sessionStorage.clear();
     const note = left ? `Cleanup incomplete. ${left}`
@@ -6142,6 +6299,7 @@ $('#wipeBtn').addEventListener('click', async () => {
     sessionStorage.setItem('pm.wiped', `${note}${OWN_BROWSER}`);
     location.reload();
   } catch (err) {
+    ran();
     $('#wipeBtn').disabled = false;
     toast(`Couldn't delete everything: ${err.message}`, true);
   }
@@ -6176,6 +6334,7 @@ $('#wipeClose').addEventListener('click', async e => {
   }, closed ? 1500 : 0);
 });
 $('#wipeSure').addEventListener('change', e => { $('#wipeGo').disabled = !e.target.checked; });
+$('#wipeRunDlg').addEventListener('cancel', e => e.preventDefault()); // (Esc waits: it closes by itself when the delete is done)
 {
   const note = sessionStorage.getItem('pm.wiped');
   if (note) { sessionStorage.removeItem('pm.wiped'); setTimeout(() => toast(note, /Cleanup incomplete|couldn|may still|Out of reach/.test(note)), 600); }
@@ -8815,6 +8974,7 @@ $('#mdGo').addEventListener('click', async () => {
   mdProgress({ state: 'running', done: 0, total: paths.length, current: '', wipe: false });
   try {
     const plain = Boolean(state.dodWipe) && !$('#mdWipe').checked;
+    if (state.dodWipe && !plain) watchWipe({ show: true, exact: true });
     const job = md.brain ? await api('/api/brains/delete', { method: 'POST', body: { id: md.brain.id, paths, plain } })
       : await api('/api/models/files/delete', { method: 'POST', body: { paths, plain } });
     if (job.state === 'done') return modelDeleteDone(job);
@@ -8833,7 +8993,9 @@ function mdProgress(job) {
   const passes = job.passes ?? 3;
   const progress = job.pass >= passes ? 'checking the final pass' : `pass ${job.pass + 1} of ${passes}`;
   const text = `Deleting ${job.total > 1 ? `${at} of ${job.total}` : 'it'}${job.current ? `: ${job.current}` : ''}${job.wipe && job.current ? ` (${progress})` : ''}…`;
+  if (job.wipe) watchWipe(); // 🛡 its progress bar says all of this, and how long is left
   for (const el of [$('#mdResult'), $('#mfResult')]) {
+    if (job.wipe && !$('#wipeBar').hidden) break;
     el.hidden = false;
     el.className = 'test-result';
     el.textContent = text;
@@ -8855,6 +9017,7 @@ async function modelDeleteDone(job) {
   $('#mdResult').hidden = true;
   $('#mfResult').hidden = true;
   if ($('#modelDeleteDlg').open) $('#modelDeleteDlg').close();
+  homeWipe(); // (the progress bar stays in sight to say how the wipe ended)
   const brain = md.brain;
   if (brain) return brainDeleteDone(job, brain);
   if (job) {
@@ -12409,7 +12572,7 @@ function lbRender() {
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="use" title="Use this render as the input image for your next prompt">🖼️ Use as input image</button>' : ''}
       ${render.seed != null && state.workflows.some(f => f.id === render.workflowId) ? '<button type="button" class="btn small" data-lb="seed" title="Render with this seed from now on">🔒 Use this seed</button>' : ''}
       ${onStage ? '<button type="button" class="btn small" data-lb="again">Render again</button>' : ''}
-      ${entry.joined ? '' : `<span class="lb-open"><button type="button" class="btn small" data-lb="open" title="Back to this prompt on Create: just this take, with this render ringed (every take, with Open all takes)">Open original prompt</button><label><input type="checkbox" data-lb="openall"${saved.get('lbOpenAll', false) ? ' checked' : ''}> Open all takes</label></span>`}
+      ${entry.joined ? '' : `<span class="lb-open"><button type="button" class="btn small" data-lb="open" title="Back to this prompt on Create: just this take, with this render ringed (every take, with Open all takes)">Open original prompt</button><label><input type="checkbox" data-lb="openall"${saved.get('lbOpenAll', false) ? ' checked' : ''}> Open all takes</label>${brain.model ? `<label title="Also switch the Brain (top right) back to ${esc(brain.model.name)}, which wrote this prompt. Untick to keep the Brain you have now"><input type="checkbox" data-lb="openbrain"${saved.get('lbOpenBrain', true) ? ' checked' : ''}> Use its Brain</label>` : ''}</span>`}
       ${lb.items.length > 1 ? `<button type="button" class="btn small" data-lb="compare" aria-pressed="${Boolean(lb.pin)}" title="${lb.pin ? 'Back to one at a time' : 'Pin this on the left and browse the others beside it'}">${lb.pin ? '✕ Stop comparing' : `${utilityIcon('compare')} Compare`}</button>` : ''}
       ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="Deletes this render for good, here and in ComfyUI. You get a few seconds to undo">${utilityIcon('delete')} Delete</button>`}
     </div>
@@ -12467,12 +12630,17 @@ function lbRender() {
     }
   });
   // Open original prompt: just the take this render came from (its tile ringed), or every take with Open all
-  // takes ticked (remembered in this browser).
+  // takes ticked. With Use its Brain ticked (as it starts), the Brain that wrote the prompt is the Brain again;
+  // unticked, the one you have now stays. Both ticks are remembered in this browser.
   $('[data-lb="openall"]', $('#lbInfo'))?.addEventListener('change', e => saved.set('lbOpenAll', e.target.checked));
-  $('[data-lb="open"]', $('#lbInfo'))?.addEventListener('click', () => {
+  $('[data-lb="openbrain"]', $('#lbInfo'))?.addEventListener('change', e => saved.set('lbOpenBrain', e.target.checked));
+  $('[data-lb="open"]', $('#lbInfo'))?.addEventListener('click', async () => {
     const only = !$('[data-lb="openall"]', $('#lbInfo')).checked;
+    const own = $('[data-lb="openbrain"]', $('#lbInfo'))?.checked ? brain.model : null;
     closeLightbox();
-    openEntry(entry, { take: it.index, seen: galleryKey(it), only });
+    await openEntry(entry, { take: it.index, seen: galleryKey(it), only });
+    // (Not when the prompt didn't open: something was still cooking.)
+    if (own && state.entry?.id === entry.id && llmById(own.id) && own.id !== (state.settings?.llmModel || '')) await setBrain(own.id);
   });
   $('[data-lb="animate"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); continueFrom(it, { animate: true }); });
   $('[data-lb="use"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); continueFrom(it, { animate: false }); });
@@ -16207,6 +16375,7 @@ async function loadModels() {
   try {
     [state.settings, state.models, state.looks, state.ownSizes, state.dials] = await Promise.all([api('/api/settings'), api('/api/models'), api('/api/looks').catch(() => []), api('/api/sizes').catch(() => ({})), api('/api/dials').catch(() => ({}))]);
     showDodWipe(state.settings.dodWipe, state.settings.dodPasses); // Model deletion can open before Settings.
+    if (state.dodWipe) watchWipe(); // a wipe that was going when the page opened shows its bar again
     checkFirstSetup(); // Windows, first start: the set-up screen over everything until ComfyUI, LM Studio and a Brain are in
     adoptBrowserSizes();
     adoptBrowserDials();

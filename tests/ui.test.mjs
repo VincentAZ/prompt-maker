@@ -2996,15 +2996,20 @@ esac
     await waitFor('document.querySelector("#stageError").hidden', 'the message goes once ComfyUI answers');
   });
 
-  await test('viewer: Open original prompt opens just that take, its render ringed; Open all takes opens every take', async () => {
+  await test('viewer: Open original prompt opens just that take, its render ringed; Open all takes opens every take; Use its Brain brings back the Brain that wrote it, or not', async () => {
     // A prompt with two takes, one render each, from before this session.
     const file = path.join(dataDir, 'history.json');
-    const all = JSON.parse(await fs.readFile(file, 'utf8'));
+    const all = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]')); // (run alone, there is no work yet)
+    await fs.mkdir(path.join(dataDir, 'renders'), { recursive: true });
     const when = '2026-01-03T10:00:00.000Z';
     const take = n => ({ versions: [{ text: `two takes, take ${n}`, createdAt: when }], renders: [{ id: `two-takes-r${n}`, versionIndex: 0, text: `two takes, take ${n}`, workflowName: 'Mock', files: [{ file: `two-takes_${n}.png`, kind: 'image', name: `take${n}.png` }], createdAt: when }] });
     await fs.writeFile(path.join(dataDir, 'renders', 'two-takes_1.png'), makePng(48, 48));
     await fs.writeFile(path.join(dataDir, 'renders', 'two-takes_2.png'), makePng(48, 48));
-    all.push({ id: 'two-takes', createdAt: when, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: 'a kite over the dunes', aspectRatio: '1:1', variations: [take(1), take(2)] });
+    // Written by another Brain than the one in use now.
+    const brainNow = (await (await fetch(`${APP}/api/settings`)).json()).llmModel;
+    const wrote = brainNow === 'mock/small-room' ? 'mock/tiny-room' : 'mock/small-room';
+    const brainIs = id => waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.llmModel === ${q(id)})`, `the Brain is ${id}`);
+    all.push({ id: 'two-takes', createdAt: when, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', llmModel: wrote, theme: 'a kite over the dunes', aspectRatio: '1:1', variations: [take(1), take(2)] });
     await fs.writeFile(file, JSON.stringify(all));
     const second = '#reelGrid .reel-cell[data-file="two-takes_2.png"] .rtile';
     await click('.tabs button[data-view="gallery"]'); // (the page fetches History again when the Library opens)
@@ -3012,8 +3017,16 @@ esac
     await click(second);
     await waitFor('!document.querySelector("#lightbox").hidden', 'viewer');
     eq(await js('document.querySelector(\'[data-lb="openall"]\').checked'), false, 'Open all takes starts unticked');
+    eq(await js('document.querySelector(\'[data-lb="openbrain"]\').checked'), true, 'Use its Brain starts ticked');
+    assert(await visible('[data-lb="openbrain"]'), 'and is in sight under the button');
     await click('[data-lb="open"]');
     await waitFor('document.querySelector("#view-create").classList.contains("active") && document.querySelectorAll(".take").length === 2', 'back on Create with the prompt');
+    await brainIs(wrote); // the Brain that wrote it is the Brain again
+    await toastText('Brain:');
+    assert((await text('#llmPick')).includes(wrote === 'mock/small-room' ? 'Mock Small Room' : 'Mock Tiny Room'), `the Brain menu says so: ${await text('#llmPick')}`);
+    // Back on the Brain from before: unticked, the next Open original prompt leaves it alone.
+    await js(`(() => { const s = document.querySelector('#llmSelect'); s.value = ${q(brainNow)}; s.dispatchEvent(new Event('change')); })()`);
+    await brainIs(brainNow);
     eq(await count('.take:not([hidden])'), 1, 'just the take it came from');
     assert(await visible('.take[aria-label="Take 2"] .rtile.seen'), 'that render is ringed on its take');
     eq(await text('.take-only span'), 'Showing take 2 of 2', 'says which take');
@@ -3024,14 +3037,19 @@ esac
     await click(second);
     await waitFor('!document.querySelector("#lightbox").hidden', 'viewer again');
     await click('[data-lb="openall"]');
+    await click('[data-lb="openbrain"]');
     await click('[data-lb="open"]');
     await waitFor('document.querySelector("#view-create").classList.contains("active") && document.querySelectorAll(".take:not([hidden])").length === 2', 'every take on the stage');
     assert(!(await visible('.take-only')) && await visible('.take[aria-label="Take 2"] .rtile.seen'), 'no "showing take" line; the render still ringed');
+    await sleep(400);
+    eq((await (await fetch(`${APP}/api/settings`)).json()).llmModel, brainNow, 'Use its Brain unticked: the Brain you have stays');
     // (Unticked again, so the next tests find it as shipped.)
     await click('.take .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'viewer from the stage');
     eq(await js('document.querySelector(\'[data-lb="openall"]\').checked'), true, 'the tick is remembered');
+    eq(await js('document.querySelector(\'[data-lb="openbrain"]\').checked'), false, 'and so is Use its Brain, unticked');
     await click('[data-lb="openall"]');
+    await click('[data-lb="openbrain"]');
     await press('Escape');
     // As it was: the two-take prompt gone again (off the stage first: the grid shows the stage's entry too).
     await click('#newBtn');
@@ -6351,7 +6369,7 @@ esac
     await waitFor('document.querySelector("#modelFilesDlg").open', 'model list after reload');
     for (const [name, wipe] of [['wiped_one.safetensors', true], ['plain_one.safetensors', false]]) {
       const file = path.join(comfyRoot, 'models', 'checkpoints', name);
-      await fs.writeFile(file, Buffer.alloc(2_000_000, 1));
+      await fs.writeFile(file, Buffer.alloc(wipe ? 300_000_000 : 2_000_000, 1)); // (the wiped one big enough to see its progress bar move)
       await click('#mfClose');
       await click('#catalogFiles');
       await waitFor(`document.querySelector("#modelFilesDlg").open && document.querySelector("#mfList .mf-others")?.textContent.includes(${q(name)})`, `${name} is listed`, 10000);
@@ -6361,9 +6379,36 @@ esac
       assert((await text('#mdWipeHint')).includes('ordinary delete'), `and that an ordinary delete will do for these: ${await text('#mdWipeHint')}`);
       if (wipe) await shot('49c-model-delete-wipe');
       else await click('#mdWipe');
+      // 🛡 The progress bar: everything it says while the delete goes, and where it sits.
+      await js(`(() => {
+        const bar = document.querySelector('#wipeBar');
+        window.wipeSeen = [];
+        const look = () => { if (!bar.hidden) window.wipeSeen.push([bar.closest('dialog')?.id || 'page', bar.querySelector('#wipeBarTitle').textContent, bar.querySelector('#wipeBarPct').textContent, bar.querySelector('#wipeBarNow').textContent, bar.querySelector('#wipeBarNote').textContent].join(' | ')); };
+        window.wipeLook?.disconnect();
+        window.wipeLook = new MutationObserver(look);
+        window.wipeLook.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'value'] });
+      })()`);
       await click('#mdGo');
-      await toastText(`Deleted ${name}`);
+      if (wipe) {
+        await waitFor('!document.querySelector("#wipeBar").hidden && document.querySelector("#wipeBar").closest("#modelDeleteDlg") && /pass \\d of 7/.test(document.querySelector("#wipeBarNow").textContent)', 'the progress bar, in the dialog, says which pass', 20000);
+        assert(await visible('#wipeBar progress'), 'a bar');
+        assert(await js('document.querySelector("#mdResult").hidden'), 'instead of the one line of text');
+        await shot('49d-model-delete-wipe-bar');
+      }
+      await toastText(`Deleted ${name}`, 60000);
       assert(!(await fileExists(file)), `${name} is gone, ${wipe ? 'written over first' : 'the ordinary way'}`);
+      const said = await js('window.wipeSeen');
+      if (wipe) {
+        assert(said.some(x => x.startsWith('modelDeleteDlg | 🛡 DoD wipe in progress') && /Writing over wiped_one\.safetensors · pass \d of 7/.test(x)), `it named the file and the pass: ${said.slice(0, 6).join(' // ')}`);
+        assert(said.some(x => x.includes('written over seven times, checked, then deleted. Leave your computer on')), 'with what happens to each file, in plain words');
+        const pcts = said.map(x => parseInt(x.split(' | ')[2], 10)).filter(Number.isFinite);
+        assert(pcts.length && pcts.every((n, i) => !i || n >= pcts[i - 1]) && pcts.at(-1) <= 100, `the percentage only goes up: ${[...new Set(pcts)].join(' ')}`);
+        await waitFor('!document.querySelector("#wipeBar").hidden && document.querySelector("#wipeBar").classList.contains("done") && document.querySelector("#wipeBar").closest("#modelFilesDlg")', 'it ends in the list it was started from');
+        eq(`${await text('#wipeBarTitle')} | ${await text('#wipeBarNow')}`, '✓ DoD wipe done | 1 file written over seven times, checked and deleted.', 'and says how it ended');
+        eq(await js('document.querySelector("#wipeBarMeter").value'), 1, 'the bar full');
+        await shot('49e-model-delete-wipe-done');
+        await waitFor('document.querySelector("#wipeBar").hidden', 'then it goes by itself', 9000);
+      } else eq(said.length, 0, 'an ordinary delete shows no DoD progress bar');
       const job = await (await fetch(`${APP}/api/models/files/delete`)).json();
       eq(job.wipe, wipe, 'as the dialog was left');
       eq(job.passes, wipe ? 7 : 0, 'the job uses the chosen count or skips the wipe');
@@ -8328,6 +8373,61 @@ esac
   });
 
   // Last: it empties the test app's work.
+  await test('🛡 DoD wipe: deleting a render, or a few at once, shows a progress bar in the corner that ends by saying the files were written over', async () => {
+    const file = path.join(dataDir, 'history.json');
+    const all = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]')); // (run alone, there is no work yet)
+    await fs.mkdir(path.join(dataDir, 'renders'), { recursive: true });
+    const when = '2026-01-04T10:00:00.000Z';
+    const names = ['bar-one', 'bar-two', 'bar-three'];
+    for (const n of names) await fs.writeFile(path.join(dataDir, 'renders', `${n}.png`), makePng(48, 48));
+    all.push({ id: 'bar-test', createdAt: when, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: 'a bar of soap', aspectRatio: '1:1',
+      variations: [{ versions: [{ text: 'a bar of soap', createdAt: when }], renders: names.map(n => ({ id: `${n}-r`, versionIndex: 0, text: 'a bar of soap', workflowName: 'Mock', files: [{ file: `${n}.png`, kind: 'image', name: `${n}.png` }], createdAt: when })) }] });
+    await fs.writeFile(file, JSON.stringify(all));
+    const put = body => fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await put({ dodWipe: true, dodPasses: 3 });
+    try {
+      await goto(APP);
+      await click('.tabs button[data-view="gallery"]');
+      if (await visible('#reelFilterClear')) await click('#reelFilterClear');
+      const cell = n => `#reelGrid .reel-cell[data-file="${n}.png"]`;
+      await waitFor(`!!document.querySelector('${cell('bar-one')} .rtile')`, 'the renders are in the Library');
+      await sleep(2500); // (the page looked once for a wipe already going, and found none)
+      assert(await js('document.querySelector("#wipeBar").hidden'), 'no bar while nothing is wiped');
+      // One render, from the viewer.
+      await click(`${cell('bar-one')} .rtile`);
+      await waitFor('!document.querySelector("#lightbox").hidden', 'viewer');
+      await click('[data-lb="delete"]');
+      await click('[data-lb="delete"]');
+      await waitFor('!document.querySelector("#wipeBar").hidden && document.querySelector("#wipeBar").classList.contains("done")', 'the bar, once the seconds to undo are over', 15000);
+      eq(await text('#wipeBarTitle'), '✓ DoD wipe done', 'it says the wipe is done');
+      assert(/^\d+ files? written over three times, checked and deleted(, backup copies and previews included)?\.$/.test(await text('#wipeBarNow')), `and what was done to the files: ${await text('#wipeBarNow')}`);
+      eq(await js('document.querySelector("#wipeBar").parentElement === document.body && document.querySelector("#wipeBarMeter").value'), 1, 'in the corner of the page, the bar full');
+      const box = await js('(() => { const r = document.querySelector("#wipeBar").getBoundingClientRect(); const top = document.elementFromPoint(r.left + 20, r.top + 20); return { in: r.left >= 0 && r.bottom <= innerHeight && r.width > 300, top: Boolean(top?.closest("#wipeBar")) }; })()');
+      assert(box.in && box.top, 'in sight, over the page');
+      await shot('79a-wipe-bar-done');
+      assert(!(await fileExists(path.join(dataDir, 'renders', 'bar-one.png'))), 'the file is gone');
+      await waitFor('document.querySelector("#wipeBar").hidden', 'then it goes by itself', 9000);
+      // Two at once: one bar for both.
+      if (!(await js('document.querySelector("#lightbox").hidden'))) await press('Escape');
+      await click('#reelSelect');
+      await click(`${cell('bar-two')} .rtile`);
+      await click(`${cell('bar-three')} .rtile`);
+      eq(await text('#reelSelCount'), '2 selected', 'two picked');
+      await click('#reelSelDelete');
+      await click('#reelSelDelete');
+      await waitFor('!document.querySelector("#wipeBar").hidden && document.querySelector("#wipeBar").classList.contains("done")', 'the bar for the two', 15000);
+      eq(`${await text('#wipeBarTitle')} | ${await text('#wipeBarNow')}`, '✓ DoD wipe done | Every file was written over three times, checked and deleted.', 'one end for both');
+      assert(!(await fileExists(path.join(dataDir, 'renders', 'bar-two.png'))) && !(await fileExists(path.join(dataDir, 'renders', 'bar-three.png'))), 'both files are gone');
+      if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") === "true"')) await click('#reelSelect');
+    } finally {
+      await put({ dodWipe: false, dodPasses: 3 });
+      const now = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (now.some(e => e.id === 'bar-test')) await fs.writeFile(file, JSON.stringify(now.filter(e => e.id !== 'bar-test')));
+      for (const n of names) await fs.rm(path.join(dataDir, 'renders', `${n}.png`), { force: true });
+      await goto(APP);
+    }
+  });
+
   await test('settings: 🗑 Delete everything leaves no trace of the work (backups, LM Studio\'s log, the window\'s storage), with the 🛡 DoD wipe; the setup stays', async () => {
     const no = await fetch(`${APP}/api/history`, { method: 'DELETE' });
     eq(no.status, 400, 'a delete without { confirm: "everything" } is refused');
@@ -8392,8 +8492,24 @@ esac
     assert((await text('#wipeDodHint')).includes('written over seven times'), 'confirmation reflects seven passes');
     assert(await js('document.querySelector("#wipeGo").disabled'), 'the button waits for the tick');
     await click('#wipeSure');
+    // 🛡 While it goes: a dialog with the progress bar (what it said is kept in window.name, which a reload keeps).
+    await js(`(() => {
+      const bar = document.querySelector('#wipeBar');
+      const seen = [];
+      new MutationObserver(() => {
+        if (bar.hidden) return;
+        seen.push([bar.closest('dialog[open]')?.id || 'page', bar.querySelector('#wipeBarTitle').textContent, bar.querySelector('#wipeBarNow').textContent].join(' | '));
+        window.name = JSON.stringify(seen.slice(0, 400));
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'value', 'open'] });
+    })()`);
     await click('#wipeGo');
+    await shot('80a-wipe-everything-bar');
     const done = await toastText('Deleted everything', 60000);
+    const said = JSON.parse(await js('window.name') || '[]');
+    await js('window.name = ""');
+    assert(said.length && said.every(x => x.startsWith('wipeRunDlg | 🛡 DoD wipe in progress')), `the bar was up in its own dialog all along: ${said.slice(0, 4).join(' // ')}`);
+    assert(said.some(x => / \| Writing over .+ · pass \d of 7$/.test(x)), `and said which file and pass: ${[...new Set(said)].slice(0, 6).join(' // ')}`);
+    assert(!(await js('document.querySelector("#wipeRunDlg").open')) && await js('document.querySelector("#wipeBar").hidden'), 'both gone once it is done');
     assert(done.includes('written over seven times'), `the toast says the files were written over: ${done}`);
     eq((await (await fetch(`${APP}/api/history`)).json()).length, 0, 'Saved prompts is empty');
     const left = d => fs.readdir(path.join(dataDir, d)).then(names => names.filter(n => !n.endsWith('.tmp')), () => []);

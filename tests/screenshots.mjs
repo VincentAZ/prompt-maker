@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -222,6 +222,23 @@ const steps = {
     await sleep(6000);
     await js(`document.querySelector('#mfList [data-act="mf-del-model"]').click(); 1`);
     await sleep(700); await shot('model-delete');
+  },
+  // 🛡 The DoD wipe at work on a model file no workflow loads (demo-shots.mjs makes one for this shot): the
+  // progress bar in the delete dialog, part of the way.
+  async ['wipe-progress']() {
+    const configure = body => fetch(DEMO + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const { dodWipe, dodPasses } = await fetch(DEMO + '/api/settings').then(r => r.json());
+    try {
+      await configure({ dodWipe: true, dodPasses: 3 });
+      await open(`${DEMO}/#models`);
+      await js(`document.querySelector('#catalogFiles').click(); 1`);
+      await sleep(6000);
+      await js(`[...document.querySelectorAll('#mfList .mf-others .mf-row, #mfList .mf-others li')].find(r => r.textContent.includes('old_model_v1'))?.querySelector('[data-act="mf-del"]').click(); 1`);
+      await sleep(700);
+      await js(`document.querySelector('#mdGo').click(); 1`);
+      for (let i = 0; i < 300 && !(await js(`/pass 2 of 3/.test(document.querySelector('#wipeBarNow')?.textContent || '')`)); i++) await sleep(100);
+      await shot('wipe-progress');
+    } finally { await configure({ dodWipe, dodPasses }); }
   },
   async ['hugging-face']() {
     await open(`${DEMO}/#models`);

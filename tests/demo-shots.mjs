@@ -33,6 +33,15 @@ for (const [file, size] of [['diffusion_models/Dirty-MossV2-CONVROT8.safetensors
   await fs.truncate(full, Math.round(size * GB));
 }
 
+// The 🛡 DoD wipe's progress bar needs a file that takes a few seconds to write over (and this one does take room,
+// for as long as the shot lasts).
+if (names.includes('wipe-progress')) {
+  const full = path.join(BASE, 'comfy', 'models', 'checkpoints', 'old_model_v1.safetensors');
+  await fs.mkdir(path.dirname(full), { recursive: true });
+  await (await fs.open(full, 'w')).close();
+  await fs.truncate(full, Math.round(2.4 * GB));
+}
+
 // DEMO: nine rated sample renders, no prompts.
 const demo = path.join(BASE, 'demo');
 await fs.writeFile(path.join(demo, 'settings.json'), JSON.stringify({ lmStudioUrl: `http://127.0.0.1:${MOCK}`, comfyUrl: `http://127.0.0.1:${COMFY}`, llmModel: 'mock/vision-8b', checkTheme: false }));

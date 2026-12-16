@@ -1162,6 +1162,7 @@
       <div id="mfCivitai" class="mf-hf" hidden></div>
       <div id="mfList" class="mf-list"></div>
       <p id="mfResult" class="test-result" hidden></p>
+      <div class="wipe-slot"></div>
       <div class="row cloud-dialog-acts">
         <span class="hint mf-total" id="mfTotal"></span>
         <button type="button" class="btn" id="mfCheck" title="Asks Hugging Face whether a newer version of a file you have is out. Nothing is downloaded until you say so" hidden>↻ Check for updates</button>
@@ -1182,6 +1183,7 @@
         <p class="hint" id="mdWipeHint"></p>
       </div>
       <p id="mdResult" class="test-result" role="status" hidden></p>
+      <div class="wipe-slot"></div>
       <div class="row cloud-dialog-acts">
         <button value="no" class="btn" id="mdKeep">Keep them</button>
         <button type="button" class="btn danger" id="mdGo">🗑 Delete</button>
@@ -1240,6 +1242,15 @@
         <button value="ok" class="btn danger" id="wipeGo" disabled>Delete everything</button>
       </div>
     </form>
+  </dialog>
+  <!-- 🗑 Delete everything with the 🛡 DoD wipe on: up while it goes, with the progress bar. It closes by itself. -->
+  <dialog id="wipeRunDlg" class="modal cloud-dialog" aria-labelledby="wipeRunTitle" data-not-assistant>
+    <div class="modal-body">
+      <h2 id="wipeRunTitle">🛡 Deleting everything…</h2>
+      <p>Your saved prompts, your renders and every copy Prompt Maker can reach are being written over, checked and deleted. This can take a few minutes, longer with many videos.</p>
+      <div class="wipe-slot"></div>
+      <p class="muted small">This closes by itself when it's done.</p>
+    </div>
   </dialog>
   <dialog id="wipeDoneDlg" class="modal cloud-dialog" aria-labelledby="wipeDoneTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
@@ -1357,6 +1368,14 @@
   <div id="srStatus" class="sr-only" role="status" aria-live="polite"></div>
   <div id="dropOverlay" class="drop-overlay" hidden><div>Drop it like it's hot 🔥</div></div>
   <div id="toast" class="toast" role="status" hidden></div>
+  <!-- 🛡 DoD wipe: how far it is. Here in the corner, or moved into the dialog the delete was started from. -->
+  <div id="wipeBar" class="wipe-bar" hidden>
+    <div class="wipe-head"><strong id="wipeBarTitle">🛡 DoD wipe in progress</strong><span id="wipeBarPct" class="wipe-pct"></span></div>
+    <progress id="wipeBarMeter" max="1" aria-labelledby="wipeBarTitle"></progress>
+    <p id="wipeBarNow" class="wipe-now"></p>
+    <p id="wipeBarMeta" class="wipe-meta" hidden></p>
+    <p id="wipeBarNote" class="hint" hidden></p>
+  </div>
   <dialog id="uiThemeDialog" class="modal" aria-labelledby="uiThemeTitle">
     <header class="modal-head"><h2 id="uiThemeTitle">Make the studio yours</h2><span class="spacer"></span><button type="button" class="icon-btn" data-close-theme aria-label="Close theme picker">×</button></header>
     <div class="modal-body"><div class="ui-theme-picker" data-ui-theme-picker role="group" aria-label="UI theme"></div><p class="hint ui-theme-help">Applies instantly and stays saved in this browser.</p></div>

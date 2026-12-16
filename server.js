@@ -2182,6 +2182,8 @@ async function route(req, res) {
     if (models.removalStatus()?.state === 'done') await afterRemoval;
     return sendJson(res, 200, models.removalStatus() || { state: 'none' });
   }
+  // 🛡 How far the DoD wipe of a delete you started is (its progress bar): { state: 'idle' | 'running' | 'done', … }.
+  if (p === '/api/wipe' && m === 'GET') return sendJson(res, 200, store.wipeProgress());
   // 🗑 in the Brain menu: a Brain's files on this computer, and deleting them (followed with GET /api/models/files/delete).
   if (p === '/api/brains/files' && m === 'GET') return sendJson(res, 200, await brainFiles((await store.getSettings()).lmStudioUrl, url.searchParams.get('id') || ''));
   if (p === '/api/brains/delete' && m === 'POST') return sendJson(res, 200, await deleteBrain(await store.getSettings(), await readBody(req)));

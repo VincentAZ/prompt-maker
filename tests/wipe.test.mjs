@@ -323,6 +323,57 @@ test('seven passes use the DoD ECE sequence with fresh random bytes and verify t
   assert(fss.existsSync(file));
 });
 
+test('the progress bar: a delete you start is followed file by file and pass by pass; everyday cleanups are not', async () => {
+  wipe.setDodWipe(true, 7);
+  const files = [];
+  for (const name of ['one.png', 'two.png', 'three.png']) {
+    files.push(path.join(tmp, `bar-${name}`));
+    await fs.writeFile(files.at(-1), body);
+  }
+  const block = (await fs.stat(files[0])).blksize || 4096;
+  const each = Math.ceil(body.length / block) * block * 8; // seven passes and the check
+  // A file written over outside a delete you started (the copy from before a save) shows no bar.
+  const before = wipe.wipeProgress();
+  const quiet = path.join(tmp, 'bar-quiet.bak');
+  await fs.writeFile(quiet, body);
+  await wipe.removeFile(quiet);
+  assert.deepEqual({ ...wipe.wipeProgress(), ms: 0, ago: 0 }, { ...before, ms: 0, ago: 0 }, 'an everyday cleanup is not a wipe to show');
+
+  const seen = [];
+  const look = () => { seen.push(wipe.wipeProgress()); };
+  await wipe.withWipeReport(async () => {
+    look(); // nothing known yet
+    await wipe.wipeAhead(files);
+    await wipe.wipeAhead(files); // (named twice counts once)
+    look();
+    await wipe.removeFile(files[0], { onPass: look });
+    await wipe.removeFile(files[1]);
+    look();
+    // A fourth file nobody said was coming is added when its turn comes.
+    const late = path.join(tmp, 'bar-late.png');
+    await fs.writeFile(late, body);
+    await wipe.removeFile(late, { onPass: () => { throw new Error('interrupted'); } }).catch(() => {});
+    await wipe.removeFile(files[2]);
+    return { ok: true };
+  });
+  const [start, known, ...passes] = seen;
+  assert.equal(`${start.state}|${start.files}|${start.total}|${start.passes}`, 'running|0|0|7', 'it is going before the first file');
+  assert.equal(`${known.files}|${known.total}|${known.done}`, `3|${each * 3}|0`, 'the files said up front are the whole of the work');
+  assert.equal(passes.length, 8, 'seven passes of the first file, then one look after the second');
+  assert.deepEqual(passes.slice(0, 7).map(p => `${p.file}|${p.pass}|${p.step}|${p.filesDone}`), [1, 2, 3, 4, 5, 6, 7].map(n => `bar-one.png|${n}|write|0`), 'which file, which pass');
+  assert.deepEqual(passes.slice(0, 7).map(p => p.done), [1, 2, 3, 4, 5, 6, 7].map(n => (each / 8) * n), 'and how much of the work is done');
+  assert.equal(`${passes[7].filesDone}|${passes[7].done}|${passes[7].file}`, `2|${each * 2}|`, 'two files down, between files');
+  const end = wipe.wipeProgress();
+  assert.equal(end.id, start.id);
+  assert.equal(`${end.state}|${end.files}|${end.filesDone}|${end.failed}|${end.done === end.total}`, 'done|4|4|1|true', 'it ends full, and says one file stayed');
+  assert(fss.existsSync(path.join(tmp, 'bar-late.png')) && !files.some(f => fss.existsSync(f)));
+
+  // With the wipe off there is nothing to follow.
+  wipe.setDodWipe(false);
+  await wipe.withWipeReport(async () => ({ ok: true }));
+  assert.equal(wipe.wipeProgress().id, start.id, 'an ordinary delete starts no bar');
+});
+
 test('pass choice survives disabling and reloading, and older settings use three', async () => {
   const store = await import('../lib/store.js');
   await store.init();
