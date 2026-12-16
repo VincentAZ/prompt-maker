@@ -931,14 +931,36 @@ esac
     await click('.take:nth-child(1) .chips button[data-instr="More detailed"]');
     await waitFor('document.querySelector(".take:nth-child(1) .vlabel")?.textContent === "v3/3"', 'v3/3 (not v4/4)');
     assert((await text('.take:nth-child(1) .change')).includes('More detailed'), 'latest is the refine');
+    // 🕘 Changes: both requests, the latest first, in a list that opens over the take; a click shows the version one made.
+    const asked = '.take:nth-child(1) .changes';
+    eq(await text(`${asked} summary`), '🕘 2 changes', 'the line under the prompt counts what you asked for');
+    const tall = await js('document.querySelector(".take:nth-child(1)").offsetHeight');
+    await click(`${asked} summary`);
+    assert(await visible(`${asked} .change-item`), 'a click opens the list');
+    await shot('04a-changes');
+    eq(await js('document.querySelector(".take:nth-child(1)").offsetHeight'), tall, 'over the take: nothing moves');
+    eq(await js(`[...document.querySelectorAll(${q(`${asked} .change-item`)})].map(b => b.textContent + (b.getAttribute('aria-current') ? ' *' : '')).join(' | ')`), 'v3More detailed * | v2Shorter', 'every request with its version, the one on screen marked');
+    await click(`${asked} .change-item[data-v="1"]`);
+    eq(await text('.take:nth-child(1) .vlabel'), 'v2/3', 'a click shows the version that request made');
+    assert((await value('.take:nth-child(1) .prompt-text')).startsWith('Revised to be shorter') && await js(`document.querySelector(${q(`${asked} .change-item[data-v="1"]`)}).getAttribute('aria-current') === 'true'`), 'its text, and the mark moves');
+    assert(!(await js(`document.querySelector(${q(asked)}).open`)), 'the list closes on a pick');
+    await click(`${asked} summary`);
+    await click('.take:nth-child(1) .prompt-text');
+    assert(!(await js(`document.querySelector(${q(asked)}).open`)), 'and on a click elsewhere');
+    await click(`${asked} summary`);
+    await click(`${asked} .change-item[data-v="2"]`);
+    eq(await text('.take:nth-child(1) .vlabel'), 'v3/3', 'and back to the latest');
+    assert(await js('document.querySelector(".take:nth-child(2) .changes").hidden'), 'a take nothing was asked of shows no list');
   });
 
   await test('refine by typing + Enter keeps focus', async () => {
     await type('.take:nth-child(2) .refine input', 'make it golden hour');
     await press('Enter');
+    eq(await value('.take:nth-child(2) .refine input'), '', 'the box is empty the moment the change is sent');
     await waitFor('document.querySelector(".take:nth-child(2) .vlabel")?.textContent === "v2/2"', 'take 2 v2/2');
     eq(await value('.take:nth-child(2) .refine input'), '', 'refine input cleared');
     assert(await js('document.activeElement === document.querySelector(".take:nth-child(2) .refine input")'), 'focus back in the tweak box');
+    eq(`${await text('.take:nth-child(2) .changes summary')} | ${await text('.take:nth-child(2) .changes .change-item')}`, '🕘 1 change | v2make it golden hour', 'what you typed is kept under 🕘 Changes');
   });
 
   await test('manual edit + save as version', async () => {
@@ -947,6 +969,7 @@ esac
     await click('.take:nth-child(1) .save-edit');
     await waitFor('document.querySelector(".take:nth-child(1) .vlabel")?.textContent === "v4/4"', 'v4/4 after save');
     assert((await text('.take:nth-child(1) .change')).includes('manual edit'), 'labelled as manual edit');
+    eq(await text('.take:nth-child(1) .changes summary'), '🕘 2 changes', 'your own edit is not a change you asked the Brain for');
   });
 
   await test('unsaved edit survives paging', async () => {

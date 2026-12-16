@@ -3826,7 +3826,7 @@ function renderStageHead(entry, { running = false, totalSecs } = {}) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    tweakWhenFree(e.currentTarget, () => refineAll(text).then(ok => { if (ok) input.value = ''; }));
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineAll(text)));
   });
   $('#addTakeBtn')?.addEventListener('click', addTake);
   $('#deleteAllTakesBtn')?.addEventListener('click', e => deleteAllTakes(entry, e.currentTarget));
@@ -5001,7 +5001,7 @@ function createTake(index, count, model) {
       <div class="prompt-view" hidden></div>
       <textarea class="prompt-text" spellcheck="true" aria-label="${esc(name)} text (editable)" hidden></textarea>
     </div>
-    <div class="take-meta"><span class="meter"></span><span class="time"></span><span class="change"></span></div>
+    <div class="take-meta"><span class="meter"></span><span class="time"></span><span class="change"></span><details class="changes" hidden><summary title="Every change you asked for on this take"></summary><ol class="changes-list"></ol></details></div>
     <div class="render-zone" hidden></div>
     <form class="refine${model ? ' writing' : ''}"${model ? '' : ' hidden'}>
       <input spellcheck="true" placeholder="Tweak it… e.g. make it golden hour, add a dog" aria-label="What should change in ${esc(name)}?">
@@ -5029,7 +5029,21 @@ function createTake(index, count, model) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    tweakWhenFree(e.currentTarget, () => refineCard(card, text).then(ok => { if (ok) input.value = ''; }));
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineCard(card, text)));
+  });
+  // 🕘 Changes: the list opens over the take (nothing moves), and closes on a pick, a click elsewhere or Esc.
+  $('.changes-list', el).addEventListener('click', e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    $('.changes', el).open = false;
+    pageVersion(card, Number(b.dataset.v) - card.view);
+    $('.changes summary', el).focus();
+  });
+  $('.changes', el).addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !e.currentTarget.open) return;
+    e.preventDefault(); // (Esc that closes the list isn't also ■ Stop)
+    e.currentTarget.open = false;
+    $('summary', e.currentTarget).focus();
   });
   $('.chips', el).addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -5042,6 +5056,26 @@ function createTake(index, count, model) {
 }
 
 const versionsOf = card => state.entry?.variations?.[card.index]?.versions || [];
+document.addEventListener('click', e => { for (const d of $$('.changes[open]')) if (!d.contains(e.target)) d.open = false; });
+
+// A tweak you send leaves its box at once, free for the next one; the take says what it is working on, then lists
+// it under 🕘 Changes. One that didn't go through (stopped, an error) comes back into the box.
+async function sendTweak(input, text, run) {
+  input.value = '';
+  const ok = await run();
+  if (!ok && input.isConnected && !input.value) input.value = text;
+  return ok;
+}
+
+// 🕘 Changes: every change request this take got (typed, a chip, 🔁 All takes), the latest first, in a list that
+// opens from the line under the prompt. A click shows the version it made.
+function renderChanges(card) {
+  const box = $('.changes', card.el);
+  const asked = versionsOf(card).map((v, i) => ({ i, text: v.instruction })).filter(x => x.text && x.text !== '(manual edit)').reverse();
+  box.hidden = !asked.length;
+  $('summary', box).textContent = `🕘 ${asked.length} change${asked.length === 1 ? '' : 's'}`;
+  $('.changes-list', box).innerHTML = asked.map(x => `<li><button type="button" class="change-item" data-v="${x.i}"${x.i === card.view ? ' aria-current="true"' : ''} title="Show the version this change made (v${x.i + 1})"><span class="change-v">v${x.i + 1}</span><span class="change-text">${esc(x.text)}</span></button></li>`).join('');
+}
 
 // 🗑 One take out of the set, with its renders (for good, like a deleted card: see deleteWarning). The last take
 // takes the card with it. The other takes keep their numbers in order.
@@ -5223,6 +5257,7 @@ function showVersion(card, i) {
   $('.next', card.el).disabled = card.view === versions.length - 1;
   $('.change', card.el).textContent = card.model?.fixedPrompt ? `🔒 The one prompt ${card.model.name} was trained on` : !canRefine ? 'Model deleted, so refining is off' : [v.instruction ? `↳ “${v.instruction}”` : '', keptLine(v.kept)].filter(Boolean).join(' · ');
   $('.change', card.el).title = $('.change', card.el).textContent; // (one line on screen; the whole of it here)
+  renderChanges(card);
   const secs = card.view === versions.length - 1 ? state.timings[card.index] : null;
   $('.time', card.el).textContent = secs ? `⏱ ${secs.toFixed(1)}s` : '';
   renderZone(card);

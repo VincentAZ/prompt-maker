@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.94.0 — Every change you asked for, in one list.** Send a change in **Tweak it…** and the box empties at once, ready for the next one. Each take keeps what you asked for: click **🕘 3 changes** under its prompt for every change that take got, the latest first, each with the version it made. Click one to see that version again. [How refining works](docs/guide.md#refine-and-versions).
+
 **1.93.0 — A progress bar for 🛡 DoD wipe, and Open original prompt brings back the Brain.** Deleting with the DoD wipe on now shows a progress bar: which file and pass it is on, how far it is, about how long is left, and a clear **✓ DoD wipe done** at the end. It sits in the dialog for model files, Brains and Delete everything, and in the corner of the page for renders and cards. [See the bar](docs/screenshots/wipe-progress.png). In the full-screen viewer, **Open original prompt** now also switches back to the Brain that wrote the prompt. Untick **Use its Brain** under the button to keep the Brain you have.
 
 **1.92.1 — ⬆ Update ComfyUI no longer stops over a tidied models folder.** ComfyUI puts an empty note in each of its models folders (*put_loras_here*). Deleting one while sorting your files made the update pause with *Some installed ComfyUI files have been edited*. The update now carries on.

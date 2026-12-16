@@ -697,6 +697,18 @@ dialog.modal.trim-dlg { width: min(1180px, calc(100vw - 32px)); }
 .refine.lined-up input { color: var(--muted); }
 .refine.lined-up button { animation: blink 1.6s ease-in-out infinite; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 🕘 Changes: this take's change requests, the latest first, in a list that opens over the take (nothing moves);
+   a click shows the version each made. */
+.changes { position: relative; flex: none; margin-left: auto; }
+.changes > summary { cursor: pointer; list-style: none; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--text-2); font-weight: 650; white-space: nowrap; }
+.changes > summary::-webkit-details-marker { display: none; }
+.changes > summary:hover, .changes[open] > summary { border-color: var(--m); color: var(--text); }
+.changes-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; list-style: none; margin: 0; padding: 6px; display: grid; gap: 2px; width: max-content; min-width: 220px; max-width: min(440px, 78vw); max-height: 260px; overflow-y: auto; border-radius: 12px; background: var(--panel-solid, var(--panel-2)); border: 1px solid var(--line-2); box-shadow: 0 16px 40px -12px color-mix(in srgb, var(--black) 80%, transparent); font-size: 13.5px; font-style: normal; color: var(--text); }
+.change-item { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.change-item:hover { background: var(--panel-2); }
+.change-item[aria-current="true"] { background: color-mix(in srgb, var(--m) 16%, transparent); }
+.change-v { flex: none; min-width: 26px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--muted); }
+.change-text { min-width: 0; overflow-wrap: anywhere; }
 /* While a take is written its controls show greyed out, so it keeps its size when it's done. */
 .take :is(.refine, .chips, .render-zone) { transition: opacity 0.25s; }
 .take :is(.refine, .chips, .render-zone)[inert] { opacity: 0.4; }

@@ -397,7 +397,8 @@ Some community fine-tunes come with a chat template that LM Studio can't fill in
 
 ### Refine and versions
 
-- Type a change in **Tweak it…** and press Enter, or tap a chip like ✂️ *Shorter*, 🎞️ *More cinematic* or ⚡ *More dynamic motion*.
+- Type a change in **Tweak it…** and press Enter, or tap a chip like ✂️ *Shorter*, 🎞️ *More cinematic* or ⚡ *More dynamic motion*. The box empties as soon as you send it, ready for your next change; the take says what it is working on. A change that didn't go through (you stopped it, or something failed) comes back into the box.
+- **🕘 Changes** keeps every change you asked for. Once a take has one, the line under its prompt shows **🕘 3 changes**; click it for the list: every change this take got, typed, from a chip or from 🔁 All takes, the latest first, each with the version it made (*v3 · add a dog*). Click one to see that version again. The list stays with the saved prompt, so it is there when you open it again.
 - **The same change for every take:** with two or more takes, the **🔁 All 4 takes** bar above them takes one change ("give her a red umbrella") and refines each take with it, one after the other. Each take gets it as its own new version (and its own render, if auto-render is on). ■ Stop ends it; takes already done keep the change.
 - **Tweak while it's still writing.** The *Tweak it…* boxes (and 🔁 All takes) are never locked: type or paste your change while a prompt is being written, a batch renders or a chain runs, and press Enter. The tweak is *lined up* (its box gets a dashed edge) and runs as soon as what's cooking is done, before the next prompt waiting in line. **✕ Take it out** in the toast cancels it. A take still being written can get a tweak too: it runs once the take is there.
 - Every refine adds a version. Page through them with **‹ ›**.
