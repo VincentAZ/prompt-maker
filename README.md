@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.98.0 — A second graphics card takes the next render.** If your ComfyUI has GPU Routing (a second computer's graphics card, set up apart from Prompt Maker), a render you line up while this computer's card is busy no longer waits: when the other card can make it by itself, it starts there right away and its tile says which card is rendering it. Renders the other card can't make (a big video model, or one that starts from your picture) wait their turn as before, and without GPU Routing nothing changes.
+
 **1.97.0 — Line up renders with different models, and pick any mix of ratings.** Trying a prompt on several models? Pick a workflow, click **Render**, pick the next one and click again, without waiting. Each render gets its own tile with the workflow's name: the one rendering shows its progress, the others say **⏳ In line** and start by themselves, and **Render selected takes** counts them beside its button (before, a second render hid the first one's tile until it was done). In the Library and 🎞 Your renders, the rating filters are now **★**, **★★** and **★★★**, each its own switch: pick one, two or all three, also together with **Not rated yet**. [How rendering a take works](docs/guide.md#2-render).
 
 **1.96.1 — Dirty-Moss workflows say which version they are.** The two workflows for Dirty-Moss V2 were called just *8-bit* and *Full*, next to *V1* ones whose files have no number in their name, so the list didn't match the files on your disk. They are now **V2 8-bit** and **V2 Full** (the ones you have are renamed, unless you gave them a name of your own), and a model's newest version is listed first.

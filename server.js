@@ -1983,7 +1983,6 @@ async function renderTake(req, res) {
     let releaseGpu;
     const onAbort = () => { if (promptId) comfy.cancel(base, promptId); };
     try {
-      releaseGpu = await acquireGpu('render', settings, { signal: stream.signal, onStatus: (title, wait) => stream.send(wait?.line ? { type: 'line', i } : { type: 'node', i, title }) }); // line: another render (or the Brain) goes first
       const seed = seeds[i];
       const built = wf.buildPrompt(workflow, {
         text,
@@ -2002,11 +2001,15 @@ async function renderTake(req, res) {
       }, info);
       const { prompt, applied, parts } = built;
       if (applied.size) stream.job.aspectRatio = applied.size; // the shape its live tile takes: the size it renders at
+      models.applyFixes(prompt, models.checkModels(prompt, info).fixes); // files ComfyUI keeps in a subfolder
+      // The workflow is built before a graphics card is taken: with this computer's card busy, a second card that can
+      // make this very render (GPU Routing) takes it.
+      releaseGpu = await acquireGpu('render', settings, { signal: stream.signal, onStatus: (title, wait) => stream.send(wait?.line ? { type: 'line', i } : { type: 'node', i, title }), second: () => comfy.secondCard(base, prompt) }); // line: another render (or the Brain) goes first
       // Which LoRA files it used (size and date), so a file replaced under the same name later shows.
       loraFileInfo ??= await comfy.loraFiles(base, (applied.loras || []).map(l => l.name)).catch(() => ({}));
       if (applied.loras?.length) applied.loras = applied.loras.map(l => (loraFileInfo[l.name] ? { ...l, file: loraFileInfo[l.name] } : l));
-      models.applyFixes(prompt, models.checkModels(prompt, info).fixes); // files ComfyUI keeps in a subfolder
-      promptId = await comfy.queuePrompt(base, prompt, clientId);
+      const onSecond = releaseGpu.second ? `Rendering on ${releaseGpu.second.name}…` : ''; // the second graphics card makes this one
+      promptId = await comfy.queuePrompt(base, prompt, clientId, releaseGpu.second ? { gpu_route: 'worker' } : null);
       renderedAt.set(workflow.id, Date.now());
       await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
@@ -2015,13 +2018,14 @@ async function renderTake(req, res) {
       }
       stream.signal.addEventListener('abort', onAbort, { once: true });
       stream.send({ type: 'queued', i, applied });
+      if (onSecond) stream.send({ type: 'node', i, title: onSecond });
       let lastPreview = 0;
       const done = await comfy.watch(base, promptId, clientId, prompt, {
         signal: stream.signal,
         pieces,
         parts: wf.pieceParts(prompt),
         onEvent: ev => {
-          if (ev.type !== 'preview') return stream.send({ ...ev, i });
+          if (ev.type !== 'preview') { stream.send({ ...ev, i }); if (onSecond && ev.type === 'running') stream.send({ type: 'node', i, title: onSecond }); return; }
           if (Date.now() - lastPreview < 350) return;
           lastPreview = Date.now();
           stream.send({ type: 'preview', i, src: `data:${ev.mime};base64,${ev.data.toString('base64')}` });
