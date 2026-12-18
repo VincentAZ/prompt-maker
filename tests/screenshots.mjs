@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune loras gallery ratings models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -49,7 +49,7 @@ const open = async (url, assistant = false) => {
 const clickBtn = (re) => js(`(() => { const vis = e => e.offsetParent; const b = [...document.querySelectorAll('button')].find(b => ${re}.test(b.textContent) && vis(b)); b?.click(); return !!b; })()`);
 const pictures = async size => {
   await clickBtn('/^\\s*(📷\\s*)?Images\\s*$/'); await sleep(500);
-  await js(`document.querySelectorAll('#reelRated button[aria-pressed="false"]').forEach(b => b.click()); 1`); await sleep(500); // every rated one: ★, ★★ and ★★★
+  await js(`document.querySelectorAll('#reelRated button[aria-pressed="false"]').forEach(b => b.click()); 1`); await sleep(500); // all five ratings
   await js(`(() => { const r = [...document.querySelectorAll('input[aria-label="Picture size"]')].find(e => e.offsetParent); if (r) { r.value = ${size}; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); } return !!r; })()`);
 };
 
@@ -82,7 +82,16 @@ const steps = {
   async gallery() {
     await open(`${DEMO}/#gallery`);
     await pictures(210);
+    await js(`document.querySelector('#reelFilterToggle[aria-expanded="false"]')?.click(); 1`);
     await sleep(1800); await shot('gallery');
+  },
+  async ratings() {
+    await open(`${DEMO}/#gallery`);
+    await pictures(210);
+    await js(`document.querySelector('#reelGrid [data-rating="4"] .rtile').click(); 1`);
+    await sleep(600);
+    if (!await js(`document.querySelector('[data-lb-rate="4"][aria-pressed=true]') && !document.querySelector('#lbInfo .lb-prompt').textContent.trim()`)) throw new Error('Expected an empty prompt and a diamond rating.');
+    await shot('ratings');
   },
   async ['video-editor']() {
     await open(`${DEMO}/#video-editor`);
@@ -141,7 +150,13 @@ const steps = {
   async ['brain-picker']() {
     await open(`${DEMO}/#create`);
     await js("document.querySelector('#llmPick').click(); const sort = document.querySelector('#llmSort'); sort.value = 'creator'; sort.dispatchEvent(new Event('change', { bubbles: true })); 1");
-    await sleep(500); await shot('brain-picker');
+    await js(`document.querySelector('#llmList [data-id="mock/no-room"] [data-hide]').click(); 1`);
+    await sleep(500);
+    if (!await js(`document.querySelector('#llmHidden').textContent === 'Hidden (1)'`)) throw new Error('Expected one hidden Brain.');
+    await js(`document.querySelector('#toast').hidden = true; 1`);
+    await shot('brain-picker');
+    await js(`document.querySelector('#llmHidden').click(); document.querySelector('#llmList [data-show]').click(); 1`);
+    await sleep(500);
   },
   // 📌 Your picks: a Brain kept for the model on Create leads the menu. The pick is let go again afterwards.
   async ['your-picks']() {

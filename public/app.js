@@ -132,6 +132,7 @@ const utilityIcon = name => `<svg class="utility-icon" viewBox="0 0 24 24" aria-
   copy: 'M9 9h11v12H9zM15 9V3H3v12h6',
   delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7z',
+  hide: 'M3 3l18 18M9 5.5A11 11 0 0 1 12 5c6 0 10 7 10 7a19 19 0 0 1-3 4M6 7C3.5 9 2 12 2 12s4 7 10 7c2 0 3.5-.5 5-1.5M10 10a3 3 0 0 0 4 4',
 })[name]}"/></svg>`;
 
 // The assistant panel is as wide as you dragged it (420px to start with), up to the whole window.
@@ -1366,6 +1367,7 @@ const savedBrainSortDirection = (key, sort) => {
   return direction === 'asc' || direction === 'desc' ? direction : naturalBrainSortDirection(sort);
 };
 let llmSortDirection = savedBrainSortDirection('llmSortDirection', llmSort);
+let viewingHiddenBrains = false;
 let llmActive = 0; // the highlighted option, picked by Enter
 
 // 0 if the Brain doesn't match the search; else higher for better matches. Every word typed must appear in its
@@ -1488,9 +1490,9 @@ const BRAIN_TRAITS = {
 };
 const providerOf = m => (m.cloud ? m.providerId || m.cloud : 'local');
 // [{ key, label, n }]: LM Studio first, then each cloud provider by name.
-function brainProviders() {
+function brainProviders(brains = state.llms) {
   const by = new Map();
-  for (const m of state.llms) {
+  for (const m of brains) {
     const key = providerOf(m);
     if (!by.has(key)) by.set(key, { key, label: m.cloud ? `☁️ ${m.cloud}` : '💻 LM Studio', n: 0 });
     by.get(key).n++;
@@ -1512,15 +1514,15 @@ function brainFilterLabel(f) {
 }
 // Traits and providers use the same chip language. Provider chips can still be combined ("A or B"), while
 // trait chips combine more narrowly ("A and B").
-function brainFilterControls(f, model) {
+function brainFilterControls(f, model, brains = state.llms) {
   const chip = (attrs, on, label, n) => `<button type="button" ${attrs} aria-pressed="${on}" class="${on ? 'active' : ''}">${label} <span class="n">${n}</span></button>`;
-  const traits = chip('data-all', !isFiltered(f), 'All', state.llms.length) + Object.entries(BRAIN_TRAITS)
-    .map(([key, t]) => [key, t, state.llms.filter(m => t.test(m, model)).length])
+  const traits = chip('data-all', !isFiltered(f), 'All', brains.length) + Object.entries(BRAIN_TRAITS)
+    .map(([key, t]) => [key, t, brains.filter(m => t.test(m, model)).length])
     .filter(([key, , n]) => n || f.traits.includes(key))
     .map(([key, t, n]) => chip(`data-trait="${key}"`, f.traits.includes(key), t.label, n)).join('');
-  const providers = brainProviders();
+  const providers = brainProviders(brains);
   for (const key of f.providers) if (!providers.some(p => p.key === key)) providers.push({ key, label: key, n: 0 }); // removed, but still ticked
-  const providerChips = providers.length < 2 ? '' : `<div class="brain-providers" role="group" aria-label="Provider">${providers.map(p =>
+  const providerChips = providers.length < 2 && !f.providers.length ? '' : `<div class="brain-providers" role="group" aria-label="Provider">${providers.map(p =>
     chip(`data-provider="${esc(p.key)}"`, f.providers.includes(p.key), p.label, p.n)).join('')}</div>`;
   return `<div class="brain-traits" role="group" aria-label="Show only">${traits}</div>${providerChips}`;
 }
@@ -1545,9 +1547,9 @@ function wireBrainFilter(box, f, key, done) {
 }
 const llmFilter = loadBrainFilter('llmFilters');
 
-function llmMenuGroups(q, suggested) {
+function llmMenuGroups(q, suggested, visible) {
   const auto = { id: '', name: "Use LM Studio's loaded model" };
-  const pool = state.llms.filter(brainFilterTest(llmFilter, currentModel()));
+  const pool = visible.filter(brainFilterTest(llmFilter, currentModel()));
   const current = state.settings?.llmModel || '';
   const inUse = !isFiltered(llmFilter) && !q ? pool.filter(m => m.id === current) : [];
   const head = !isFiltered(llmFilter) ? [{ items: [auto] }, { title: 'In use', items: inUse }] : [];
@@ -1610,6 +1612,33 @@ function llmKeepButton(m) {
   if (!model) return '';
   const on = isKept(m, model);
   return `<button type="button" tabindex="-1" class="llm-keep${on ? ' on' : ''}" data-keep aria-pressed="${on}" aria-label="Keep ${esc(m.name)} for ${esc(model.name)}" title="${on ? `Your pick for ${esc(model.name)}. Click to let it go` : `Keep for ${esc(model.name)}: it stays at the top of this menu whenever you make something with ${esc(model.name)}`}">📌</button>`;
+}
+
+function llmActions(m) {
+  if (!m.id) return '';
+  const name = esc(brainDisplayName(m));
+  if (m.hiddenInPicker) return `<button type="button" class="btn small" data-show tabindex="-1" aria-label="Show ${name} in the Brain picker">Show</button>`;
+  return `<span class="llm-actions">
+    <span>${llmKeepButton(m)}${llmFaces(m)}${llmDeleteButton(m)}</span>
+    <button type="button" class="llm-hide" data-hide aria-label="Hide ${name} from the Brain picker" title="Hide from this menu and keep the model">${utilityIcon('hide')}Hide</button>
+  </span>`;
+}
+
+async function setBrainHidden(id, hiddenInPicker) {
+  const m = llmById(id);
+  if (!m) return;
+  // Older servers treat unknown Brain settings as a change to Thinking.
+  if (m.hiddenInPicker === undefined) return toast('Restart Prompt Maker to hide Brains.', true);
+  try {
+    const notes = await api('/api/brains', { method: 'PUT', body: { id, hiddenInPicker } });
+    const brain = llmById(id);
+    if (brain) brain.hiddenInPicker = notes.hiddenInPicker;
+    renderLlmSelect();
+    if (!$('#llmMenu').hidden) $('#llmSearch').focus();
+    toast(hiddenInPicker ? `${brainDisplayName(m)} hidden. Find it under Hidden.` : `${brainDisplayName(m)} is back in the Brain picker.`);
+  } catch (err) {
+    toast(err.message, true);
+  }
 }
 
 // 🗑 on a Brain's row: its file off this computer's disk (only for an LM Studio on this computer; not a cloud Brain).
@@ -1677,7 +1706,21 @@ function brainSizeHtml(m) {
 }
 
 function renderLlmMenu() {
-  const q = $('#llmSearch').value.trim();
+  const hidden = state.llms.filter(m => m.hiddenInPicker);
+  const visible = state.llms.filter(m => !m.hiddenInPicker);
+  const search = $('#llmSearch');
+  if (viewingHiddenBrains && !hidden.length) {
+    viewingHiddenBrains = false;
+    search.value = '';
+    llmActive = 0;
+  }
+  $('#llmHidden').hidden = !hidden.length;
+  $('#llmHidden').textContent = viewingHiddenBrains ? '← Back' : `Hidden (${hidden.length})`;
+  search.placeholder = viewingHiddenBrains ? 'Search hidden Brains…' : 'Search Brains or creators…';
+  $('#llmFilters').hidden = $('.llm-sort').hidden = viewingHiddenBrains;
+  $('#brainSystemPrompt').hidden = viewingHiddenBrains || !selectedLlm();
+  $('#llmList').setAttribute('aria-label', viewingHiddenBrains ? 'Hidden Brains. Choose one to show it again.' : 'Brains');
+  const q = search.value.trim();
   const current = state.settings?.llmModel || '';
   const suggested = suggestedBrains(currentModel(), Boolean(state.image));
   const why = new Map(suggested.map(x => [x.m.id, x.why]));
@@ -1690,15 +1733,18 @@ function renderLlmMenu() {
     const provider = m.id ? (m.cloud || 'LM Studio') : '';
     const badges = [provider, m.id && writesDarkScenes(m) && 'Dark scenes'].filter(Boolean)
       .map((text, k) => `<span class="llm-meta${k === 0 ? ' provider' : ''}">${esc(text)}</span>`).join('');
-    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${m.id ? llmKeepButton(m) + llmFaces(m) + llmDeleteButton(m) : ''}</li>`;
+    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${llmActions(m)}</li>`;
   };
-  const html = llmMenuGroups(q, suggested).filter(g => g.items.length)
+  const groups = viewingHiddenBrains
+    ? [{ title: 'Hidden Brains', items: hidden.filter(m => brainMatch(m, q)).sort(byName) }]
+    : llmMenuGroups(q, suggested, visible);
+  const html = groups.filter(g => g.items.length)
     .map(g => (g.title ? `<li class="grp" role="presentation">${esc(g.title)}</li>` : '') + g.items.map(option).join('')).join('');
-  const none = `No Brain matches${q ? ` "${q}"` : ''}${isFiltered(llmFilter) ? ` ${brainFilterLabel(llmFilter)}` : ''}.`;
+  const none = viewingHiddenBrains ? `No hidden Brain matches "${q}".` : `No Brain matches${q ? ` "${q}"` : ''}${isFiltered(llmFilter) ? ` ${brainFilterLabel(llmFilter)}` : ''}.`;
   $('#llmList').innerHTML = html || `<li class="none" role="presentation">${esc(none)}</li>`;
   setLlmActive(Math.min(llmActive, i - 1));
   renderLlmSortControl();
-  $('#llmFilters').innerHTML = brainFilterControls(llmFilter, currentModel());
+  $('#llmFilters').innerHTML = brainFilterControls(llmFilter, currentModel(), visible);
 }
 
 function setLlmActive(i, scroll = true) {
@@ -1711,6 +1757,7 @@ function setLlmActive(i, scroll = true) {
 }
 
 function openLlmMenu() {
+  viewingHiddenBrains = false;
   $('#llmSearch').value = '';
   $('#llmMenu').hidden = false;
   $('#llmPick').setAttribute('aria-expanded', 'true');
@@ -1728,6 +1775,7 @@ function closeLlmMenu({ focus = true } = {}) {
 }
 
 function pickLlm(id) {
+  if (viewingHiddenBrains) return setBrainHidden(id, false);
   closeLlmMenu();
   if (id !== (state.settings?.llmModel || '')) setBrain(id);
 }
@@ -1738,6 +1786,13 @@ $('#llmKept').addEventListener('click', () => {
   const picks = keptBrains(currentModel());
   if (picks.length === 1) setBrain(picks[0].id);
   else openLlmMenu();
+});
+$('#llmHidden').addEventListener('click', () => {
+  viewingHiddenBrains = !viewingHiddenBrains;
+  $('#llmSearch').value = '';
+  llmActive = 0;
+  renderLlmMenu();
+  $('#llmSearch').focus();
 });
 $('#llmSearch').addEventListener('input', () => {
   llmActive = 0;
@@ -1765,6 +1820,8 @@ $('#llmBox').addEventListener('focusout', e => {
   if (e.relatedTarget && !$('#llmBox').contains(e.relatedTarget)) closeLlmMenu({ focus: false });
 });
 $('#llmList').addEventListener('click', e => {
+  const hide = e.target.closest('button[data-hide]');
+  if (hide) return setBrainHidden(hide.closest('[role="option"]').dataset.id, true);
   const keep = e.target.closest('button[data-keep]');
   if (keep) return keepLlmInMenu(keep);
   const star = e.target.closest('button[data-rate]');
@@ -1892,7 +1949,7 @@ function brainFit(m, model) {
 // your runs. Your picks lead the Brain menu whenever that model is on Create, and one click brings one back.
 const isKept = (m, model) => Boolean(model && m?.keptFor?.includes(model.id));
 // Your picks for a model: the best rated first, then by name.
-const keptBrains = model => (model ? state.llms.filter(m => isKept(m, model)).sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0) || byName(a, b)) : []);
+const keptBrains = model => (model ? state.llms.filter(m => !m.hiddenInPicker && isKept(m, model)).sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0) || byName(a, b)) : []);
 async function keepBrain(m, model, on) {
   Object.assign(m, await api('/api/brains', { method: 'PUT', body: { id: m.id, keep: { model: model.id, on } } }));
   renderLlmSelect();
@@ -1904,7 +1961,7 @@ async function keepBrain(m, model, on) {
 // Up to 3 Brains worth suggesting for a model, best first (only ones that see images when there's an image).
 function suggestedBrains(model, needsVision) {
   return state.llms
-    .filter(m => !needsVision || m.vision !== false)
+    .filter(m => !m.hiddenInPicker && (!needsVision || m.vision !== false))
     .map(m => ({ m, ...brainFit(m, model) }))
     .filter(x => x.why && x.score >= 1)
     .sort((a, b) => b.score - a.score)
@@ -3635,7 +3692,7 @@ function renderImagePicker() {
     : '';
   const shown = items.filter(it => !picker.model || renderModelOf(it).id === picker.model);
   $('#imgPickGrid').innerHTML = shown.length
-    ? shown.map(it => `<div class="ip-cell"><button type="button" class="ip-tile" data-n="${items.indexOf(it)}" style="--m:${modelColor(renderModelOf(it))}" aria-label="Use ${esc(it.entry.theme || `this ${picker.kind}`)} (${esc(renderModelOf(it).name)}${it.render.seed != null ? `, seed ${it.render.seed}` : ''})">${picker.kind === 'video' ? `<video src="/renders/${encodeURIComponent(it.file.file)}#t=0.1" muted preload="metadata" playsinline></video>` : `<img src="/renders/${encodeURIComponent(it.file.file)}" alt="" loading="lazy">`}<span class="ip-cap">${esc(it.entry.theme || 'From an image')}</span>${ratingOf(it.render) ? `<span class="ip-stars" aria-label="${esc(RATINGS[ratingOf(it.render)])}">${starsOf(ratingOf(it.render))}</span>` : ''}</button>${picker.kind === 'video' ? '' : `<button type="button" class="ip-zoom" data-n="${items.indexOf(it)}" title="Look closer" aria-label="Look closer at ${esc(it.entry.theme || 'this image')}">🔍</button>`}</div>`).join('')
+    ? shown.map(it => `<div class="ip-cell"><button type="button" class="ip-tile" data-n="${items.indexOf(it)}" style="--m:${modelColor(renderModelOf(it))}" aria-label="Use ${esc(it.entry.theme || `this ${picker.kind}`)} (${esc(renderModelOf(it).name)}${it.render.seed != null ? `, seed ${it.render.seed}` : ''})">${picker.kind === 'video' ? `<video src="/renders/${encodeURIComponent(it.file.file)}#t=0.1" muted preload="metadata" playsinline></video>` : `<img src="/renders/${encodeURIComponent(it.file.file)}" alt="" loading="lazy">`}<span class="ip-cap">${esc(it.entry.theme || 'From an image')}</span>${isRated(it.render) ? `<span class="ip-stars" aria-label="${esc(RATINGS[ratingOf(it.render)])}">${starsOf(ratingOf(it.render))}</span>` : ''}</button>${picker.kind === 'video' ? '' : `<button type="button" class="ip-zoom" data-n="${items.indexOf(it)}" title="Look closer" aria-label="Look closer at ${esc(it.entry.theme || 'this image')}">🔍</button>`}</div>`).join('')
     : `<p class="muted">${items.length ? `No ${picker.kind}s from this model yet.` : `No ${picker.kind} renders yet. Render a take with ComfyUI and it shows up here.`}</p>`;
 }
 
@@ -4014,9 +4071,11 @@ $('#rendersCancelAll').addEventListener('click', e => confirmClick(e.currentTarg
 // up to one filling the box.
 
 // How good a render is. Renders saved before ratings had a ♥ favorite instead: it counts as excellent.
-const RATINGS = ['Not rated', 'Pretty good', 'Very good', 'Excellent'];
-const ratingOf = r => r?.rating || (r?.favorite ? 3 : 0);
-const starsOf = n => '★'.repeat(n);
+const RATINGS = ['Total shit', 'Pretty good', 'Very good', 'Excellent', 'REALLY Excellent'];
+const ratingOf = r => r?.rating ?? (r?.favorite ? 3 : null);
+const isRated = r => ratingOf(r) !== null;
+const starsOf = n => n === 0 ? '💀' : n === 4 ? '💎' : '★'.repeat(n);
+const ratingSummary = n => n === null ? 'Rating taken off' : `Rated ${RATINGS[n].toLowerCase()}`;
 
 async function rateRender(entry, render, rating) {
   const updated = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'PATCH', body: { rating } });
@@ -4024,9 +4083,14 @@ async function rateRender(entry, render, rating) {
   return updated.variations.flatMap(v => v.renders || []).find(r => r.id === render.id) || render;
 }
 
-// Three stars to rate a render with: click one to rate, click the lit one again to take the rating off.
+// The middle three fill like stars. The skull and diamond each stand alone.
 function rateBarHtml(rating, label = 'this render') {
-  return `<div class="rate-bar" role="group" aria-label="Rate ${esc(label)}">${[1, 2, 3].map(n => `<button type="button" class="${n <= rating ? 'on' : ''}" data-rate="${n}" aria-pressed="${n === rating}" title="${RATINGS[n]}${n === rating ? ' (click to take the rating off)' : ''}" aria-label="${RATINGS[n]}">★</button>`).join('')}</div>`;
+  const buttons = RATINGS.map((name, n) => {
+    const star = n > 0 && n < 4;
+    const on = n === rating || (star && rating < 4 && n < rating);
+    return `<button type="button" class="${star ? 'star' : 'symbol'}${on ? ' on' : ''}" data-rate="${n}" aria-pressed="${n === rating}" title="${name}${n === rating ? ' (click to take the rating off)' : ''}" aria-label="${name}">${star ? '★' : starsOf(n)}</button>`;
+  });
+  return `<div class="rate-bar" role="group" aria-label="Rate ${esc(label)}">${buttons.join('')}</div>`;
 }
 
 // Hides a render from 🎞 Your renders, or shows it there again. It stays in Saved prompts, the Library and its take.
@@ -4113,7 +4177,7 @@ function allRenders() {
 // (stars: the ratings picked, as digits: '13' shows the ★ and the ★★★ ones.)
 const REEL_FILTER_NONE = { kind: '', session: false, stars: '', model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '' };
 const reelFilter = { ...REEL_FILTER_NONE, ...saved.get('reelFilter', {}), q: '', hidden: false };
-if ('min' in reelFilter) { if (!reelFilter.stars && reelFilter.min > 0) reelFilter.stars = '123'.slice(reelFilter.min - 1); delete reelFilter.min; } // (saved by an older version, as "★★ & up")
+if ('min' in reelFilter) { if (!reelFilter.stars && reelFilter.min > 0) reelFilter.stars = '1234'.slice(reelFilter.min - 1); delete reelFilter.min; } // (saved by an older version, as "★★ & up")
 const REEL_PAGE = 60; // pictures drawn at a time; more as you scroll down
 let reelShown = REEL_PAGE;
 let reelItems = []; // what the box shows, in order (for the lightbox)
@@ -4186,7 +4250,7 @@ function reelMatch(it) {
   if (f.kind && it.file.kind !== f.kind) return false;
   if (f.session && (it.render.createdAt || '') < sinceStart()) return false;
   if (f.model && renderModelOf(it).id !== f.model) return false;
-  if (f.stars || f.unrated) { const r = ratingOf(it.render); if (r ? !f.stars.includes(r) : !f.unrated) return false; } // any of the ratings picked
+  if (f.stars || f.unrated) { const r = ratingOf(it.render); if (r !== null ? !f.stars.includes(r) : !f.unrated) return false; } // any of the ratings picked
   if (f.when && !whenIn(madeWhen(it.render.createdAt), f.when)) return false;
   if (f.shape && shapeOf(reelRatioOf(it)) !== f.shape) return false;
   if (f.line && !it.entry.line) return false;
@@ -4268,7 +4332,7 @@ function renderReel() {
   if (empty.dataset.none !== `${none}${inGallery()}`) {
     empty.dataset.none = `${none}${inGallery()}`;
     empty.innerHTML = none && inGallery() ? 'No pictures or videos yet. On Create, describe your idea and press <b>Make image</b> (or <b>Write prompt</b>, then <b>▶ Render</b> on the take): everything you make lands here.'
-      : none ? 'Every render you make lands here, newest first, and stays. Rate the good ones with the stars: ★ pretty good, ★★ very good, ★★★ excellent.'
+      : none ? 'Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.'
       : 'Nothing matches these filters. <button type="button" class="btn small" data-reel="all">Show everything</button>';
   }
   reelItems = items;
@@ -4438,13 +4502,15 @@ function reelTile(it) {
   $('.rt-under b', cell).textContent = theme;
   $('.rt-under span', cell).textContent = model.name || '';
   $('.rt-cap span', cell).textContent = [model.name, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
-  $('.rtile', cell).setAttribute('aria-label', `Open render: ${theme.slice(0, 80)}${rating ? `, rated ${RATINGS[rating].toLowerCase()}` : ''}. Shift and an arrow key move it.`);
+  $('.rtile', cell).setAttribute('aria-label', `Open render: ${theme.slice(0, 80)}${rating !== null ? `, rated ${RATINGS[rating].toLowerCase()}` : ''}. Shift and an arrow key move it.`);
   const hide = $('.rt-hide', cell);
   hide.innerHTML = it.render.hidden ? 'Show<span class="rt-hide-long"> in Create</span>' : 'Hide<span class="rt-hide-long"> from Create</span>'; // (the long form only where the tile has room)
   hide.title = it.render.hidden ? 'Show it in Create again' : 'Hide from Create only. It stays in Library and Saved prompts.';
   hide.setAttribute('aria-label', it.render.hidden ? 'Show in Create again' : 'Hide from Create');
-  if (cell.dataset.rating !== String(rating)) {
-    cell.dataset.rating = rating;
+  const ratingKey = String(rating ?? 'unrated');
+  if (cell.dataset.rating !== ratingKey) {
+    cell.dataset.rating = ratingKey;
+    $('.rate-slot', cell).dataset.mark = rating === null ? '' : starsOf(rating);
     $('.rate-slot', cell).innerHTML = rateBarHtml(rating, `the render of “${theme.slice(0, 40)}”`);
   }
   return cell;
@@ -4477,11 +4543,11 @@ $('#reelGrid').addEventListener('click', async e => {
     }
     return;
   }
-  const want = Number(b.dataset.rate) === ratingOf(it.render) ? 0 : Number(b.dataset.rate);
+  const want = Number(b.dataset.rate) === ratingOf(it.render) ? null : Number(b.dataset.rate);
   try {
     await rateRender(it.entry, it.render, want);
-    toast(want ? `${starsOf(want)} ${RATINGS[want]}` : 'Rating taken off');
-    $(`[data-rate="${want || b.dataset.rate}"]`, reelCells.get(cell.dataset.key))?.focus();
+    toast(want !== null ? `${starsOf(want)} ${RATINGS[want]}` : 'Rating taken off');
+    $(`[data-rate="${want ?? b.dataset.rate}"]`, reelCells.get(cell.dataset.key))?.focus();
   } catch (err) {
     toast(err.message, true);
   }
@@ -4845,7 +4911,7 @@ $('#reelSelDownload').addEventListener('click', () => {
 $('#reelSelDelete').addEventListener('click', e => {
   const list = reelPickedRenders();
   if (!list.length) return clearReelPicked();
-  const rated = list.filter(it => ratingOf(it.render)).length;
+  const rated = list.filter(it => isRated(it.render)).length;
   confirmClick(e.currentTarget, rated ? `Sure? ${rated} ${rated > 1 ? 'are' : 'is'} rated` : `Sure? ${list.length} go`, () => {
     clearReelPicked();
     const n = list.length;
@@ -4968,7 +5034,8 @@ document.addEventListener('keydown', e => {
 
 $('#reelToggle').addEventListener('click', () => { saved.set('reelClosed', reelOpen()); renderReel(); pollRenders(); });
 $('#reelKinds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ kind: b.dataset.kind }); });
-$('#reelRated').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ stars: ['1', '2', '3'].filter(n => reelFilter.stars.includes(n) !== (n === b.dataset.stars)).join('') }); }); // each star chip is its own switch: any of them, together
+$('#reelRated').innerHTML = RATINGS.map((name, n) => `<button type="button" class="chip-btn rated" data-stars="${n}" aria-pressed="false" aria-label="${name}" title="${name}. Pick more than one to see them together">${starsOf(n)}</button>`).join('');
+$('#reelRated').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ stars: RATINGS.map((_, n) => String(n)).filter(n => reelFilter.stars.includes(n) !== (n === b.dataset.stars)).join('') }); }); // each star chip is its own switch: any of them, together
 $('#reelSession').addEventListener('click', () => setReelFilter({ session: !reelFilter.session }));
 $('#reelHidden').addEventListener('click', () => setReelFilter({ hidden: !reelFilter.hidden }));
 $('#reelModel').addEventListener('change', e => setReelFilter({ model: e.target.value }));
@@ -5978,7 +6045,7 @@ document.addEventListener('keydown', e => {
   if (!$('#lightbox').hidden) {
     if (e.key === 'Escape') closeLightbox();
     else if (['ArrowLeft', 'ArrowRight'].includes(e.key) && !e.defaultPrevented && !e.target.closest?.('input, textarea, select, [role=separator], [contenteditable]')) { e.preventDefault(); stepLightbox(e.key === 'ArrowLeft' ? -1 : 1); }
-    else if (/^[0-3]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]')) rateInLightbox(Number(e.key) || ratingOf(lb.items[lb.index]?.render));
+    else if (/^[0-4]$/.test(e.key) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]')) rateInLightbox(Number(e.key));
     return;
   }
   // Esc that closes something (a dialog, a menu, the assistant) isn't also ■ Stop.
@@ -6394,7 +6461,7 @@ window.addEventListener('pagehide', () => {
   }
 });
 
-const ratedIn = entry => entry.variations.flatMap(v => v.renders || []).filter(r => ratingOf(r)).length;
+const ratedIn = entry => entry.variations.flatMap(v => v.renders || []).filter(isRated).length;
 
 // Deletes an entry for good (Saved prompts's Delete once its Undo time is over, and the assistant after you confirm).
 // Returns a note if ComfyUI's copies may be out of reach.
@@ -12634,7 +12701,7 @@ $('#lbStage').addEventListener('click', async e => {
     e.stopPropagation();
     const n = Number(star.dataset.rate);
     try {
-      item.render = await rateRender(item.entry, item.render, n === ratingOf(item.render) ? 0 : n);
+      item.render = await rateRender(item.entry, item.render, n === ratingOf(item.render) ? null : n);
       if (side === 'left') lb.pin = item;
       lbRender();
     } catch (err) {
@@ -12740,7 +12807,7 @@ function lbRender() {
   }
   $('#lbInfo').innerHTML = `
     <div class="lb-idea${saved.get('lbIdeaOpen', false) ? ' open' : ''}"><button type="button" class="lb-idea-btn" aria-expanded="${saved.get('lbIdeaOpen', false)}">${saved.get('lbIdeaOpen', false) ? '▾' : '▸'} Your idea</button><p class="lb-idea-text">${esc(entry.theme || 'From an image')}</p></div>
-    <div class="lb-rate" role="group" aria-label="How good is it?"><span class="lb-rate-q">How good is it?</span>${[1, 2, 3].map(n => `<button type="button" class="chip-btn" data-lb-rate="${n}" aria-pressed="${rating === n}" title="${rating === n ? 'Click again to take the rating off' : `Rate it ${RATINGS[n].toLowerCase()} (key ${n})`}"><b>${starsOf(n)}</b> ${RATINGS[n]}</button>`).join('')}</div>
+    <div class="lb-rate" role="group" aria-label="How good is it?"><span class="lb-rate-q">How good is it?</span>${RATINGS.map((name, n) => `<button type="button" class="chip-btn" data-lb-rate="${n}" aria-pressed="${rating === n}" title="${rating === n ? 'Click again to take the rating off' : `Rate it ${name} (key ${n})`}"><b>${starsOf(n)}</b> ${name}</button>`).join('')}</div>
     <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(render.text)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
     <div class="lb-actions">
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}">${utilityIcon('download')} Download</a>
@@ -12756,7 +12823,7 @@ function lbRender() {
       ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="Deletes this render for good, here and in ComfyUI. You get a few seconds to undo">${utilityIcon('delete')} Delete</button>`}
     </div>
     <dl class="lb-facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd>${html ? v : esc(v)}</dd>`).join('')}</dl>
-    <p class="muted small">${lb.index + 1} of ${lb.items.length} · ← → to browse · 1 2 3 to rate · Esc to close</p>`;
+    <p class="muted small">${lb.index + 1} of ${lb.items.length} · ← → to browse · 0–4 to rate · Esc to close</p>`;
   wireLightboxPromptResize();
   $('[data-lb="compare"]', $('#lbInfo'))?.addEventListener('click', () => {
     if (lb.pin) lb.pin = null;
@@ -12854,17 +12921,17 @@ function lbRender() {
   // The lightbox may show another render (or be closed) by the time a delete or its undo lands.
   const redraw = redrawGoing;
   $('[data-lb="undo"]', $('#lbInfo'))?.addEventListener('click', () => undoDelete(render.id, redraw));
-  $('[data-lb="delete"]', $('#lbInfo'))?.addEventListener('click', e => confirmClick(e.currentTarget, rating ? `Sure? It's rated ${starsOf(rating)}` : 'Sure?', () => {
+  $('[data-lb="delete"]', $('#lbInfo'))?.addEventListener('click', e => confirmClick(e.currentTarget, rating !== null ? `Sure? It's rated ${starsOf(rating)}` : 'Sure?', () => {
     deleteSoon(render.id, `/api/history/${entry.id}/renders/${render.id}`, 'this render', () => deleteRenderNow(entry, render), redraw);
   }));
 }
 
-// Rates the render in the lightbox (its buttons, or keys 1 2 3); the rating it has already takes it off.
+// Rates the render in the lightbox (its buttons, or keys 0–4); the rating it has already takes it off.
 async function rateInLightbox(n) {
   const it = lb.items[lb.index];
   if (!it) return;
   const was = ratingOf(it.render);
-  const want = n === was ? 0 : n;
+  const want = n === was ? null : n;
   try {
     it.render = await rateRender(it.entry, it.render, want);
     // Browsing ★★★ and rated ★★: it no longer fits the filters, so it leaves and the next one comes up.
@@ -12874,7 +12941,7 @@ async function rateInLightbox(n) {
       lb.items.splice(at, 1);
       if (lb.index >= lb.items.length) lb.index = 0;
       if (lb.items.length) lbRender(); else closeLightbox();
-      toast(`${want ? `Rated ${RATINGS[want].toLowerCase()}` : 'Rating taken off'}: it no longer fits your filters, so it left`, false, { label: '↶ Undo', run: async () => {
+      toast(`${ratingSummary(want)}: it no longer fits your filters, so it left`, false, { label: '↶ Undo', run: async () => {
         try {
           it.render = await rateRender(it.entry, it.render, was);
           if ($('#lightbox').hidden) return;
@@ -12887,7 +12954,7 @@ async function rateInLightbox(n) {
     }
     lbRender();
     $(`[data-lb-rate="${n}"]`, $('#lbInfo'))?.focus();
-    announce(want ? `Rated ${RATINGS[want].toLowerCase()}` : 'Rating taken off');
+    announce(ratingSummary(want));
   } catch (err) {
     toast(err.message, true);
   }
@@ -13535,7 +13602,7 @@ const TOOLS = [
     from: E(['job', 'this_run', 'this_session', 'on_screen', 'gallery'], 'Which renders: in a job, the job\'s (default) or only this run\'s; else this session\'s (default), the takes on screen, or the newest in the Library'),
     kind: E(['any', 'image', 'video'], 'Only stills or only videos (default any; then other than nothing takes stills)'),
     then: E(['nothing', 'animate', 'character', 'reference', 'recreate'], 'What to do with the winner: nothing (default, just say which), or put it in your inputs that way'),
-    rate: I('Only when the user asked for the winner to be rated: 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent (never lowers a rating it has). Never rate on your own'),
+    rate: I('Only when the user asked for the winner to be rated: 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent, 4 💎 REALLY Excellent (never lowers a rating it has). Never rate on your own'),
     model: S('The model for the next step, e.g. the video model to animate with'),
   }, ['for']),
   T('judge_renders', 'Look at renders and rate each one for a purpose: ★ pretty good, ★★ very good, ★★★ excellent; a clear failure (warped face or hands, garbled text, broken motion, not what was asked) is hidden from 🎞 Your renders instead (the hidden filter shows it again; nothing is deleted). Renders already rated are left as they are. The reasons go in the job log. It sees videos as a few still frames: it can\'t hear sound or check lip sync. Works in a job (default: what this run made) and in chat (a finished job by its title).', {
@@ -13549,7 +13616,7 @@ const TOOLS = [
   T('join_videos', '🎬 Join videos into one, in order (a new "Joined video" render in 🎞 Your renders and the Library). In a job (from job, the default there): the best video of each run so far, in the runs\' order (the highest rated, else the newest), so a job can end with one film of its cuts. Else: the videos shown in 🎞 Your renders in their order, or render ids.', { from: E(['job', 'shown', 'ids'], 'Which videos: the job\'s best per run; the ones shown in Your renders (their order); or render_ids'), render_ids: { type: 'array', items: { type: 'string' }, description: 'With from ids: render ids (look_at shows them), in order' }, title: S('A name for the joined video') }),
   T('show_render', 'Open a render full screen in the lightbox for the user.', { take: I('Take number; default 1'), render: I('1 = newest render of that take') }),
   T('close_lightbox', 'Close the full-screen lightbox.'),
-  T('rate_render', 'Rate a render: 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent, 0 takes the rating off (🎞 Your renders and the Library show it, and filter by it). Default: the one in the lightbox.', { take: I('Take number'), render: I('1 = newest render of that take'), rating: I('0–3; default 3') }),
+  T('rate_render', 'Rate a render: 0 💀 Total shit, 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent, 4 💎 REALLY Excellent. Use -1 to clear the rating (🎞 Your renders and the Library show it, and filter by it). Default: the one in the lightbox.', { take: I('Take number'), render: I('1 = newest render of that take'), rating: I('0–4, -1 to clear, default 3') }),
   T('favorite_entry', 'Bookmark the prompt on screen in Saved prompts, or remove its bookmark.', { on: B('true = bookmark (default), false = remove bookmark') }),
   T('delete_render', 'Delete a render for good (asks the user to confirm on screen). Default: the one in the lightbox. Only when the user asked.', { take: I('Take number'), render: I('1 = newest render of that take') }),
   T('delete_entry', 'Delete a prompt from Saved prompts for good, with its renders (asks the user to confirm on screen). Default: the one on screen. Only when the user asked.', { query: S('Words from its theme or text; default: the one on screen') }),
@@ -13634,7 +13701,7 @@ const lightboxItem = () => ($('#lightbox').hidden ? null : lb.items[lb.index] ||
 function describeItem(it) {
   const renders = (it.entry.variations?.[it.index]?.renders || []).slice().reverse();
   const n = renders.findIndex(r => r.id === it.render.id) + 1;
-  return { take: it.index + 1, render: n || null, kind: it.file.kind, model: renderModelOf(it).name, theme: it.entry.theme, seed: it.render.seed ?? null, rating: RATINGS[ratingOf(it.render)] };
+  return { take: it.index + 1, render: n || null, kind: it.file.kind, model: renderModelOf(it).name, theme: it.entry.theme, seed: it.render.seed ?? null, rating: RATINGS[ratingOf(it.render)] ?? 'Not rated' };
 }
 // A take's renders as lightbox items, newest first (render 1 = newest).
 const takeItems = card => takeRenders(card).slice().reverse().flatMap(r => r.files.map(f => ({ entry: state.entry, index: card.index, render: r, file: f })));
@@ -13776,9 +13843,9 @@ function assistantState() {
     batch_runs: pickedBatches().map(b => b.name), // what Generate runs: none, one batch, or all in order
     chain: state.chain.steps.length ? state.chain.steps.map(s => ({ model: modelById(s.modelId)?.name, use: s.use, whatHappens: s.direction, gate: s.gate, takes: s.takes })) : null,
     chainRun: state.run ? { status: state.run.status, steps: state.run.entries.length } : null,
-    takes: state.entry?.id ? state.cards.filter(c => !c.interrupted).map(c => ({ take: c.index + 1, words: countWords($('.prompt-text', c.el).value), renders: takeRenders(c).length, rated: takeRenders(c).filter(r => ratingOf(r)).map(r => RATINGS[ratingOf(r)]), text: $('.prompt-text', c.el).value.slice(0, 500), ...($('.prompt-text', c.el).value.length > 500 ? { more: 'read_take gives the whole text' } : {}) })) : [],
+    takes: state.entry?.id ? state.cards.filter(c => !c.interrupted).map(c => ({ take: c.index + 1, words: countWords($('.prompt-text', c.el).value), renders: takeRenders(c).length, rated: takeRenders(c).filter(isRated).map(r => RATINGS[ratingOf(r)]), text: $('.prompt-text', c.el).value.slice(0, 500), ...($('.prompt-text', c.el).value.length > 500 ? { more: 'read_take gives the whole text' } : {}) })) : [],
     lightbox: lightboxItem() ? describeItem(lightboxItem()) : null, // what the user is looking at, full screen
-    this_session: reelGroups().map(g => ({ theme: g.entry?.theme ?? g.jobs[0]?.theme, model: g.entry?.modelName || g.jobs[0]?.modelName, on_screen: g.id === state.entry?.id, renders: g.items.length, rendering: g.jobs.length, rated: g.items.filter(it => ratingOf(it.render)).length })),
+    this_session: reelGroups().map(g => ({ theme: g.entry?.theme ?? g.jobs[0]?.theme, model: g.entry?.modelName || g.jobs[0]?.modelName, on_screen: g.id === state.entry?.id, renders: g.items.length, rendering: g.jobs.length, rated: g.items.filter(it => isRated(it.render)).length })),
     rendering_now: rendersNow.map(j => ({ theme: j.theme, model: j.modelName, take: j.index + 1, left: j.count - j.finished, stage: j.stage, pct: j.pct })),
     settings: { thinking: state.settings?.thinking, use_this_computer: mayUseComputer() },
     busy: lineBusy(),
@@ -14204,7 +14271,7 @@ const TOOL_IMPL = {
     for (const { it, label } of items) {
       if (images.length >= max || it.file.kind === 'audio') continue;
       const pics = await picturesOf(`/renders/${encodeURIComponent(it.file.file)}`, it.file.kind).catch(() => []);
-      const name = `${label}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}${ratingOf(it.render) ? `, rated ${RATINGS[ratingOf(it.render)].toLowerCase()}` : ''}${it.file.kind === 'video' ? ' (video: its start and middle)' : ''}, render id ${renderRef(it)}`;
+      const name = `${label}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}${isRated(it.render) ? `, rated ${RATINGS[ratingOf(it.render)].toLowerCase()}` : ''}${it.file.kind === 'video' ? ' (video: its start and middle)' : ''}, render id ${renderRef(it)}`;
       pics.slice(0, max - images.length).forEach(url => images.push({ label: name, url }));
       seen.push(name);
     }
@@ -14223,12 +14290,12 @@ const TOOL_IMPL = {
   close_lightbox: () => { if (!$('#lightbox').hidden) closeLightbox(); return { summary: 'Closed the lightbox' }; },
   rate_render: async ({ take, render, rating }) => {
     const it = needRender({ take, render });
-    const want = clampInt(rating ?? 3, 0, 3);
+    const want = Number(rating) === -1 ? null : clampInt(rating ?? 3, 0, 4);
     const rated = await rateRender(it.entry, it.render, want);
     if (lightboxItem()?.render.id === it.render.id) { lightboxItem().render = rated; lbRender(); }
-    return { summary: want ? `${starsOf(want)} Rated ${RATINGS[want].toLowerCase()}` : 'Rating taken off' };
+    return { summary: want === null ? ratingSummary(want) : `${starsOf(want)} ${ratingSummary(want)}` };
   },
-  favorite_render: ({ take, render, on }) => TOOL_IMPL.rate_render({ take, render, rating: on === false ? 0 : 3 }), // jobs saved before ratings
+  favorite_render: ({ take, render, on }) => TOOL_IMPL.rate_render({ take, render, rating: on === false ? -1 : 3 }), // jobs saved before ratings
   favorite_entry: async ({ on }) => {
     if (!state.entry?.id) throw new Error('There\'s no prompt on screen.');
     const want = on !== false;
@@ -14871,7 +14938,7 @@ const TOOL_IMPL = {
     const name = `“${(it.entry.theme || 'from an image').slice(0, 60)}” (${renderModelOf(it).name}), take ${it.index + 1}${it.render.seed != null ? `, seed ${it.render.seed}` : ''}`;
     const out = { summary: `Picked ${name} out of ${items.length}: ${why.replace(/[.!]+$/, '')}`, render_id: renderRef(it), why };
     if (rate) {
-      const want = Math.max(clampInt(rate, 1, 3), ratingOf(it.render));
+      const want = Math.max(clampInt(rate, 1, 4), ratingOf(it.render));
       it.render = await rateRender(it.entry, it.render, want);
       out.summary += `. Rated ${starsOf(want)}`;
     }
@@ -14883,7 +14950,7 @@ const TOOL_IMPL = {
     const where = from || (jobs.current ? 'this_run' : 'this_session');
     const seen = new Set();
     const items = (await rendersFrom(where, title)).filter(it => {
-      if (it.render.hidden || ratingOf(it.render) || seen.has(it.render.id)) return false;
+      if (it.render.hidden || isRated(it.render) || seen.has(it.render.id)) return false;
       if (kind === 'image' ? it.file.kind !== 'image' : kind === 'video' ? it.file.kind !== 'video' : it.file.kind === 'audio') return false;
       seen.add(it.render.id); // one look per render, not per file
       return true;
@@ -14916,7 +14983,7 @@ const TOOL_IMPL = {
       for (const u of jobs.current.units) {
         if (!u.entries.length) continue;
         const mine = all.filter(it => u.entries.includes(it.entry.id) && (it.render.createdAt || '') >= (u.startedAt || ''));
-        const best = mine.sort((a, b) => ratingOf(b.render) - ratingOf(a.render) || (a.render.createdAt < b.render.createdAt ? 1 : -1))[0];
+        const best = mine.sort((a, b) => (ratingOf(b.render) ?? 0.5) - (ratingOf(a.render) ?? 0.5) || (a.render.createdAt < b.render.createdAt ? 1 : -1))[0];
         if (best) items.push(best);
       }
     } else if (where === 'ids') {
@@ -15709,7 +15776,7 @@ function stepWords({ tool, args: a = {} }) {
   if (tool === 'set_theme') return a.text ? `theme ${q(a.text)}` : 'no theme';
   if (tool === 'generate') return `${a.takes != null ? `write ${a.takes} take${a.takes === 1 ? '' : 's'}` : 'write the takes'}${a.seconds != null ? ` · ${clampInt(a.seconds, 1, 20)} s` : ''}`;
   if (tool === 'render') return `render ×${a.count ?? 1}${a.take ? ` (take ${a.take})` : ''}`;
-  if (tool === 'pick_best') return `pick the best${a.then && a.then !== 'nothing' ? ` → ${a.then}${a.model ? ` on ${a.model}` : ''}` : ''}${a.rate ? `, rate it ${starsOf(clampInt(a.rate, 1, 3))}` : ''}`;
+  if (tool === 'pick_best') return `pick the best${a.then && a.then !== 'nothing' ? ` → ${a.then}${a.model ? ` on ${a.model}` : ''}` : ''}${a.rate ? `, rate it ${starsOf(clampInt(a.rate, 1, 4))}` : ''}`;
   if (tool === 'pick_still') return `pick the best${a.then && a.then !== 'nothing' ? ` → first frame on ${a.model}` : ''}`;
   if (tool === 'use_scene_still') return `scene ${a.scene}'s still as ${USE_LABEL[a.use] || a.use}${a.model ? ` on ${a.model}` : ''}`;
   if (tool === 'use_scene_video_end') return `where scene ${a.scene}'s video ends as first frame${a.model ? ` on ${a.model}` : ''}`;

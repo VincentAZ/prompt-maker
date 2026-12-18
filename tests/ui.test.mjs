@@ -2034,6 +2034,12 @@ esac
     eq(await js('[...document.querySelectorAll("#llmFilters .brain-providers button")].map(l => l.textContent.replace(/ \\d+$/, "").trim()).join("|")'), '💻 LM Studio|☁️ Test Cloud', 'LM Studio first, then each provider');
     await click('#llmFilters .brain-providers button:not([data-provider="local"])');
     assert(await js('[...document.querySelectorAll("#llmList [role=option]")].every(o => o.dataset.id.startsWith("cloud:"))'), 'only that provider\'s Brains');
+    await click(`#llmList [data-id="${cloudId}"] [data-hide]`);
+    await waitFor(`!document.querySelector('#llmList [data-id="${cloudId}"]')`, 'cloud Brain hidden');
+    assert(!await js('document.querySelector("#cloudDialog").open'), 'hiding never uses the provider');
+    await click('#llmHidden');
+    await click('#llmList [data-show]');
+    await waitFor(`document.querySelector('#llmHidden').hidden`, 'cloud Brain restored');
     await click('#llmFilters [data-provider="local"]');
     const ids = await js('[...document.querySelectorAll("#llmList [role=option]")].map(o => o.dataset.id)');
     assert(ids.includes('mock/text-only') && ids.includes(cloudId), 'two providers: Brains from either');
@@ -3139,28 +3145,52 @@ esac
   });
 
   await test('render: rate from the lightbox and Your renders, find it in the Library', async () => {
-    const rated = async () => (await (await fetch(`${APP}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => v.renders || [])).filter(r => r.rating);
+    const rated = async () => (await (await fetch(`${APP}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => v.renders || [])).filter(r => r.rating != null);
     await click('.take .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'lightbox');
     await click('[data-lb-rate="2"]');
     await shot('24a-lightbox-rating');
     await waitFor('document.querySelector(\'[data-lb-rate="2"]\').getAttribute("aria-pressed") === "true"', 'rated very good');
     eq((await rated()).map(r => r.rating).join(), '2', 'saved on the render');
+    await press('0');
+    await waitFor(`document.querySelector('[data-lb-rate="0"][aria-pressed=true]')`, 'key 0: skull');
+    eq((await rated())[0].rating, 0, 'zero is stored as a number');
+    eq(await text('[data-lb-rate="0"]'), '💀 Total shit', 'zero has a skull');
+    await press('4');
+    await waitFor(`document.querySelector('[data-lb-rate="4"][aria-pressed=true]')`, 'key 4: diamond');
+    eq((await rated())[0].rating, 4, 'four is stored as a number');
+    eq(await text('[data-lb-rate="4"]'), '💎 REALLY Excellent', 'no fourth star');
+    await press('4');
+    await waitFor(`!document.querySelector('[data-lb-rate][aria-pressed=true]')`, 'same key clears it');
+    eq((await rated()).length, 0, 'clearing removes the rating field');
     await press('3');
     await waitFor('document.querySelector(\'[data-lb-rate="3"]\').getAttribute("aria-pressed") === "true"', 'key 3: excellent');
     await press('Escape');
     // Your renders shows every render, with its rating; its stars rate in place.
     await waitFor('document.querySelectorAll("#reel .reel-cell").length >= 3 && !!document.querySelector(\'#reel .reel-cell[data-rating="3"]\')', 'the box shows the renders, rated');
     eq(await count('#reel .reel-cell[data-rating="3"] .rate-bar button.on'), 3, 'three lit stars');
-    await js('document.querySelector(\'#reel .reel-cell[data-rating="0"]\').classList.add("rate-me")');
+    await js('document.querySelector(\'#reel .reel-cell[data-rating="unrated"]\').classList.add("rate-me")');
     await click('#reel .reel-cell.rate-me [data-rate="1"]');
     await waitFor('document.querySelectorAll(\'#reel .reel-cell[data-rating="1"]\').length === 1', 'rated pretty good from the box');
     eq((await rated()).map(r => r.rating).sort().join(), '1,3', 'both saved');
     await click('#reel .reel-cell[data-rating="1"] [data-rate="1"]');
     await waitFor('!document.querySelector(\'#reel .reel-cell[data-rating="1"]\')', 'clicking the lit star takes it off');
     await js('document.querySelector("#reel").scrollIntoView()');
-    await js('document.querySelector(\'#reel .reel-cell[data-rating="0"]\').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))');
+    await js('document.querySelector(\'#reel .reel-cell[data-rating="unrated"]\').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))');
     await shot('24b-your-renders');
+    await click('#reel .reel-cell[data-rating="unrated"] [data-rate="0"]');
+    await click('#reel .reel-cell[data-rating="unrated"] [data-rate="4"]');
+    await waitFor(`document.querySelector('#reel [data-rating="4"] .symbol.on')`, 'diamond on the grid');
+    eq(await count('#reel [data-rating="4"] .star.on'), 0, 'a diamond lights no stars');
+    await click('#reelRated [data-stars="0"]');
+    eq(await count('#reel .reel-cell'), 1, 'skull excludes unrated renders');
+    await click('#reelRated [data-stars="4"]');
+    eq(await count('#reel .reel-cell'), 2, 'skulls and diamonds together');
+    await click('#reel .reel-cell[data-rating="0"] [data-rate="0"]');
+    await click('#reel .reel-cell[data-rating="4"] [data-rate="4"]');
+    await waitFor('!document.querySelector("#reel .reel-cell")', 'clearing each icon removes it from these filters');
+    await click('#reelRated [data-stars="0"]');
+    await click('#reelRated [data-stars="4"]');
     // Its filters: only the excellent one, then all again.
     await click('#reelRated button[data-stars="3"]');
     await waitFor('document.querySelectorAll("#reel .reel-cell").length === 1 && !!document.querySelector(\'#reel .reel-cell[data-rating="3"]\')', '★★★ only');
@@ -3873,7 +3903,7 @@ esac
     assert(!zip.settings, 'nothing from outside the renders folder');
     await click('#reelSelect');
     // Browsing ★★★ in the full-screen view, one rated ★★ leaves it (↶ Undo puts it back).
-    const rated = await js('[...document.querySelectorAll("#reelGrid .reel-cell:not([data-rating=\'1\']):not([data-rating=\'2\']):not([data-rating=\'3\'])")].slice(0, 2).map(c => (c.querySelector(".rate-bar [data-rate=\'3\']").click(), c.dataset.key))');
+    const rated = await js('[...document.querySelectorAll("#reelGrid .reel-cell[data-rating=\'unrated\']")].slice(0, 2).map(c => (c.querySelector(".rate-bar [data-rate=\'3\']").click(), c.dataset.key))');
     await waitFor(`${JSON.stringify(rated)}.every(k => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === "3")`, 'two rated excellent');
     const before3 = await js('document.querySelectorAll("#reelGrid .reel-cell[data-rating=\'3\']").length');
     await click('#reelRated button[data-stars="3"]');
@@ -3901,7 +3931,7 @@ esac
     eq(await count('#reelGrid .reel-cell'), before3, 'still excellent after Undo');
     await click('#reelRated button[data-stars="3"]');
     for (const k of rated) await js(`document.querySelector('#reelGrid .reel-cell[data-key="${k}"] .rate-bar [data-rate="3"]').click()`);
-    await waitFor(`${JSON.stringify(rated)}.every(k => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === "0")`, 'ratings taken off again');
+    await waitFor(`${JSON.stringify(rated)}.every(k => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === "unrated")`, 'ratings taken off again');
     await viewport(390, 844, true);
     assert(await visible('#reelFind'), 'search remains visible');
     await js('if (document.querySelector("#reelFilterToggle").getAttribute("aria-expanded") === "true") document.querySelector("#reelFilterToggle").click()'); // (opened earlier to reach a chip)
@@ -4108,6 +4138,65 @@ esac
     await shot('brains');
     await click('.tabs button[data-view="models"]');
     eq(await js('location.hash'), '#models', 'back to the model editor');
+  });
+
+  await test('brain picker: hide and restore without switching, losing picks or deleting', async () => {
+    const thinker = '#llmList [data-id="mock/thinker"]';
+    const current = '#llmList [data-id="mock/vision-8b"]';
+    await click('.tabs [data-view="create"]');
+    await click('#llmPick');
+    const all = Number(await text('#llmFilters [data-all] .n'));
+    const vision = Number(await text('#llmFilters [data-trait="vision"] .n'));
+    eq(await count('#llmList [data-id=""] [data-hide]'), 0, 'Automatic stays available');
+    await click(thinker + ' [data-keep]');
+    await toastText('is your pick');
+    await click(thinker + ' [data-rate="2"]');
+    await waitFor(`document.querySelector('${thinker} [data-rate="2"].on')`, 'rated');
+    await click(thinker + ' [data-hide]');
+    await toastText('Mock Thinker 9B hidden');
+    assert(await visible('#llmMenu') && !(await visible('#llmKept')), 'menu stays open and pin shortcut disappears');
+    eq(await text('#llmHidden'), 'Hidden (1)', 'one hidden');
+    eq(await count(thinker), 0, 'gone from recommended and pinned groups');
+    eq(Number(await text('#llmFilters [data-all] .n')), all - 1, 'visible count');
+    eq(Number(await text('#llmFilters [data-trait="vision"] .n')), vision - 1, 'visible Vision count');
+    await type('#llmSearch', 'thinker');
+    eq(await count('#llmList [role="option"]'), 0, 'search excludes hidden Brains');
+    await press('Escape');
+    await click('.tabs [data-view="brains"]');
+    assert(await visible('#brainList .brain[data-id="mock/thinker"]'), 'still on the Brains page');
+    await click('.tabs [data-view="create"]');
+    await reloadPage();
+    await click('#llmPick');
+    eq(await count(thinker), 0, 'stays hidden after reload');
+    await click(current + ' [data-hide]');
+    await toastText('hidden. Find it under Hidden');
+    eq(await value('#llmSelect'), 'mock/vision-8b', 'the selected Brain remains in use');
+    eq(await count(current), 0, 'also gone from In use');
+    await click('#llmFilters [data-trait="loaded"]');
+    await click('#llmHidden');
+    eq(await count('#llmList [role="option"]'), 2, 'Hidden ignores picker filters');
+    await type('#llmSearch', 'thinker');
+    await press('Enter');
+    await toastText('Mock Thinker 9B is back');
+    eq(await value('#llmSelect'), 'mock/vision-8b', 'restoring never selects it');
+    await press('Escape');
+    await viewport(390, 844, true);
+    await click('#llmPick');
+    eq(await text('#llmHidden'), 'Hidden (1)', 'reopening starts in the normal menu');
+    assert(await js('["#llmMenu", "#llmList"].every(s => document.querySelector(s).scrollWidth <= document.querySelector(s).clientWidth)'), 'fits a phone screen');
+    await shot('brain-picker-phone');
+    await click('#llmHidden');
+    await click(current + ' [data-show]');
+    await toastText('is back in the Brain picker');
+    assert(!(await visible('#llmHidden')), 'last restore returns to the picker');
+    await viewport(1440, 900);
+    await click('#llmFilters [data-all]');
+    eq(await count(thinker + ' [data-keep][aria-pressed=true]'), 1, 'pin preserved');
+    eq(await count(thinker + ' [data-rate="2"].on'), 1, 'rating preserved');
+    await click(thinker + ' [data-keep]');
+    await toastText('no longer your pick');
+    await click(thinker + ' [data-rate="2"]');
+    await press('Escape');
   });
 
   await test('brain picker: find a Brain and reverse use, name and rating sorts; Brains page search', async () => {
@@ -5962,10 +6051,10 @@ esac
     await click('#dzGallery');
     await waitFor('document.querySelector("#imgPick").open && document.querySelectorAll("#imgPickGrid .ip-tile").length > 0', 'the picker shows your image renders');
     const all = await count('#imgPickGrid .ip-tile');
-    // Each picture's stars, so you can pick a good one: as many tiles with stars as there are rated pictures.
-    const ratedPics = (await (await fetch(`${APP}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => (r.files || []).filter(f => f.kind === 'image' && (r.rating || (r.favorite ? 3 : 0)) > 0).map(f => (r.rating || 3))))).sort();
+    // Each rated picture shows its stars, skull or diamond.
+    const ratedPics = (await (await fetch(`${APP}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => (r.files || []).filter(f => f.kind === 'image' && (r.rating != null || r.favorite)).map(() => ['💀', '★', '★★', '★★★', '💎'][r.rating ?? 3])))).sort();
     if ((await count('#imgPickModels button')) <= 1 || (await js(`document.querySelector(${q('#imgPickModels button[data-id=""]')})?.getAttribute("aria-pressed")`)) === 'true') {
-      eq(JSON.stringify((await js('[...document.querySelectorAll("#imgPickGrid .ip-stars")].map(s => s.textContent.length).sort()'))), JSON.stringify(ratedPics), 'the stars of every rated picture show on its tile');
+      eq(JSON.stringify((await js('[...document.querySelectorAll("#imgPickGrid .ip-stars")].map(s => s.textContent).sort()'))), JSON.stringify(ratedPics), 'the stars of every rated picture show on its tile');
     }
     if ((await count('#imgPickModels button')) > 1) {
       await click('#imgPickModels button[data-id="ltx-2-3"]');
@@ -8109,7 +8198,7 @@ esac
   await test('viewer: stars precede the resizable prompt box; ⇆ Compare puts two renders side by side, each with its stars', async () => {
     await click('.tabs button[data-view="gallery"]');
     await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length >= 2', 'at least two renders in the Library');
-    eq(await js('[...document.querySelectorAll("#reelGrid .reel-cell .rate-bar")][0].querySelector("button").dataset.rate'), '1', 'on a card, the stars are in their natural order for the keyboard');
+    eq(await js('[...document.querySelectorAll("#reelGrid .reel-cell .rate-bar")][0].querySelector("button").dataset.rate'), '0', 'the rating controls start with the skull');
     assert(await js('document.querySelector("#reelGrid .rate-bar button").getBoundingClientRect().width >= 28'), 'and big enough to hit');
     await click('#reelGrid .reel-cell .rtile');
     await waitFor('!document.querySelector("#lightbox").hidden', 'viewer open');
@@ -8120,6 +8209,10 @@ esac
     const names = () => js('[...document.querySelectorAll("#lbStage .lb-pane img, #lbStage .lb-pane video")].map(m => m.getAttribute("src")).join(" | ")');
     const [left, right] = (await names()).split(' | ');
     assert(left && right && left !== right, `two different renders: ${await names()}`);
+    await click('#lbStage [data-side="left"] [data-rate="0"]');
+    await waitFor(`document.querySelector('#lbStage [data-side="left"] [data-rate="0"].on')`, 'pinned render gets the skull');
+    await click('#lbStage [data-side="left"] [data-rate="0"]');
+    await waitFor(`!document.querySelector('#lbStage [data-side="left"] .on')`, 'pinned skull cleared');
     await click('#lbStage .lb-pane[data-side="right"] [data-rate="2"]');
     await waitFor('document.querySelectorAll("#lbStage .lb-pane[data-side=right] .rate-bar button.on").length === 2', 'the right one is rated where it stands');
     eq(await count('#lbStage .lb-pane[data-side="left"] .rate-bar button.on') < 3, true, 'the left one keeps its own rating');

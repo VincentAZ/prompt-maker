@@ -56,7 +56,7 @@ for (const [i, name] of pics.entries()) {
   const file = `${randomUUID()}_0.webp`;
   await fs.copyFile(path.join(ROOT, 'docs/renders', `${name}.webp`), path.join(demo, 'renders', file));
   const createdAt = new Date(t += 3600e3).toISOString();
-  history.unshift({ id, createdAt, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: titles[i], variations: [{ versions: [{ text: '', instruction: null, createdAt }], renders: [{ id: randomUUID(), seed: 0, files: [{ file, kind: 'image', name: file }], rating: [3, 2, 3, 1, 2, 3, 2, 1, 3][i], count: 1, seedMode: 'random', overrides: {}, createdAt }] }] });
+  history.unshift({ id, createdAt, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: titles[i], variations: [{ versions: [{ text: '', instruction: null, createdAt }], renders: [{ id: randomUUID(), seed: 0, files: [{ file, kind: 'image', name: file }], rating: [3, 4, 0, 1, 2, 3, 2, 1, 4][i], count: 1, seedMode: 'random', overrides: {}, createdAt }] }] });
 }
 // Approved sample videos only: no source prompts or personal file names.
 for (const [name, title] of [['film-fisherman', 'Fisherman at the harbor'], ['wan-fisherman-moves', 'A moment on the dock'], ['ltx-woman-pier', 'An evening by the sea']]) {

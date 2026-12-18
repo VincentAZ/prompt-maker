@@ -149,8 +149,8 @@ body.as-open:not(.as-over) main { margin-left: var(--sidebar-w); }
 .btn.glass, .going-left { color: var(--on-media); }
 .rt-next:hover, .rt-pick.on { color: var(--on-media); }
 .rate-bar { --star: var(--media-star); }
-.rate-bar button, .rate-bar:hover button { color: var(--media-dim); }
-.rate-bar button.on, .rate-bar button:hover, .rate-bar button:has(~ button:hover) { color: var(--star); }
+.rate-bar button { color: var(--media-dim); }
+.rate-bar:not(:has(button:hover)) button.on, .rate-bar button:hover, .rate-bar .star:has(~ .star:hover) { color: var(--star); }
 .take-head { background: var(--panel-2); }
 .take .prompt-text { font-family: var(--font); color: var(--text); background: var(--panel); }
 .take .word-count { color: var(--muted); }

@@ -175,7 +175,19 @@ fieldset legend { padding: 0 6px; }
   display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--radius-md);
   background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow);
 }
-.llm-menu > input { width: 100%; }
+.llm-search { display: flex; gap: 8px; }
+.llm-search input { flex: 1; min-width: 0; }
+.llm-search button { white-space: nowrap; }
+.llm-menu { max-height: calc(100dvh - 80px); overflow-y: auto; }
+.llm-list { min-height: min(100px, 20dvh); }
+.llm-actions { display: flex; flex-direction: column; align-items: end; gap: 6px; align-self: start; }
+.llm-actions > span { display: flex; gap: 9px; }
+.llm-hide { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 6px; background: none; padding: 4px 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.llm-hide:hover, .llm-hide:focus-visible { background: var(--panel-3); color: var(--text); }
+@media (max-width: 440px) {
+  .llm-list [role="option"] { flex-wrap: wrap; }
+  .llm-actions { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+}
 .llm-sort { display: flex; align-items: end; gap: 8px; padding-top: 1px; }
 .llm-sort label { display: flex; flex: 1; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .llm-sort select { width: 100%; padding: 7px 32px 7px 10px; font-size: 13px; }
@@ -1663,15 +1675,24 @@ body.reel-full .view { animation: none; } /* (an animated parent would hold the 
 .rate-slot { position: absolute; right: 6px; bottom: calc(6px + var(--cap-h, 0px)); z-index: 1; }
 .rate-bar { display: flex; padding: 2px 4px; border-radius: 999px; background: color-mix(in srgb, var(--media-bg) 72%, transparent); backdrop-filter: blur(6px); }
 .rate-bar button { width: 28px; height: 28px; padding: 0; border: 0; background: none; color: color-mix(in srgb, var(--hot) 45%, transparent); font-size: 17px; line-height: 1; cursor: pointer; transition: color 0.1s, transform 0.1s; }
-.rate-bar button.on { color: var(--star); }
-.rate-bar:hover button { color: color-mix(in srgb, var(--hot) 45%, transparent); }
-.rate-bar button:hover, .rate-bar button:has(~ button:hover) { color: var(--star); } /* the star under the mouse and the ones before it */
+.rate-bar .symbol:not(.on):not(:hover) { opacity: .55; filter: grayscale(1); }
 .rate-bar button:hover { transform: scale(1.2); }
 .rate-bar button:focus-visible { outline: 2px solid var(--star); outline-offset: -2px; border-radius: 6px; }
-/* Not rated yet: the stars show on hover (always on touch screens) */
-.reel-cell[data-rating="0"] .rate-bar { opacity: 0; transition: opacity 0.15s; }
-.reel-cell[data-rating="0"]:hover .rate-bar, .reel-cell[data-rating="0"] .rate-bar:focus-within { opacity: 1; }
-@media (hover: none) { .reel-cell[data-rating="0"] .rate-bar { opacity: 1; } }
+/* At rest, show just the saved mark. Hover or keyboard focus reveals all five choices. */
+.rate-slot { max-width: calc(100% - 12px); }
+.rate-slot .rate-bar button { min-width: 0; }
+.rate-slot::after { content: attr(data-mark); position: absolute; right: 0; bottom: 0; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--media-bg) 76%, transparent); color: var(--media-star); font-size: 16px; line-height: 1.3; white-space: nowrap; pointer-events: none; }
+.rate-slot[data-mark=""]::after { display: none; }
+@media not (pointer: coarse) {
+  .reel-cell:not(:hover) .rate-slot:not(:has(:focus-visible)) .rate-bar { opacity: 0; }
+  .reel-cell:hover .rate-slot::after, .rate-slot:has(:focus-visible)::after { display: none; }
+}
+@media (pointer: coarse) { .rate-slot::after { display: none; } }
+@container (max-width: 125px) {
+  .rate-slot { right: 2px; max-width: calc(100% - 4px); }
+  .rate-slot .rate-bar button { font-size: min(16px, 15cqw); }
+  .rate-slot::after { font-size: min(15px, 18cqw); padding-inline: 4px; }
+}
 /* 🙈 hide from Your renders: top right, on hover (always while looking at the hidden ones) */
 .rt-hide { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 3px 8px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--white); background: color-mix(in srgb, var(--black) 60%, transparent); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
 .rt-hide:hover { background: color-mix(in srgb, var(--black) 80%, transparent); }

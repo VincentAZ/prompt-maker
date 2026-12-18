@@ -946,7 +946,7 @@ async function servicesStatus() {
 // ---------- Brains ----------
 
 // What the app knows about a Brain beyond LM Studio's facts (see store.getBrainNotes).
-const brainView = (n = {}) => ({ systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
+const brainView = (n = {}) => ({ systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, hiddenInPicker: n.hiddenInPicker === true, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
 
 // Quick check: a short test of one Brain on this machine. It writes an image prompt and a video prompt, and looks
 // at a test image if it's a vision model. It uses the Brain's own Thinking level, so the times match Create.
@@ -2596,6 +2596,10 @@ async function route(req, res) {
     if (!body.id) throw store.httpError(400, 'Which Brain?');
     if (Object.hasOwn(body, 'systemPrompt')) return sendJson(res, 200, brainView(await store.setBrainSystemPrompt(String(body.id), body.systemPrompt)));
     if (Object.hasOwn(body, 'rating')) return sendJson(res, 200, brainView(await store.setBrainRating(String(body.id), body.rating)));
+    if (Object.hasOwn(body, 'hiddenInPicker')) {
+      if (typeof body.hiddenInPicker !== 'boolean') throw store.httpError(400, 'Choose whether to hide this Brain.');
+      return sendJson(res, 200, brainView(await store.noteBrain(String(body.id), { hiddenInPicker: body.hiddenInPicker })));
+    }
     // 📌 Keep this Brain for a model, or let it go: { keep: { model, on } }.
     if (Object.hasOwn(body, 'keep')) return sendJson(res, 200, brainView(await store.setBrainKept(String(body.id), body.keep?.model, body.keep?.on !== false)));
     return sendJson(res, 200, brainView(await store.setBrainThinking(String(body.id), body.thinking || '')));
@@ -3063,12 +3067,11 @@ async function route(req, res) {
     return sendJson(res, 200, await store.withPresentFiles(await store.updateHistory(match[1], e => {
       const r = e.variations.flatMap(v => v.renders || []).find(x => x.id === match[2]);
       if (!r) throw store.httpError(404, 'Render not found.');
-      // How good it is: 1 pretty good, 2 very good, 3 excellent, 0 not rated. (Renders saved before ratings
-      // have favorite: true, which counts as excellent until they're rated.)
-      const rating = typeof body.rating === 'number' ? body.rating : typeof body.favorite === 'boolean' ? (body.favorite ? 3 : 0) : null;
-      if (rating != null) {
-        if (![0, 1, 2, 3].includes(rating)) throw store.httpError(400, 'A rating is 0 (none), 1, 2 or 3.');
-        if (rating) r.rating = rating; else delete r.rating;
+      // Zero is an explicit rating. Clearing removes the field, as it did before the five-point scale.
+      if (Object.hasOwn(body, 'rating') || typeof body.favorite === 'boolean') {
+        const rating = Object.hasOwn(body, 'rating') ? body.rating : (body.favorite ? 3 : null);
+        if (rating !== null && ![0, 1, 2, 3, 4].includes(rating)) throw store.httpError(400, 'Choose a rating from 0 to 4 or clear it.');
+        if (rating === null) delete r.rating; else r.rating = rating;
         delete r.favorite;
       }
       // Kept out of 🎞 Your renders (it stays everywhere else).

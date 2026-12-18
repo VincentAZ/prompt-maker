@@ -65,7 +65,10 @@
       <select id="llmSelect" aria-label="Brain that writes the prompts" hidden></select>
       <button type="button" id="llmPick" class="llm-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="llmMenu"><span id="llmPickName"></span></button>
       <div id="llmMenu" class="llm-menu" role="dialog" aria-label="Pick the Brain" hidden>
-        <input id="llmSearch" type="search" placeholder="Search Brains or creators…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="llmList">
+        <div class="llm-search">
+          <input id="llmSearch" type="search" placeholder="Search Brains or creators…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="llmList">
+          <button type="button" id="llmHidden" class="btn small" aria-controls="llmList" hidden></button>
+        </div>
         <button type="button" id="brainSystemPrompt" class="btn small" aria-haspopup="dialog">System prompt</button>
         <div id="llmFilters" class="brain-filters"></div>
         <div class="llm-sort">
@@ -474,11 +477,7 @@
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
                 <div id="reelFilterOptions" class="reel-filter-options">
                 <button type="button" id="reelSession" class="chip-btn" aria-pressed="false" title="Only renders made since Prompt Maker last started">This session</button>
-                <div id="reelRated" class="filter-chips" role="group" aria-label="Filter by rating">
-                  <button type="button" class="chip-btn rated" data-stars="1" aria-pressed="false" title="Rated pretty good. Pick more than one to see them together">★</button>
-                  <button type="button" class="chip-btn rated" data-stars="2" aria-pressed="false" title="Rated very good. Pick more than one to see them together">★★</button>
-                  <button type="button" class="chip-btn rated" data-stars="3" aria-pressed="false" title="Rated excellent. Pick more than one to see them together">★★★</button>
-                </div>
+                <div id="reelRated" class="filter-chips" role="group" aria-label="Filter by rating"></div>
                 <select id="reelModel" class="reel-model" aria-label="Filter by model"></select>
                 <div id="reelFine" class="reel-fine">
                 <div id="reelWhen" class="filter-chips" role="group" aria-label="When it was made">
@@ -502,7 +501,7 @@
                 <button type="button" id="reelNewest" class="chip-btn" title="You've dragged cards into your own order. This puts them back newest first." hidden>↺ Newest first</button>
                 </div>
               </div>
-              <p id="reelEmpty" class="reel-empty">Every render you make lands here, newest first, and stays. Rate the good ones with the stars: ★ pretty good, ★★ very good, ★★★ excellent.</p>
+              <p id="reelEmpty" class="reel-empty">Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.</p>
               <div id="reelGrid" class="reel-grid"></div>
               <div id="reelMore" class="reel-more" aria-hidden="true"></div>
               <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelDownload" class="btn small" title="Saves them in your Downloads folder: one as it is, several as one .zip">⬇ Download</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>

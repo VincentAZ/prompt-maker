@@ -52,7 +52,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.
 - **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and join them. The film above is four of these.
 - **A voice for your character.** Describe a voice in plain words, hear it, keep it by name and have your character say a line in a video.
-- **Your best work stays findable.** Library holds your artwork: rate it with stars, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them in one .zip. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
+- **Your best work stays findable.** Library holds your artwork: rate it from 💀 to 💎, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them in one .zip. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
 - **A creative partner when you need one.** Open **Ask** for an Assistant that looks at your renders, helps you choose, plans a task of several steps and ticks it off, can run a batch, and turns a script of scenes into a shot list you check on the Jobs page, then makes the stills, the clips and the film while you do other things. It starts closed and remembers your preference. On small screens, **Create / Results** keeps your work one click away, including beside Ask on a laptop.
 - **Several pictures at once.** A workflow that takes more than one picture (a person and a place with Krea 2 Character, pictures to combine with Qwen Image Edit, two views of the same person for MiniMax H3 Reference) gives **Add an image** a named slot per picture.
 - **Runs on your own computer.** No account, no telemetry. It talks only to your own LM Studio and ComfyUI, so your client's unreleased work stays on your machine. The one exception is a Cloud Brain you add yourself, with your own key, and it asks before using it.
@@ -64,6 +64,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.99.0 — Two new render ratings.** Choose **💀 Total shit** (0) or **💎 REALLY Excellent** (4) alongside the usual one to three stars. In the full-screen viewer, press **0–4** to rate a render. Click the same rating or press the same key again to clear it. You can filter for either icon in **Your renders** and **Library**. **Not rated yet** stays separate. [See the ratings](docs/screenshots/ratings.png).
+
+**Hide a Brain from the picker.** Click **Hide** below a Brain’s rating to take it out of the menu. To bring it back, click **Hidden** beside the search box and choose **Show**. Your files, ratings, pins and current Brain stay as they are. [See the Brain picker](docs/screenshots/brain-picker.png).
 
 **1.98.0 — A second graphics card takes the next render.** If your ComfyUI has GPU Routing (a second computer's graphics card, set up apart from Prompt Maker), a render you line up while this computer's card is busy no longer waits: when the other card can make it by itself, it starts there right away and its tile says which card is rendering it. Renders the other card can't make (a big video model, or one that starts from your picture) wait their turn as before, and without GPU Routing nothing changes.
 
