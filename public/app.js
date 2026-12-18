@@ -1368,6 +1368,7 @@ const savedBrainSortDirection = (key, sort) => {
 };
 let llmSortDirection = savedBrainSortDirection('llmSortDirection', llmSort);
 let viewingHiddenBrains = false;
+let llmSearchQuery = '';
 let llmActive = 0; // the highlighted option, picked by Enter
 
 // 0 if the Brain doesn't match the search; else higher for better matches. Every word typed must appear in its
@@ -1644,10 +1645,10 @@ async function setBrainHidden(id, hiddenInPicker) {
 // 🗑 on a Brain's row: its file off this computer's disk (only for an LM Studio on this computer; not a cloud Brain).
 const canDeleteBrain = m => Boolean(m?.id && !m.cloud && state.llmOk && isLocalLmsUrl(state.settings?.lmStudioUrl || ''));
 const llmDeleteButton = m => (canDeleteBrain(m) ? `<button type="button" tabindex="-1" class="llm-del" data-del aria-label="Delete ${esc(m.name)} from this computer" title="Delete from this computer${m.sizeBytes ? `: ${sizeLabel(m.sizeBytes)} of your disk free again` : ''}">🗑</button>` : '');
-async function deleteBrainInMenu(btn) {
-  const m = llmById(btn.closest('[role="option"]')?.dataset.id);
-  if (!m) return;
-  if ((state.busy || state.chainActive || state.batchRun) && (m.loaded || selectedLlm()?.id === m.id)) return toast(`Hold on, ${brainDisplayName(m)} is still writing. Stop it or wait.`, true);
+async function confirmBrainDelete(id) {
+  const m = llmById(id);
+  if (!canDeleteBrain(m)) return;
+  if (state.brainCheck?.id === id || ((state.busy || state.chainActive || state.batchRun) && (m.loaded || selectedLlm()?.id === id))) return toast(`Hold on, ${brainDisplayName(m)} is still writing. Stop it or wait.`, true);
   closeLlmMenu({ focus: false });
   try {
     const { items } = await api(`/api/brains/files?id=${encodeURIComponent(m.id)}`);
@@ -1711,7 +1712,7 @@ function renderLlmMenu() {
   const search = $('#llmSearch');
   if (viewingHiddenBrains && !hidden.length) {
     viewingHiddenBrains = false;
-    search.value = '';
+    search.value = llmSearchQuery;
     llmActive = 0;
   }
   $('#llmHidden').hidden = !hidden.length;
@@ -1758,7 +1759,7 @@ function setLlmActive(i, scroll = true) {
 
 function openLlmMenu() {
   viewingHiddenBrains = false;
-  $('#llmSearch').value = '';
+  $('#llmSearch').value = llmSearchQuery;
   $('#llmMenu').hidden = false;
   $('#llmPick').setAttribute('aria-expanded', 'true');
   llmActive = 0;
@@ -1789,12 +1790,13 @@ $('#llmKept').addEventListener('click', () => {
 });
 $('#llmHidden').addEventListener('click', () => {
   viewingHiddenBrains = !viewingHiddenBrains;
-  $('#llmSearch').value = '';
+  $('#llmSearch').value = viewingHiddenBrains ? '' : llmSearchQuery;
   llmActive = 0;
   renderLlmMenu();
   $('#llmSearch').focus();
 });
-$('#llmSearch').addEventListener('input', () => {
+$('#llmSearch').addEventListener('input', e => {
+  if (!viewingHiddenBrains) llmSearchQuery = e.target.value;
   llmActive = 0;
   renderLlmMenu();
 });
@@ -1827,7 +1829,7 @@ $('#llmList').addEventListener('click', e => {
   const star = e.target.closest('button[data-rate]');
   if (star) return rateLlmInMenu(star);
   const del = e.target.closest('button[data-del]');
-  if (del) return deleteBrainInMenu(del);
+  if (del) return confirmBrainDelete(del.closest('[role="option"]').dataset.id);
   const el = e.target.closest('[role="option"]');
   if (el) pickLlm(el.dataset.id);
 });
@@ -7071,6 +7073,7 @@ function brainCard(m, fit, model, inUse, q = '') {
         ${m.id === inUse ? '' : '<button type="button" class="btn small" data-act="use">▶ Use</button>'}
         ${checking ? '<button type="button" class="btn small" data-act="stop">■ Stop</button>'
           : `<button type="button" class="btn small" data-act="check" title="Loads it in LM Studio (unloading the model there now), writes an image and a video prompt${m.vision !== false ? ' and looks at a test image' : ''}"${state.brainCheck ? ' disabled' : ''}>⚡ Quick check</button>`}
+        ${canDeleteBrain(m) ? `<button type="button" class="btn small danger" data-act="delete" aria-label="Delete ${esc(m.name)} from this computer" aria-haspopup="dialog">🗑 Delete</button>` : ''}
       </span>
     </div>
     <div class="brain-picks">
@@ -7136,6 +7139,7 @@ $('#brainsPane').addEventListener('click', e => {
   } else if (b.dataset.act === 'system-prompt') openSystemPrompt('brain', llmById(id));
   else if (b.dataset.act === 'check') quickCheck(id);
   else if (b.dataset.act === 'stop') stopQuickCheck();
+  else if (b.dataset.act === 'delete') confirmBrainDelete(id);
 });
 // The sizes the Room menu offers (tokens), up to what the Brain can take.
 const ROOM_SIZES = [4096, 8192, 16384, 32768, 65536, 131072];

@@ -4173,6 +4173,7 @@ esac
     eq(await value('#llmSelect'), 'mock/vision-8b', 'the selected Brain remains in use');
     eq(await count(current), 0, 'also gone from In use');
     await click('#llmFilters [data-trait="loaded"]');
+    await type('#llmSearch', 'vision');
     await click('#llmHidden');
     eq(await count('#llmList [role="option"]'), 2, 'Hidden ignores picker filters');
     await type('#llmSearch', 'thinker');
@@ -4183,6 +4184,7 @@ esac
     await viewport(390, 844, true);
     await click('#llmPick');
     eq(await text('#llmHidden'), 'Hidden (1)', 'reopening starts in the normal menu');
+    eq(await value('#llmSearch'), 'vision', 'searching Hidden leaves the main search as it was');
     assert(await js('["#llmMenu", "#llmList"].every(s => document.querySelector(s).scrollWidth <= document.querySelector(s).clientWidth)'), 'fits a phone screen');
     await shot('brain-picker-phone');
     await click('#llmHidden');
@@ -4191,6 +4193,7 @@ esac
     assert(!(await visible('#llmHidden')), 'last restore returns to the picker');
     await viewport(1440, 900);
     await click('#llmFilters [data-all]');
+    await type('#llmSearch', '');
     eq(await count(thinker + ' [data-keep][aria-pressed=true]'), 1, 'pin preserved');
     eq(await count(thinker + ' [data-rate="2"].on'), 1, 'rating preserved');
     await click(thinker + ' [data-keep]');
@@ -4220,6 +4223,11 @@ esac
 
     // words in any order, arrow keys move the highlight
     await click('#llmPick');
+    eq(await value('#llmSearch'), 'think', 'the search stays after picking and reopening');
+    eq(await count('#llmList [role="option"]'), 1, 'the reopened list is still filtered');
+    await press('Escape');
+    await click('#llmPick');
+    eq(await value('#llmSearch'), 'think', 'Escape also preserves the search');
     await type('#llmSearch', '8b vision');
     eq(await js('[...document.querySelectorAll("#llmList [role=option]")].map(o => o.dataset.id).join()'), 'mock/vision-8b', 'every word must match');
     assert((await text('#llmList [role="option"] .brain-size')).includes('6.2 GB') && await js('Boolean(document.querySelector("#llmList [role=option] .brain-size .fit-dot.ok"))'), `its size, with a green dot: it fits the 24 GB card: ${await text('#llmList [role="option"] .d')}`);
@@ -4239,6 +4247,7 @@ esac
     await click('#llmRefresh');
     await toastText('models found in LM Studio');
     await click('#llmPick');
+    await type('#llmSearch', '');
     await choose('#llmSort', 'recent');
     eq(await js('[...document.querySelectorAll("#llmList .grp")].map(g => g.textContent).join("|")'), 'In use|Last used|Not used yet', 'the Brain in use on top, then grouped by use');
     eq(await js('document.querySelector("#llmList .grp + [role=option]").dataset.id'), 'mock/vision-8b', 'in use: the current Brain');
@@ -6578,7 +6587,7 @@ esac
     await click('.tabs button[data-view="create"]');
   });
 
-  await test('🗑 in the Brain menu: a Brain you no longer need goes from the disk, with the file that lets it see', async () => {
+  await test('🗑 in the Brain menu and on the Brains page: delete a Brain and the file that lets it see', async () => {
     const dir = path.join(lmsHome, 'models', 'example', 'Spare-GGUF'); // LM Studio's models folder (no settings.json: its own)
     const file = path.join(dir, 'Spare-Q4_K_M.gguf');
     const seer = path.join(dir, 'mmproj-Spare-f16.gguf');
@@ -6588,6 +6597,7 @@ esac
     await fs.writeFile(lmsListed, JSON.stringify([{ type: 'llm', modelKey: 'mock/spare', path: 'example/Spare-GGUF/Spare-Q4_K_M.gguf' }]));
     addModel({ key: 'mock/spare', display_name: 'Mock Spare 4B', publisher: 'Example Studio', type: 'llm', size_bytes: 2_500_000, capabilities: { vision: true }, loaded_instances: [], file });
     const row = 'document.querySelector(\'#llmList [data-id="mock/spare"]\')';
+    const card = '#brainList .brain[data-id="mock/spare"]';
     const dlg = 'document.querySelector("#modelDeleteDlg")';
     const search = async () => {
       if (await js('document.querySelector("#llmMenu").hidden')) await click('#llmPick');
@@ -6613,14 +6623,18 @@ esac
       const refused = await js(`fetch("/api/brains/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "mock/spare", paths: [${q(path.join(tmp, 'settings.json'))}] }) }).then(async r => [r.status, (await r.json()).error])`);
       assert(refused[0] === 400 && refused[1].includes('leaves them alone'), `anything else is refused: ${refused[1]}`);
 
-      await search();
-      await waitFor(`${row}?.querySelector("button[data-del]")`, 'the 🗑 again');
-      await js(`${row}.querySelector("button[data-del]").click()`);
-      await waitFor(`${dlg}.open`, 'asked again');
+      await click('.tabs button[data-view="brains"]');
+      await type('#brainSearch', 'Spare');
+      await click(`${card} button[data-act="delete"]`);
+      await waitFor(`${dlg}.open`, 'the Brains page opens the same confirmation');
+      eq(await text('#mdTitle'), '🗑 Delete Mock Spare 4B?', 'the card opens the dialog for its Brain');
       await click('#mdGo');
       assert((await toastText('Deleted Mock Spare 4B')).includes('free again'), 'the toast says how much room came back');
       assert(!(await fileExists(file)) && !(await fileExists(seer)) && !(await fileExists(path.join(lmsHome, 'models', 'example'))), 'its files are gone, and the folders they were alone in');
       assert(await fileExists(path.join(lmsHome, 'models')), 'LM Studio\'s models folder stays');
+      await waitFor(`!document.querySelector(${q(card)})`, 'the deleted Brain disappears from the page');
+      await type('#brainSearch', '');
+      await click('.tabs button[data-view="create"]');
       await search();
       await waitFor(`!${row}`, 'and it is gone from the menu', 10000);
     } finally {

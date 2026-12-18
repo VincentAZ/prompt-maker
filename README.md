@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.99.1 — Delete from Brains and keep your Brain search.** Click **🗑 Delete** on a local Brain’s card to review its files before deleting them. The Brain picker keeps your search when you close and reopen it. [See the Brains page](docs/screenshots/brains.png).
+
 **1.99.0 — Two new render ratings.** Choose **💀 Total shit** (0) or **💎 REALLY Excellent** (4) alongside the usual one to three stars. In the full-screen viewer, press **0–4** to rate a render. Click the same rating or press the same key again to clear it. You can filter for either icon in **Your renders** and **Library**. **Not rated yet** stays separate. [See the ratings](docs/screenshots/ratings.png).
 
 **Hide a Brain from the picker.** Click **Hide** below a Brain’s rating to take it out of the menu. To bring it back, click **Hidden** beside the search box and choose **Show**. Your files, ratings, pins and current Brain stay as they are. [See the Brain picker](docs/screenshots/brain-picker.png).
