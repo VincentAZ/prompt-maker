@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.100.0 — 44 new looks, from G to X.** **Fine-tune → Look** now has 55 ways to set the camera and the light, grouped the way films are rated so you find the kind you want quickly: **G** Everyday (Cheerful, Cozy, Golden hour, Selfie…), **PG** Story (Romantic, Neon, Western, Paparazzi…), **PG-13** Bold (Glamour, Moody, Fitness…), **R** Mature (Sensual, Boudoir, Art nude…) and **X** Adult. The X group stays hidden until you tick **Show adult looks** under the looks. Click a group's heading to fold it away, and Prompt Maker remembers which ones you folded. Hover over a look to read what it does. A look only sets the camera and the light; what is in the picture is still up to your idea. Your own looks sit at the end, under **Yours**.
+
 **1.99.1 — Delete from Brains and keep your Brain search.** Click **🗑 Delete** on a local Brain’s card to review its files before deleting them. The Brain picker keeps your search when you close and reopen it. [See the Brains page](docs/screenshots/brains.png).
 
 **1.99.0 — Two new render ratings.** Choose **💀 Total shit** (0) or **💎 REALLY Excellent** (4) alongside the usual one to three stars. In the full-screen viewer, press **0–4** to rate a render. Click the same rating or press the same key again to clear it. You can filter for either icon in **Your renders** and **Library**. **Not rated yet** stays separate. [See the ratings](docs/screenshots/ratings.png).

@@ -395,6 +395,21 @@ body.narrow .create .scroll-floor { display: none; }
 .looks .chip-btn { padding: 4px 10px; font-size: 12.5px; }
 .looks .chip-btn.active { background: color-mix(in srgb, var(--m) 22%, var(--panel-2)); border-color: var(--m); color: var(--text); }
 .looks-mine { display: contents; }
+/* G Everyday, PG Story…: a heading on a line of its own above each group of looks */
+.looks-group { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 3px 0; border: 0; background: none; text-align: left; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.looks-group:hover { color: var(--text-2); }
+.looks-group b { color: var(--text-2); }
+.looks-group small { font-size: 11px; opacity: .75; }
+.looks-caret { display: inline-block; width: 12px; transition: transform .15s; }
+.looks-group[aria-expanded="false"] .looks-caret { transform: rotate(-90deg); }
+/* A folded group names the picked look when it is inside */
+.looks-pick { margin-left: 6px; letter-spacing: 0; text-transform: none; font-size: 12.5px; color: var(--text); }
+.looks-set { display: contents; }
+.looks-set[hidden] { display: none; }
+/* The X (adult) looks stay out of sight until ☐ Show adult looks is ticked, or one of them is the picked look */
+.looks.no-adult [data-adult] { display: none; }
+.check-row.look-adult { width: fit-content; margin-top: 16px; font-weight: 400; font-size: 13px; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .looks-caret { transition: none; } }
 /* Under the look chips: edit/delete for the picked own look (held in place, invisible for a built-in), then the editor
    and the memory hint, at the end so opening them moves nothing above. */
 .look-tools { display: flex; gap: 6px; margin-top: 8px; }

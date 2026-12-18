@@ -191,7 +191,7 @@ The sidebar has Workspace (**Create**, **Library**, **Saved prompts**), Your stu
 | Step | What it does |
 |---|---|
 | **Make** | Choose a creative task. Its recommended model appears in **Model**; that menu lists the models for the task you picked, to change it. The app remembers your preference, and the **Model** fold stays open or folded the way you last left it. **Animate a picture** and **Make a video** are different models: the first starts from your picture (LTX 2.3, MiniMax H3, MiniMax H3 360 Orbit), the second from your words alone (**LTX 2.3: video from words**, **MiniMax H3: video from words**). **Fine-tune → Rendering → About this model** starts folded and offers the practical guide and example ideas when you want them. |
-| **Your idea** | Your theme: short or long, casual is fine. Optional if you add an image. **Fine-tune → Look** sets how the camera and light feel: one of eleven, **No look**, or **your own** (see below). Have the exact prompt already? **Prompt options → Use my own prompt, word for word** sends it as it is, with no Brain (the Look steps aside). Under it, select any of your named prompt sets to guide the Brain. |
+| **Your idea** | Your theme: short or long, casual is fine. Optional if you add an image. **Fine-tune → Look** sets how the camera and light feel: one of 55 grouped from G to X, **No look**, or **your own** (see below). Have the exact prompt already? **Prompt options → Use my own prompt, word for word** sends it as it is, with no Brain (the Look steps aside). Under it, select any of your named prompt sets to guide the Brain. |
 | **Add an image** | Drop, paste (`Ctrl+V`) or browse. A picture that keeps how it was made shows **📜 Recipe inside** (see [Make it again from a picture or video](#make-it-again-from-a-picture-or-video)). **More than one picture:** when the workflow picked in Fine-tune → Rendering takes several (a person and a place, pictures to combine), Add an image grows a slot per picture under the first, each named by the workflow (**Person**, **Another picture**…) and marked *needed* or *optional*: ＋ Add, Library, Replace, Remove, or drop a picture straight onto the slot. A workflow can take as many pictures as its model does (MiniMax H3 Image Edit: 16; MiniMax H3 Reference: 9; Qwen Image Edit: 3): the slots you filled or need show, plus one empty slot for the next, which says how many the workflow takes in all. Pick or drop several pictures at once on that slot and they fill it and the ones after it. Removing a picture moves the ones after it up, so they stay numbered in order. A workflow that came with Prompt Maker and now takes more pictures than the copy you have updates itself the next time it loads, keeping your settings and LoRAs. The Brain sees every picture and is told which is which; the render uploads them all, and an optional slot left empty is simply left out of the workflow. On a model that works from words alone (the **video from words** ones) this step is greyed out and says **No image**: nothing can be dropped, and a picture you already added is set aside, not sent, until you pick a model that takes one. Otherwise:  Click the image to see it full screen (click again for actual size). Picking from your Library? Each picture shows its stars, so a good one is easy to spot; drag the 🔍 slider for bigger thumbnails, or hit a tile's 🔍 to look closer. Then choose how to use it (below). On a character-animation model (Wan Animate 2) this step is **Character & motion**: the image is your character, and a **🕺 motion video** goes under it (see [Character animation](#character-animation-wan-animate-2)). |
 | **Output choices** | Choose **Shape** from one menu with every supported ratio, then pick the size, video duration and number of takes. **Size** lists sizes in the picked shape, from Small (about half a megapixel) through Medium, Large and Extra large to Huge (about four), with HD, Full HD, 2K and 4K by name; it starts on the model's usual size and follows the shape. For MOSS Image, Dirty-Moss, Nemotron Image, MiniMax H3 Image and its Edit model, **★ Recommended** is the first size, under its own heading (*OpenMOSS recommends*), and it is the only size word that means "use this one". The app chooses a preset in the maker’s range close to the model’s usual pixel count for your shape. For a square on Dirty-Moss, that’s **1280×1280**. Changing Shape while using the recommendation selects the new shape’s recommendation. You can also pick another size and keep it across restarts. The **★ Use recommended** button under those controls shows the dimensions you can switch back to in one click. A warning explains when a size is outside the maker’s range. For MiniMax H3 Image’s bundled workflow, smaller exports show a note explaining that the workflow draws the image larger and shrinks it. **✎ Type your own size…** at the bottom takes any width × height; **✓ Use** keeps it in that model's Size menu (the last twelve, in your data folder, so after a reboot and in any browser too). Pick it and **✕ Forget** takes it out. Your choices (shape, size, duration, and in Fine-tune → Writing prompt length and how imaginative) are kept per model in the data folder too, so the app window, a browser tab and every restart open on what you picked last. |
 | **Fine-tune** | A wider dialog keeps detailed choices out of the setup column. **Rendering** holds workflow, sampler, seed, LoRAs, auto-render, renders per take and batches. **Look** sets camera and light. **Writing** sets prompt length and creativity, with a link to Chains. Changes are kept as you make them; **Done** or Escape returns to your creation. |
@@ -229,21 +229,96 @@ The sidebar has Workspace (**Create**, **Library**, **Saved prompts**), Your stu
 | 🎬 **Animate** | Image-to-video (video models only) | Treats the image as the first frame and describes the motion, camera and sound from there. |
 | 🧍 **Character** / **New scene** | Character animation (Wan Animate 2), or a person in a new picture (Krea 2 Character, where it's called **New scene**, next to **Recreate**) | The generator gets the image as the character to animate. The prompt describes how it looks exactly as it is, and where it is. It's the only way those models use an image, so there's nothing to pick. |
 
-**🎥 Look** (under the theme) is how the camera and the light feel: how close, from which angle, what kind of light. **✨ Brain picks** (the default) lets the Brain choose them for your theme's mood. Or pick one, and every take is built on it:
+**🎥 Look** (under the theme) is how the camera and the light feel: how close, from which angle, what kind of light. **✨ Brain picks** (the default) lets the Brain choose them for your theme's mood. Or pick one of the 55, and every take is built on it. They are grouped the way films are rated, from **G** (fine for everyone) to **X** (explicit, for adults), so you find the kind you want quickly. A look only sets the camera and the light: what is in the picture is still up to your idea.
+
+**Fold the groups you don't use.** Click a group's heading (**▾ G Everyday**) to fold it to one line, and again to unfold it; Prompt Maker remembers which are folded. A folded group still names the look you picked when it is inside.
+
+**The X group is hidden until you ask for it.** Tick **Show adult looks** under the looks to add it; untick it and it is gone again (a picked adult look goes back to **✨ Brain picks**). It is off when you first install Prompt Maker, and the ✦ assistant only offers those looks while it is on.
+
+**G · Everyday** (fine for everyone)
 
 | Look | What you get |
 |---|---|
 | 🪟 **Natural** | Like a real photo: eye level, soft window light, the background softly blurred. |
-| 🕯️ **Intimate** | Close and quiet: a tight shot, the background melting away, soft light from the side. |
-| ⚡ **Powerful** | Larger than life: the camera looks up, strong light from behind outlines the subject. |
-| 🌫️ **Lonely** | Small in a big world: a wide shot, lots of empty space, cool dim light. |
-| 🫣 **Suspense** | Something's wrong: a tilted frame, half hidden, deep shadows. |
-| 👻 **Horror** | Dread: dark, centered, flickering light, light from below. |
-| 🕵️ **Noir** | An old detective film: black and white, hard light, blind-stripe shadows, smoke. |
+| 🌞 **Cheerful** | Bright and happy: even daylight, clean strong colors. |
+| 🧸 **Playful** | Fun and bouncy: seen from a child's height, bold colors, a lively camera. |
+| ☕ **Cozy** | Warm and snug: close, lamp or firelight, amber tones. |
+| 🌅 **Golden hour** | Just before sunset: the low sun behind the subject, warm glow, long shadows. |
+| 🌸 **Fresh** | Light and airy: very bright, pastel colors, white surroundings. |
+| 🕊️ **Peaceful** | Calm and still: a wide balanced frame, soft even light. |
+| 🎞️ **Nostalgic** | Like an old photo: faded colors, soft grain, a warm tint. |
 | ☁️ **Dreamy** | Soft and glowing: hazy focus, warm light from behind, pastel colors. |
-| 📷 **Gritty** | Raw and real: handheld, only the light that's there, every detail and flaw. |
+| 🪄 **Magical** | A fairy tale: glowing light from behind, sparkles in the air, storybook colors. |
 | 🏔️ **Epic** | Huge and grand: very wide, everything sharp, hazy light from behind. |
-| 💎 **Luxury** | A polished ad: studio light, gleaming highlights, perfect composition. |
+| 💎 **Luxury** | Polished ad: studio light, gleaming highlights, perfect composition. |
+| 🛍️ **Clean studio** | A plain backdrop and soft even light, no shadows: good for products. |
+| 📰 **Documentary** | Real life, watched from a distance: natural light, nobody posing. |
+| 🤳 **Selfie** | A phone held at arm's length: looking into the lens, soft light on the face. |
+
+**PG · Story** (drama and film styles)
+
+| Look | What you get |
+|---|---|
+| 🕯️ **Intimate** | Close and quiet: a tight shot, the background melting away, soft light from the side. |
+| 💘 **Romantic** | Warm and tender: soft light from behind, candles or string lights blurred. |
+| ⚡ **Powerful** | Larger than life: the camera looks up, strong light from behind outlines the subject. |
+| 🌫️ **Lonely** | Small in a big world: wide shot, lots of empty space, cool dim light. |
+| 🌧️ **Melancholy** | Sad and gray: rainy window light, washed-out blues. |
+| 🔮 **Mysterious** | What is out there? Fog, silhouettes, faces half in shadow. |
+| 🫣 **Suspense** | Something's wrong: a tilted frame, half hidden, deep shadows. |
+| 🕵️ **Noir** | Old detective film: black and white, hard light, blind-stripe shadows, smoke. |
+| 🎬 **Blockbuster** | A big cinema film: widescreen, teal and orange, streaks of light. |
+| 💥 **Action** | Fast and close: a tilted low angle, sharp frozen motion, a racing camera. |
+| 🚀 **Sci-fi** | The future: cool clean light, mirror-like surfaces, a centered frame. |
+| 🌃 **Neon** | A city at night: pink and blue signs, wet streets, reflections. |
+| 🤠 **Western** | Dusty and sunbaked: a huge landscape, harsh sun, a close-up on the eyes. |
+| 📼 **Retro tape** | An 80s home video: soft picture, bleeding colors, a camcorder zoom. |
+| 🎤 **Stage** | A concert: spotlights through haze, colored light, a dark crowd. |
+| 👗 **Fashion** | A magazine shoot: head to toe, bold light, a strong pose. |
+| 📸 **Paparazzi** | A candid caught by a harsh flash: unposed, hard shadows, a dark background. |
+
+**PG-13 · Bold** (edgy and glamorous)
+
+| Look | What you get |
+|---|---|
+| 💄 **Glamour** | Movie-star beauty: glowing skin, a shine on the hair, a dark background. |
+| 😏 **Flirty** | Playful and warm: close, sunlit, a glance over the shoulder. |
+| 😈 **Rebel** | Rough and loud: hard flash, a tilted frame, heavy grain. |
+| 🖤 **Moody** | Dark and quiet, in color: one soft light, most of the picture in shadow. |
+| 📷 **Gritty** | Raw and real: handheld, only the light that's there, every detail and flaw. |
+| 🏖️ **Beach** | Sun and sea: bright sunlight, sparkling water, sunlit skin. |
+| 💪 **Fitness** | Strength: hard light from the side shows every muscle, a dark gym. |
+| 😰 **Claustrophobic** | Trapped and sweating: very tight shots, hard light from above, a shaky camera. |
+| 👻 **Horror** | Dread: dark, centered, flickering light, light from below. |
+
+**R · Mature** (sensual, for adults)
+
+| Look | What you get |
+|---|---|
+| 🌹 **Sensual** | Slow and close: skin and small details, low warm light. |
+| 🛏️ **Boudoir** | A bedroom portrait: soft window light through thin curtains. |
+| 🗿 **Art nude** | The body as sculpture: black and white, one soft light, shape and shadow. |
+| 💋 **Pin-up** | A retro poster: bright studio light, candy colors, a playful pose. |
+| 📖 **Centerfold** | A glossy magazine spread: head to toe, lying down, polished skin. |
+| 🍸 **After dark** | Late at night: red and amber lamps, silhouettes, smoke, mirrors. |
+| 🥵 **Steamy** | Steam and wet skin: hazy light from behind, a tight frame. |
+
+**X · Adult** (explicit, for adults; shown once **Show adult looks** is ticked)
+
+| Look | What you get |
+|---|---|
+| 🔞 **Erotic** | Close on the body: low warm light, nothing softened or hidden. |
+| 👁️ **POV** | Through your own eyes: up close, looking straight at you. |
+| 📹 **Homemade** | A phone in a bedroom: lamp light, imperfect framing. |
+| 🎥 **Adult studio** | An adult film set: bright even light so everything shows. |
+| 🔍 **Up close** | As close as it gets: bright flat light, every detail sharp. |
+| ⛓️ **Fetish** | One hard spotlight in the dark: red light, a shine on latex and leather. |
+| 🚪 **Voyeur** | Watching unseen: through a door gap, a curtain or a mirror. |
+
+And one that is not a look:
+
+| Look | What you get |
+|---|---|
 | 🚫 **No look** | Nothing of the Brain's own: the camera and light are only what your theme or image says. |
 
 On a video model the look also picks the camera's move (a slow push in for Intimate, handheld for Gritty, a drone reveal for Epic). Anything your theme says about the camera or light still wins. The look is remembered, saved with each prompt (Saved prompts shows it on the card), and the ✦ assistant can set it too.

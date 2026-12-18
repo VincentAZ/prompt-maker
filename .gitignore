@@ -10,6 +10,13 @@ __pycache__/
 .claude/
 user_feedback/
 
+# Prompt sets and prompt collections are personal data: they live in the data folder
+# (~/.local/share/prompt-maker: settings.json and Prompts/), never in the app folder
+/Prompts/
+/prompt-sets/
+*_Prompts.txt
+*.promptset.json
+
 # Built packages and what they fetch
 /dist/
 /packaging/deb/cache/

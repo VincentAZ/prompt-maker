@@ -313,23 +313,85 @@
           <div id="tuneLookPane" data-tune-pane="look" role="tabpanel" aria-labelledby="tuneLook" hidden>
             <div class="studio-look">
             <details class="look-options" open><summary>Camera &amp; light <span id="chosenLook">Automatic</span></summary>
-            <div class="looks" id="lookRow" role="radiogroup" aria-label="Look: how the camera and light feel">
+            <div class="looks no-adult" id="lookRow" role="radiogroup" aria-label="Look: how the camera and light feel">
               <span class="looks-label" title="How the camera and the light feel: how close, from which angle, what kind of light">🎥 <b>Look</b></span>
               <button type="button" class="chip-btn" role="radio" data-value="" title="The Brain picks the camera and light that suit your theme">✨ Brain picks</button>
               <button type="button" class="chip-btn" role="radio" data-value="none" title="No camera, lens or light of the Brain's own: only what your theme or image says">🚫 No look</button>
-              <button type="button" class="chip-btn" role="radio" data-value="natural" title="Like a real photo: eye level, soft window light, the background softly blurred">🪟 Natural</button>
-              <button type="button" class="chip-btn" role="radio" data-value="intimate" title="Close and quiet: a tight shot, the background melting away, soft light from the side">🕯️ Intimate</button>
-              <button type="button" class="chip-btn" role="radio" data-value="powerful" title="Larger than life: the camera looks up, strong light from behind outlines the subject">⚡ Powerful</button>
-              <button type="button" class="chip-btn" role="radio" data-value="lonely" title="Small in a big world: wide shot, lots of empty space, cool dim light">🌫️ Lonely</button>
-              <button type="button" class="chip-btn" role="radio" data-value="suspense" title="Something's wrong: a tilted frame, half hidden, deep shadows">🫣 Suspense</button>
-              <button type="button" class="chip-btn" role="radio" data-value="horror" title="Dread: dark, centered, flickering light, light from below">👻 Horror</button>
-              <button type="button" class="chip-btn" role="radio" data-value="noir" title="Old detective film: black and white, hard light, blind-stripe shadows, smoke">🕵️ Noir</button>
-              <button type="button" class="chip-btn" role="radio" data-value="dreamy" title="Soft and glowing: hazy focus, warm light from behind, pastel colors">☁️ Dreamy</button>
-              <button type="button" class="chip-btn" role="radio" data-value="gritty" title="Raw and real: handheld, only the light that's there, every detail and flaw">📷 Gritty</button>
-              <button type="button" class="chip-btn" role="radio" data-value="epic" title="Huge and grand: very wide, everything sharp, hazy light from behind">🏔️ Epic</button>
-              <button type="button" class="chip-btn" role="radio" data-value="luxury" title="Polished ad: studio light, gleaming highlights, perfect composition">💎 Luxury</button>
-              <span id="lookMine" class="looks-mine"></span>
-              <button type="button" id="lookAdd" class="chip-btn" title="Describe your own camera and light once, and keep it as a look">＋ Your own look…</button>
+              <button type="button" class="looks-group" data-fold="g" aria-expanded="true" aria-controls="looks-g" title="Fine for everyone. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>G</b> Everyday <small>15</small><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-g" data-set="g">
+                <button type="button" class="chip-btn" role="radio" data-value="natural" title="Like a real photo: eye level, soft window light, the background softly blurred">🪟 Natural</button>
+                <button type="button" class="chip-btn" role="radio" data-value="cheerful" title="Bright and happy: even daylight, clean strong colors">🌞 Cheerful</button>
+                <button type="button" class="chip-btn" role="radio" data-value="playful" title="Fun and bouncy: seen from a child's height, bold colors, a lively camera">🧸 Playful</button>
+                <button type="button" class="chip-btn" role="radio" data-value="cozy" title="Warm and snug: close, lamp or firelight, amber tones">☕ Cozy</button>
+                <button type="button" class="chip-btn" role="radio" data-value="golden" title="Just before sunset: the low sun behind the subject, warm glow, long shadows">🌅 Golden hour</button>
+                <button type="button" class="chip-btn" role="radio" data-value="fresh" title="Light and airy: very bright, pastel colors, white surroundings">🌸 Fresh</button>
+                <button type="button" class="chip-btn" role="radio" data-value="peaceful" title="Calm and still: a wide balanced frame, soft even light">🕊️ Peaceful</button>
+                <button type="button" class="chip-btn" role="radio" data-value="nostalgic" title="Like an old photo: faded colors, soft grain, a warm tint">🎞️ Nostalgic</button>
+                <button type="button" class="chip-btn" role="radio" data-value="dreamy" title="Soft and glowing: hazy focus, warm light from behind, pastel colors">☁️ Dreamy</button>
+                <button type="button" class="chip-btn" role="radio" data-value="magical" title="A fairy tale: glowing light from behind, sparkles in the air, storybook colors">🪄 Magical</button>
+                <button type="button" class="chip-btn" role="radio" data-value="epic" title="Huge and grand: very wide, everything sharp, hazy light from behind">🏔️ Epic</button>
+                <button type="button" class="chip-btn" role="radio" data-value="luxury" title="Polished ad: studio light, gleaming highlights, perfect composition">💎 Luxury</button>
+                <button type="button" class="chip-btn" role="radio" data-value="studio" title="A plain backdrop and soft even light, no shadows: good for products">🛍️ Clean studio</button>
+                <button type="button" class="chip-btn" role="radio" data-value="documentary" title="Real life, watched from a distance: natural light, nobody posing">📰 Documentary</button>
+                <button type="button" class="chip-btn" role="radio" data-value="selfie" title="A phone held at arm's length: looking into the lens, soft light on the face">🤳 Selfie</button>
+              </span>
+              <button type="button" class="looks-group" data-fold="pg" aria-expanded="true" aria-controls="looks-pg" title="Drama and film styles. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>PG</b> Story <small>17</small><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-pg" data-set="pg">
+                <button type="button" class="chip-btn" role="radio" data-value="intimate" title="Close and quiet: a tight shot, the background melting away, soft light from the side">🕯️ Intimate</button>
+                <button type="button" class="chip-btn" role="radio" data-value="romantic" title="Warm and tender: soft light from behind, candles or string lights blurred">💘 Romantic</button>
+                <button type="button" class="chip-btn" role="radio" data-value="powerful" title="Larger than life: the camera looks up, strong light from behind outlines the subject">⚡ Powerful</button>
+                <button type="button" class="chip-btn" role="radio" data-value="lonely" title="Small in a big world: wide shot, lots of empty space, cool dim light">🌫️ Lonely</button>
+                <button type="button" class="chip-btn" role="radio" data-value="melancholy" title="Sad and gray: rainy window light, washed-out blues">🌧️ Melancholy</button>
+                <button type="button" class="chip-btn" role="radio" data-value="mysterious" title="What is out there? Fog, silhouettes, faces half in shadow">🔮 Mysterious</button>
+                <button type="button" class="chip-btn" role="radio" data-value="suspense" title="Something's wrong: a tilted frame, half hidden, deep shadows">🫣 Suspense</button>
+                <button type="button" class="chip-btn" role="radio" data-value="noir" title="Old detective film: black and white, hard light, blind-stripe shadows, smoke">🕵️ Noir</button>
+                <button type="button" class="chip-btn" role="radio" data-value="blockbuster" title="A big cinema film: widescreen, teal and orange, streaks of light">🎬 Blockbuster</button>
+                <button type="button" class="chip-btn" role="radio" data-value="action" title="Fast and close: a tilted low angle, sharp frozen motion, a racing camera">💥 Action</button>
+                <button type="button" class="chip-btn" role="radio" data-value="scifi" title="The future: cool clean light, mirror-like surfaces, a centered frame">🚀 Sci-fi</button>
+                <button type="button" class="chip-btn" role="radio" data-value="neon" title="A city at night: pink and blue signs, wet streets, reflections">🌃 Neon</button>
+                <button type="button" class="chip-btn" role="radio" data-value="western" title="Dusty and sunbaked: a huge landscape, harsh sun, a close-up on the eyes">🤠 Western</button>
+                <button type="button" class="chip-btn" role="radio" data-value="retro" title="An 80s home video: soft picture, bleeding colors, a camcorder zoom">📼 Retro tape</button>
+                <button type="button" class="chip-btn" role="radio" data-value="stage" title="A concert: spotlights through haze, colored light, a dark crowd">🎤 Stage</button>
+                <button type="button" class="chip-btn" role="radio" data-value="fashion" title="A magazine shoot: head to toe, bold light, a strong pose">👗 Fashion</button>
+                <button type="button" class="chip-btn" role="radio" data-value="paparazzi" title="A candid caught by a harsh flash: unposed, hard shadows, a dark background">📸 Paparazzi</button>
+              </span>
+              <button type="button" class="looks-group" data-fold="pg13" aria-expanded="true" aria-controls="looks-pg13" title="Edgy and glamorous. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>PG-13</b> Bold <small>9</small><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-pg13" data-set="pg13">
+                <button type="button" class="chip-btn" role="radio" data-value="glamour" title="Movie-star beauty: glowing skin, a shine on the hair, a dark background">💄 Glamour</button>
+                <button type="button" class="chip-btn" role="radio" data-value="flirty" title="Playful and warm: close, sunlit, a glance over the shoulder">😏 Flirty</button>
+                <button type="button" class="chip-btn" role="radio" data-value="rebel" title="Rough and loud: hard flash, a tilted frame, heavy grain">😈 Rebel</button>
+                <button type="button" class="chip-btn" role="radio" data-value="moody" title="Dark and quiet, in color: one soft light, most of the picture in shadow">🖤 Moody</button>
+                <button type="button" class="chip-btn" role="radio" data-value="gritty" title="Raw and real: handheld, only the light that's there, every detail and flaw">📷 Gritty</button>
+                <button type="button" class="chip-btn" role="radio" data-value="beach" title="Sun and sea: bright sunlight, sparkling water, sunlit skin">🏖️ Beach</button>
+                <button type="button" class="chip-btn" role="radio" data-value="fitness" title="Strength: hard light from the side shows every muscle, a dark gym">💪 Fitness</button>
+                <button type="button" class="chip-btn" role="radio" data-value="claustrophobic" title="Trapped and sweating: very tight shots, hard light from above, a shaky camera">😰 Claustrophobic</button>
+                <button type="button" class="chip-btn" role="radio" data-value="horror" title="Dread: dark, centered, flickering light, light from below">👻 Horror</button>
+              </span>
+              <button type="button" class="looks-group" data-fold="r" aria-expanded="true" aria-controls="looks-r" title="Sensual, for adults. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>R</b> Mature <small>7</small><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-r" data-set="r">
+                <button type="button" class="chip-btn" role="radio" data-value="sensual" title="Slow and close: skin and small details, low warm light">🌹 Sensual</button>
+                <button type="button" class="chip-btn" role="radio" data-value="boudoir" title="A bedroom portrait: soft window light through thin curtains">🛏️ Boudoir</button>
+                <button type="button" class="chip-btn" role="radio" data-value="artnude" title="The body as sculpture: black and white, one soft light, shape and shadow">🗿 Art nude</button>
+                <button type="button" class="chip-btn" role="radio" data-value="pinup" title="A retro poster: bright studio light, candy colors, a playful pose">💋 Pin-up</button>
+                <button type="button" class="chip-btn" role="radio" data-value="centerfold" title="A glossy magazine spread: head to toe, lying down, polished skin">📖 Centerfold</button>
+                <button type="button" class="chip-btn" role="radio" data-value="afterdark" title="Late at night: red and amber lamps, silhouettes, smoke, mirrors">🍸 After dark</button>
+                <button type="button" class="chip-btn" role="radio" data-value="steamy" title="Steam and wet skin: hazy light from behind, a tight frame">🥵 Steamy</button>
+              </span>
+              <button type="button" class="looks-group" data-fold="x" data-adult aria-expanded="true" aria-controls="looks-x" title="Explicit, for adults. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>X</b> Adult <small>7</small><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-x" data-set="x" data-adult>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="erotic" title="Close on the body: low warm light, nothing softened or hidden">🔞 Erotic</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="pov" title="Through your own eyes: up close, looking straight at you">👁️ POV</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="homemade" title="A phone in a bedroom: lamp light, imperfect framing">📹 Homemade</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="adultstudio" title="An adult film set: bright even light so everything shows">🎥 Adult studio</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="upclose" title="As close as it gets: bright flat light, every detail sharp">🔍 Up close</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="fetish" title="One hard spotlight in the dark: red light, a shine on latex and leather">⛓️ Fetish</button>
+                <button type="button" class="chip-btn" role="radio" data-adult data-value="voyeur" title="Watching unseen: through a door gap, a curtain or a mirror">🚪 Voyeur</button>
+              </span>
+              <button type="button" class="looks-group" data-fold="yours" aria-expanded="true" aria-controls="looks-yours" title="Looks you described yourself. Click to fold or unfold"><span class="looks-caret" aria-hidden="true">▾</span><b>Yours</b><span class="looks-pick"></span></button>
+              <span class="looks-set" id="looks-yours" data-set="yours">
+                <span id="lookMine" class="looks-mine"></span>
+                <button type="button" id="lookAdd" class="chip-btn" title="Describe your own camera and light once, and keep it as a look">＋ Your own look…</button>
+              </span>
             </div>
             <div id="lookTools" class="look-tools" hidden>
               <button type="button" id="lookEdit" class="chip-btn">✎ Edit this look</button>
@@ -344,6 +406,7 @@
               <label>Camera move on video <span class="muted">(optional)</span> <input id="lkMove" spellcheck="true" maxlength="200" placeholder="e.g. a slow handheld drift" autocomplete="off"></label>
               <div class="look-editor-acts"><button type="button" id="lkSave" class="btn small primary">✓ Keep this look</button><button type="button" id="lkCancel" class="btn small">Cancel</button></div>
             </div>
+            <label class="check-row look-adult" title="Adds the X group to the looks above: camera and light for explicit, adults-only pictures and videos"><input type="checkbox" id="lookAdult"> <span>Show adult looks</span></label>
             </details>
             </div>
           </div>

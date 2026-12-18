@@ -2538,10 +2538,30 @@ function lookName(v) {
   return l ? `${l.emoji ? `${l.emoji} ` : ''}${l.name}` : '';
 }
 const lookWord = v => (v === 'none' ? 'no look' : `${lookName(v)} look`); // for summaries and the assistant
+const lookPlain = v => lookName(v).replace(/^[^\p{L}\p{N}]+\s*/u, ''); // "🕵️ Noir" → "Noir"
+// The X (adult) looks: out of sight until ☐ Show adult looks is ticked (settings.adultLooks, off at first). One that
+// is the picked look all the same (a saved prompt opened again) shows its group, so what is picked can be seen.
+const ADULT_LOOKS = new Set($$('#lookRow button[data-adult][data-value]').map(b => b.dataset.value));
+const adultLooksOn = () => state.settings?.adultLooks === true;
+// Each group of looks (G, PG… Yours) folds at a click on its heading, and the folded ones are remembered. A folded
+// group names the picked look on its heading when it is inside.
+const lookFolds = new Set(saved.get('lookFolds', []));
+function showLookGroups() {
+  $('#lookRow').classList.toggle('no-adult', !adultLooksOn() && !ADULT_LOOKS.has(state.look));
+  $('#lookAdult').checked = adultLooksOn();
+  $$('#lookRow .looks-group').forEach(h => {
+    const set = $(`#looks-${h.dataset.fold}`);
+    const folded = lookFolds.has(h.dataset.fold);
+    set.hidden = folded;
+    h.setAttribute('aria-expanded', !folded);
+    $('.looks-pick', h).textContent = (folded && $('button.active', set)?.textContent.trim()) || '';
+  });
+}
 function setLook(v, { persist = true } = {}) {
   state.look = lookKnown(v) ? v : '';
   $('#chosenLook').textContent = lookName(state.look) || 'Automatic';
   setActive($('#lookRow'), state.look);
+  showLookGroups();
   renderLookTools();
   if (persist) saved.set('look', state.look);
 }
@@ -2552,6 +2572,7 @@ function renderLooks() {
   box.innerHTML = state.looks.map(l => `<button type="button" class="chip-btn" role="radio" data-value="${esc(l.id)}" title="${esc(l.still)}">${esc(lookName(l.id))}</button>`).join('');
   if (focused) $(`button[data-value="${CSS.escape(focused)}"]`, box)?.focus();
   setActive($('#lookRow'), state.look);
+  showLookGroups();
   renderLookTools();
 }
 // ✎ Edit / 🗑 Delete under the chips: there once you have a look of your own, visible when the picked one is yours.
@@ -2731,7 +2752,17 @@ $('#lengthSeg').addEventListener('click', e => {
 });
 $('#lookRow').addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b?.dataset.value !== undefined) setLook(b.dataset.value); // (＋ Your own look… has none)
+  if (b?.dataset.fold) { // a group's heading: fold or unfold it
+    if (!lookFolds.delete(b.dataset.fold)) lookFolds.add(b.dataset.fold);
+    saved.set('lookFolds', [...lookFolds]);
+    showLookGroups();
+  } else if (b?.dataset.value !== undefined) setLook(b.dataset.value); // (＋ Your own look… has none)
+});
+$('#lookAdult').addEventListener('change', async e => {
+  state.settings.adultLooks = e.target.checked;
+  if (!e.target.checked && ADULT_LOOKS.has(state.look)) setLook(''); // the picked look goes out of sight: back to the Brain picking
+  showLookGroups();
+  await api('/api/settings', { method: 'PUT', body: { adultLooks: e.target.checked } }).catch(err => toast(friendly(err), true));
 });
 $('#varSeg').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -13536,7 +13567,7 @@ const TOOLS = [
   T('read_take', 'The full text of a take on screen, and its renders.', { take: I('Take number, starting at 1') }, ['take']),
   T('set_model', 'Pick the target model on Create.', { model: S('Model name, e.g. "LTX 2.3"') }, ['model']),
   T('set_theme', 'Write Your idea: what the shot shows, or what happens (when animating an image).', { text: S('The theme') }, ['text']),
-  T('set_dials', 'Set size and variations dials. Only the ones given change.', { aspect: S('e.g. "16:9", "9:16"'), resolution: S('One of the model\'s, e.g. "1920×1080", or any W×H of your own'), duration: S('Video only: seconds, 1 to 20, e.g. "6s"'), length: E(['short', 'medium', 'long'], 'Prompt length'), takes: I('How many versions to write, 1–4'), temperature: N('0 = precise … 2 = wild'), look: S('How the camera and light feel (Choose a look, below the image inputs): "brain picks" suits them to the theme, "no look" adds none of the Brain\'s own, one of Natural, Intimate, Powerful, Lonely, Suspense, Horror, Noir, Dreamy, Gritty, Epic, Luxury, or the name of a look the user made (get_state lists them)'), batch: S('What Generate runs: the name of a saved batch, "all" (every batch, one after another) or "off"') }),
+  T('set_dials', 'Set size and variations dials. Only the ones given change.', { aspect: S('e.g. "16:9", "9:16"'), resolution: S('One of the model\'s, e.g. "1920×1080", or any W×H of your own'), duration: S('Video only: seconds, 1 to 20, e.g. "6s"'), length: E(['short', 'medium', 'long'], 'Prompt length'), takes: I('How many versions to write, 1–4'), temperature: N('0 = precise … 2 = wild'), look: S('How the camera and light feel (Choose a look, below the image inputs): "brain picks" suits them to the theme, "no look" adds none of the Brain\'s own, one of the built-in looks (' + Object.keys(BUILTIN_LOOKS).filter(v => v && v !== 'none' && !ADULT_LOOKS.has(v)).map(lookPlain).join(', ') + '), an adult look when the user has switched those on (get_state lists them then), or the name of a look the user made (get_state lists them)'), batch: S('What Generate runs: the name of a saved batch, "all" (every batch, one after another) or "off"') }),
   T('set_image_role', 'How the image in your inputs is used.', { role: E(['reference', 'recreate', 'animate', 'character'], 'animate = first frame of a video (video models only); character = the character a motion video animates (character-animation models like Wan Animate 2 only)') }, ['role']),
   T('clear_image', 'Remove the image from your inputs.'),
   T('use_motion_video', 'Set the motion video in your inputs for a character-animation model (Wan Animate 2): the character copies its moves. From a folder (list_folder lists videos too), or a video render (take and render; or the one in the lightbox when neither is given). Switches to that model if needed.', { folder: S('The folder, as list_folder took it'), file: S('The video file name, from list_folder'), take: I('Take number of a video render'), render: I('1 = newest render of that take') }),
@@ -13828,7 +13859,7 @@ function assistantState() {
     brain: selectedLlm()?.name || null,
     model: m && { name: m.name, kind: m.kind, ...(m.motionVideo ? { characterAnimation: true } : {}) },
     theme: $('#theme').value,
-    ...(state.manual ? {} : { look: state.look === 'none' ? 'none: no camera or light of the Brain\'s own' : state.look ? lookName(state.look) : 'brain picks', ...(state.looks.length ? { own_looks: state.looks.map(l => l.name) } : {}) }),
+    ...(state.manual ? {} : { look: state.look === 'none' ? 'none: no camera or light of the Brain\'s own' : state.look ? lookName(state.look) : 'brain picks', ...(state.looks.length ? { own_looks: state.looks.map(l => l.name) } : {}), ...(adultLooksOn() ? { adult_looks: [...ADULT_LOOKS].map(lookPlain) } : {}) }),
     ...(lineOn() ? { line: state.line.text && state.line.voice ? { voice: voiceById(state.line.voice)?.name || state.line.voice, text: state.line.text, ...(lineSeconds() ? { clip_seconds: lineSeconds(), video_at_least: `${leastSeconds(lineSeconds())}s: the render is made at least as long as the line, whatever the duration dial says` } : {}) } : voicesReady() ? 'none (set_line gives the person a line to say in a kept voice)' : 'voices not installed (🎙 Voices page)' } : {}),
     ...(m?.characterSheet && state.image && !state.manual ? { character_sheet: state.sheet.trim() || 'not written yet: Generate writes it from the image first (your inputs, the user can edit it)' } : {}),
     ...(state.manual ? { own_prompt: 'on: the user\'s ✍️ switch under Your idea. Generate sends the theme word for word as the prompt (no Brain) and renders it, and dials.takes is how many renders. Only the user switches it' } : {}),
@@ -14723,7 +14754,9 @@ const TOOL_IMPL = {
     if (args.look != null) {
       const want = String(args.look).trim().toLowerCase().replace(/\s+look$/, '');
       const plain = v => lookName(v).replace(/^[^\p{L}\p{N}]+\s*/u, '').toLowerCase(); // "🕵️ Noir" → "noir"
-      const ids = [...Object.keys(BUILTIN_LOOKS).filter(v => v && v !== 'none'), ...state.looks.map(l => l.id)];
+      const all = [...Object.keys(BUILTIN_LOOKS).filter(v => v && v !== 'none'), ...state.looks.map(l => l.id)];
+      const ids = all.filter(v => adultLooksOn() || !ADULT_LOOKS.has(v));
+      if (all.some(v => !ids.includes(v) && (v === want || plain(v) === want))) throw new Error('The adult looks are switched off. The user switches them on with “Show adult looks”, in Fine-tune → Look.');
       const look = ['', 'brain picks', 'automatic', 'auto'].includes(want) ? '' : ['none', 'no', 'no look'].includes(want) ? 'none' : ids.find(v => v === want || plain(v) === want);
       if (look === undefined) throw new Error(`There's no look “${args.look}”. The looks are: brain picks, no look, ${ids.map(plain).join(', ')}.`);
       setLook(look);

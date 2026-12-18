@@ -14,7 +14,7 @@ import * as wfLib from '../lib/workflows.js';
 import * as modelsLib from '../lib/models.js';
 import * as videotools from '../lib/videotools.js';
 import * as comfyLib from '../lib/comfy.js';
-import { parseDrift } from '../lib/prompt.js';
+import { parseDrift, LOOKS } from '../lib/prompt.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const BUILT_IN = (await fs.readdir(path.join(ROOT, 'playbooks'))).filter(f => f.endsWith('.json')).length; // the models that ship
@@ -2291,6 +2291,37 @@ esac
     eq(await active(), '', 'opening it falls back to the Brain picking');
     for (const e of (await history()).filter(x => !before.has(x.id))) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE' });
     await goto(`${APP}/#create`);
+  });
+
+  await test('look: each group folds and stays folded; the adult looks show only once switched on', async () => {
+    const shown = v => visible(`#lookRow button[data-value="${v}"]`);
+    const active = () => js('document.querySelector("#lookRow .active")?.dataset.value');
+    const adultSaved = async () => (await (await fetch(`${APP}/api/settings`)).json()).adultLooks;
+    eq(await js('[...document.querySelectorAll("#lookRow .looks-set button[role=radio][data-value]")].map(b => b.dataset.value).filter(v => !v.startsWith("u-")).sort().join()'), Object.keys(LOOKS).sort().join(), 'every look on the page is one the Brain knows, and the other way round');
+    await click('#lookRow button[data-value="cozy"]');
+    assert(await shown('cozy') && await shown('noir') && await shown('boudoir'), 'G to R are there');
+    assert(!(await shown('erotic')) && !(await visible('#lookRow .looks-group[data-fold="x"]')), 'the adult group is out of sight at first');
+    eq(await adultSaved(), false, 'and off in settings');
+    // Fold a group: its looks go, its heading names the picked one, and it stays folded.
+    await click('#lookRow .looks-group[data-fold="g"]');
+    assert(!(await shown('cozy')) && await shown('noir'), 'G folded, the other groups stay');
+    assert((await text('#lookRow .looks-group[data-fold="g"]')).includes('Cozy'), 'the folded heading names the picked look');
+    await reloadPage();
+    await click('#lookRow button[data-value="noir"]');
+    assert(!(await shown('cozy')) && await shown('noir'), 'still folded after a reload');
+    await click('#lookRow .looks-group[data-fold="g"]');
+    assert(await shown('cozy'), 'a click on the heading unfolds it');
+    eq(await js('localStorage.getItem("pm.lookFolds")'), '[]', 'and that is remembered too');
+    // ☐ Show adult looks
+    await click('#lookAdult');
+    assert(await shown('erotic'), 'ticked: the adult looks appear');
+    await waitFor('fetch("/api/settings").then(r => r.json()).then(s => s.adultLooks === true)', 'kept in settings');
+    await click('#lookRow button[data-value="erotic"]');
+    eq(await active(), 'erotic', 'an adult look picked');
+    await click('#lookAdult');
+    assert(!(await shown('erotic')), 'unticked: out of sight again');
+    eq(await active(), '', 'and the picked adult look gives way to the Brain picking');
+    await waitFor('fetch("/api/settings").then(r => r.json()).then(s => s.adultLooks === false)', 'off in settings again');
   });
 
   await test('panels fold to a one-line summary, and stay folded after a reload', async () => {
