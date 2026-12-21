@@ -327,7 +327,9 @@ On a video model the look also picks the camera's move (a slow push in for Intim
 
 **Writing creativity** (in Fine-tune → Writing; the Brain's *temperature*, the number beside the slider) runs from 🎯 *precise* to 🌶️ *wild*. Lower values stick closely to your words, higher values get more inventive. Each model sets its own default.
 
-**Prompt length** (in Fine-tune → Writing; *short / medium / long*) means something different for each model. For example, "medium" is about 70–120 words for Krea and about 160–260 for MiniMax. Every take shows its word count against that target.
+**Prompt length** (in Fine-tune → Writing; *short / medium / long*) means something different for each model. For example, "medium" is about 70–120 words for Krea and about 160–260 for MiniMax. Every take shows its word count against that target. If the Brain goes past the upper end, Prompt Maker stops it and keeps the last full sentence in range, or the last whole word if there is no sentence break. This also applies to revisions and automatic corrections. A character sheet can add missing traits afterwards. Your own pasted prompts and manual edits stay intact.
+
+**System prompts** guide the Brain. It receives its own instructions together with the selected model’s instructions and writing guide when it writes or revises a take. The image or video workflow receives the resulting prompt. Check the text before rendering if a detail matters.
 
 **Every detail of your idea stays in the prompt.** The Brain is told to keep every fact you typed (who and how many, colors, clothes, objects, place, time, weather, what happens, quoted words) and to add detail only where you said nothing. After each take, one more short Brain call checks it against your idea; if a detail was changed or dropped, it is put back and the take says so under the text: *✓ Checked against your idea* or *✎ Put back: a red dress, two dogs*. Saved prompts shows the same on the card. A refine is checked too, but what you asked to change is never put back, even when the check names it: a detail that shares a word with your instruction ("both hands" and *his right hand*) stays as the refine wrote it. A refine of a ✍️ own-prompt take isn't checked at all: there, your idea *is* the old prompt, and checking against it would undo every change. Switch it off under **Settings → 🧠 How the Brain thinks** if you'd rather save a few seconds per take.
 
@@ -984,7 +986,7 @@ Open **Models** and switch to **🧠 Brains** to see every model in LM Studio. P
 
 - **LM Studio's facts:** size, quantization, 👁 vision, 🛠 tool calling (which ✦ Ask uses), and the room it was loaded with (its context length), which ✦ Ask uses to know when to fold a long chat.
 - **One Brain at a time.** Whenever Prompt Maker asks a Brain to write (a take, a refine, ✦ Ask, the Quick check), every other model loaded in LM Studio is unloaded first, and the Brain is loaded if it isn't: one Brain on your GPU, never two sharing its memory. A Brain comes back with the room it had last. The take's status line says *Loading …* while that happens.
-- **Room:** how many tokens the Brain can take at once. Pick a size from the menu (4k up to what the model can take) and Prompt Maker loads the Brain again in LM Studio with that room; the card says *Loading …* meanwhile, and a toast says when it's done. A bigger room costs memory on your GPU. Pick more when a prompt-writing request doesn't fit (the error says the numbers) or when ✦ Ask folds the chat too often; a Brain at its most (*up to* equals its room) needs replacing by a bigger model instead.
+- **Context length** sets how many tokens the Brain can handle at once, including instructions, examples, your idea and its answer. Choose a size or use **Custom…** to enter a number and click **Save**. The Brain uses that size next time, even after a restart. Saving leaves any running models alone. A smaller size uses less graphics memory. A larger size leaves more space for examples, pictures and longer chats. **Automatic** lets Prompt Maker adjust it again.
 - **Thinking:** how *Thinking: Off* works on it (LM Studio's switch, Prompt Maker's workaround, or it thinks anyway). You can give a Brain **its own Thinking level**, which wins over Settings, e.g. Off for one that rambles and Low for one you like thinking a little.
 - **Speed:** seconds per prompt on your machine, from your own runs, plus how often it ran out of room, came back empty or refused.
 - **Record:** takes it wrote for image and video models, and how many you rendered or starred.
@@ -1181,7 +1183,7 @@ The model used up all its tokens, usually by thinking. Set **Thinking** to *Off*
 <details>
 <summary><b>The assistant answers "LM Studio error: The number of tokens to keep … is greater than the context length"</b></summary>
 
-The Brain was loaded in LM Studio with too little room for the assistant, which sends more along than writing a prompt does (about 12,000 tokens; small models often load with 8,192). The assistant folds earlier steps into a note before this happens, and once more when LM Studio reports it; if the message still shows, the Brain has too little room even for one turn. On the **Brains** page, pick 16k or more from the Brain's **Room** menu (32k is comfortable): it loads the Brain again with that room. Writing prompts works either way.
+The Brain was loaded in LM Studio with too little room for the assistant, which sends more along than writing a prompt does (about 12,000 tokens; small models often load with 8,192). The assistant folds earlier steps into a note before this happens, and once more when LM Studio reports it; if the message still shows, the Brain has too little room even for one turn. On **Brains**, set **Context length** to 16,384 or 32,768 tokens if your graphics card has room, then try again.
 </details>
 
 <details>
@@ -1199,7 +1201,7 @@ LM Studio keeps a scratch folder inside its own data and writes a small file the
 <details>
 <summary><b>"This request needs about … tokens and … has room for …"</b></summary>
 
-When Prompt Maker loads a Brain it gives it at least 16k tokens of room (up to the most that Brain takes; a size you pick from its **Room** menu is kept as you picked it, and when 16k doesn't fit in the graphics card's memory it loads with less), and a Brain that sees pictures is loaded so a whole picture goes through in one step: LM Studio's own setting is too small for a big picture, and the model then stops in LM Studio. A Brain you loaded yourself in LM Studio with less is loaded again that way before it's asked. If a Brain still stops in the middle of a request, Prompt Maker loads it again and asks once more, and you only see that in the status line. A Brain is loaded in LM Studio with a fixed amount of room (its context length), and a prompt-writing request has to fit in it: the instructions, the target model's guide, its example prompts (including any selected prompt sets) and your idea. Prompt Maker checks before asking: when the request is too big and the Brain can take more, it loads the Brain again in LM Studio with enough room by itself (the next size up; the take's status line says so, and the Brain keeps that room afterwards). Only when it can't (the Brain is at its most, or the bigger room doesn't fit in your graphics card's memory) does it send fewer example prompts along, and when it doesn't fit even without them, this message shows instead of LM Studio's own. The message comes with the way out as a button: **🧠 Give it room for … and write again** (when the Brain can take more), and **🔁 Write it with …** (a Brain of yours that has the room, and sees pictures when you added one), which switches to it and writes again. Give the Brain more room on the **Brains** page (the **Room** menu on its card loads it again with the size you pick), or pick a Brain with more room there. A Brain already at the most it can take needs replacing by a bigger one.
+With **Automatic** context length, Prompt Maker normally starts at 16,384 tokens if the Brain and graphics card allow it. For a larger request it tries to load the Brain with more room. A size you saved on **Brains** stays fixed. If the request is too big, Prompt Maker sends fewer examples while keeping your instructions. If even that fails, choose a larger **Context length** or a Brain with more room. **Give it room for … and write again** saves the larger size and retries right away. If loading fails for lack of graphics memory, choose a smaller size or a smaller Brain.
 </details>
 
 <details>
@@ -1211,7 +1213,7 @@ LM Studio takes a few seconds to index your models after its server starts. Prom
 <details>
 <summary><b>Prompts come out too long or too short</b></summary>
 
-Small models often overshoot "short". Try a bigger brain, or adjust that model's **length guide** in the Models tab. The word counter on each take shows how close you are.
+Check the model’s **length guide** in Models. A range like 70–120 words gives Prompt Maker a limit it can enforce while the Brain writes. If the answer is too short, try a longer target or another Brain.
 </details>
 
 <details>

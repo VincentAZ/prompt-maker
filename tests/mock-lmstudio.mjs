@@ -227,6 +227,7 @@ export function startMock(port) {
       }
       const m = MODELS.find(x => x.key === body.model);
       if (!m) return json(404, { error: { type: 'model_not_found', message: `Model ${body.model} not found in downloaded models` } });
+      if (body.model === 'mock/tiny-room' && body.context_length === 31000) return json(400, { error: { message: 'Not enough memory to load model' } });
       const id = `${m.key}${m.loaded_instances?.length ? `:${m.loaded_instances.length + 1}` : ''}`;
       (m.loaded_instances ||= []).push({ id, config: { context_length: body.context_length || DEFAULT_ROOM[m.key], physical_batch_size: body.physical_batch_size || 512 } });
       await sleep(300);
@@ -345,6 +346,16 @@ export function startMock(port) {
       for (const w of (step.text || '').split(/(?<=\s)/)) if (w) send({ choices: [{ delta: { content: w } }] });
       send({ choices: [{ delta: {}, finish_reason: step.calls ? 'tool_calls' : 'stop' }] });
       res.end('data: [DONE]\n\n');
+      return;
+    }
+    if (allText.includes('RUNAWAYTEST')) {
+      // A whole sentence in range, then a burst that crosses the limit. An error if the
+      // client waits for completion instead of closing this response at the limit.
+      send({ choices: [{ delta: { reasoning_content: 'thinking '.repeat(500) } }] });
+      send({ choices: [{ delta: { content: 'light '.repeat(399) + 'falls. ' } }] });
+      send({ choices: [{ delta: { content: 'more '.repeat(100) } }] });
+      await sleep(400);
+      if (!closed) res.end('data: {"error":{"message":"Still generating past the limit"}}\n\n');
       return;
     }
     if (allText.includes('EMPTYTEST')) {

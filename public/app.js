@@ -7076,7 +7076,7 @@ function brainCard(m, fit, model, inUse, q = '') {
   const s = m.stats || {};
   const speed = brainSpeed(m);
   const fails = [s.room && `ran out of room ${s.room}×`, s.empty && `empty ${s.empty}×`, s.refused && `refused ${s.refused}×`].filter(Boolean).join(' · ');
-  const k = n => (n >= 1000 ? `${Math.round(n / 1024)}k` : String(n));
+  const k = n => n.toLocaleString('en-US');
   const size = [m.params, m.quant, m.sizeBytes && `${(m.sizeBytes / 1e9).toFixed(1)} GB`, m.contextLoaded ? `room for ${k(m.contextLoaded)} tokens` : m.context ? `up to ${k(m.context)} tokens` : ''].filter(Boolean).join(' · ');
   const record = kind => {
     const r = m.record?.[kind];
@@ -7125,12 +7125,17 @@ function brainCard(m, fit, model, inUse, q = '') {
         </select>
         ${note ? `<span class="muted small">It ${esc(note)}.</span>` : ''}
       </div>
-      ${m.cloud ? '' : `<div><span class="k">Room</span>
-        <select data-act="room" aria-label="Room for ${esc(m.name)}" title="How many tokens it can take at once (its context length). Changing it loads the Brain again in LM Studio."${state.brainRoom ? ' disabled' : ''}>
-          ${m.contextLoaded ? '' : '<option value="" selected>LM Studio\'s default</option>'}
-          ${[...new Set([...ROOM_SIZES.filter(n => !m.context || n <= m.context), ...(m.contextLoaded ? [m.contextLoaded] : [])])].sort((a, b) => a - b).map(n => `<option value="${n}"${n === m.contextLoaded ? ' selected' : ''}>${k(n)} tokens</option>`).join('')}
+      ${m.cloud ? '' : `<div><span class="k">Context length</span>
+        <select data-act="room" aria-label="Context length for ${esc(m.name)}" title="More tokens fit longer requests. Fewer use less graphics memory. Applies next time you use this Brain."${state.brainRoom ? ' disabled' : ''}>
+          <option value="">Automatic</option>
+          ${[...new Set([1024, 2048, ...ROOM_SIZES, m.context, m.contextLoaded, m.contextLength])].filter(n => n >= 1024 && (!m.context || n <= m.context)).sort((a, b) => a - b).map(n => `<option value="${n}"${n === m.contextLength ? ' selected' : ''}>${k(n)} tokens</option>`).join('')}
+          ${m.context && m.context < 1024 ? '' : '<option value="custom">Custom…</option>'}
         </select>
-        ${state.brainRoom?.id === m.id ? `<span class="brain-room muted small">⏳ ${esc(state.brainRoom.status)}</span>` : m.context ? `<span class="muted small">up to ${k(m.context)}</span>` : ''}
+        <form class="brain-context" hidden>
+          <input type="number" min="1024"${m.context ? ` max="${m.context}"` : ''} required placeholder="Tokens" aria-label="Custom token count for ${esc(m.name)}">
+          <button class="btn small" type="submit">Save</button>
+        </form>
+        <span class="muted small">${m.contextLength ? 'Saved for next use' : 'Adjusts to fit the request'}${m.context ? ` · up to ${k(m.context)}` : ''}</span>
       </div>`}
       <div><span class="k">Speed</span>
         <span>${speed ? `about ${fmtSecs(speed.seconds)} per prompt <span class="muted">(${speed.from})</span>` : '<span class="muted">not measured yet</span>'}</span>
@@ -7151,7 +7156,7 @@ function checkSummary(c) {
       const why = x.refused ? 'refused' : x.error ? 'failed' : x.answer ? `said "${x.answer.slice(0, 30)}"` : 'failed';
       return `<span class="warn-text" title="${esc(x.error || x.sample || x.answer || '')}">✗ ${label} (${esc(why)})</span>`;
     }
-    const words = x.words ? `, ${x.words} words${x.inRange === false ? ` (asked ${x.target})` : ''}` : '';
+    const words = x.words ? `, ${x.words} words${x.limited ? ' (stopped at word limit)' : x.inRange === false ? ` (asked ${x.target})` : ''}` : '';
     return `<span title="${esc(x.sample || x.answer || '')}">✓ ${label} ${fmtSecs(x.seconds)}${esc(words)}${x.tidy === false ? ', needed tidying' : ''}</span>`;
   };
   const parts = [part(c.image, 'image'), part(c.video, 'video'), part(c.vision, 'sees images')].filter(Boolean).join(' · ');
@@ -7172,28 +7177,32 @@ $('#brainsPane').addEventListener('click', e => {
   else if (b.dataset.act === 'stop') stopQuickCheck();
   else if (b.dataset.act === 'delete') confirmBrainDelete(id);
 });
-// The sizes the Room menu offers (tokens), up to what the Brain can take.
+// Context sizes for Automatic and the larger presets.
 const ROOM_SIZES = [4096, 8192, 16384, 32768, 65536, 131072];
 const roomLabel = n => (n >= 1000 ? `${Math.round(n / 1024)}k` : String(n));
 
-// Loads the Brain again with the room picked. One at a time, never during a run.
-async function setBrainRoom(m, room) {
+// Store the preference without disturbing any work already running in LM Studio.
+async function setBrainRoom(m, contextLength) {
   if (state.brainRoom) return;
-  if (state.busy || state.chainActive) { renderBrains(); return toast('Wait for the current run to finish, then change the room.', true); }
-  state.brainRoom = { id: m.id, status: `Loading ${m.name} with room for ${roomLabel(room)} tokens…` };
+  state.brainRoom = m.id;
   renderBrains();
   try {
-    const { llm } = await api('/api/lmstudio/room', { method: 'POST', body: { model: m.id, contextLength: room } });
-    Object.assign(m, llm);
-    toast(`🧠 ${m.name} now has room for ${roomLabel(m.contextLoaded || room)} tokens`);
+    Object.assign(m, await api('/api/brains', { method: 'PUT', body: { id: m.id, contextLength } }));
+    toast(`🧠 ${m.name} will use ${contextLength ? contextLength.toLocaleString('en-US') + ' tokens' : 'Automatic context length'} next time`);
   } catch (err) {
     toast(err.message, true);
   } finally {
     state.brainRoom = null;
     renderBrains();
-    updateLlmDot();
   }
 }
+
+$('#brainsPane').addEventListener('submit', e => {
+  if (!e.target.matches('.brain-context')) return;
+  e.preventDefault();
+  const m = llmById(e.target.closest('.brain').dataset.id);
+  if (m) setBrainRoom(m, e.target.querySelector('input').valueAsNumber);
+});
 
 $('#brainsPane').addEventListener('change', async e => {
   if (e.target.id === 'brainTarget') return renderBrains();
@@ -7214,7 +7223,11 @@ $('#brainsPane').addEventListener('change', async e => {
   const roomSel = e.target.closest('select[data-act="room"]');
   if (roomSel) {
     const m = llmById(roomSel.closest('.brain')?.dataset.id);
-    if (m && roomSel.value) setBrainRoom(m, Number(roomSel.value));
+    if (roomSel.value === 'custom') {
+      const form = roomSel.nextElementSibling;
+      form.hidden = false;
+      form.querySelector('input').focus();
+    } else if (m) setBrainRoom(m, roomSel.value ? Number(roomSel.value) : null);
     return;
   }
   const sel = e.target.closest('select[data-act="thinking"]');
@@ -7239,7 +7252,7 @@ function openSystemPrompt(kind, model) {
   $('#systemPromptTitle').textContent = `System prompt for ${model.name}`;
   $('#systemPromptHelp').textContent = brain
     ? 'Give this Brain extra instructions whenever it answers in Prompt Maker.'
-    : 'Give the Brain extra instructions for writing and refining prompts for this model.';
+    : 'The Brain uses these instructions when writing or revising a prompt for this model. Only the finished prompt goes to the renderer.';
   const prompt = brain ? model.systemPrompt : state.settings?.modelSystemPrompts?.[model.id];
   $('#systemPromptText').value = typeof prompt === 'string' ? prompt : '';
   $('#systemPromptError').hidden = true;
@@ -15294,7 +15307,7 @@ function messageTokens(m) {
 }
 function chatRoom() {
   const llm = selectedLlm();
-  const ctx = llm?.cloud ? 120000 : llm?.contextLoaded || Math.min(llm?.context || 8192, 16384); // loaded size unknown: LM Studio's usual default, no more
+  const ctx = llm?.cloud ? 120000 : llm?.contextLength || llm?.contextLoaded || Math.min(llm?.context || 8192, 16384); // loaded size unknown: LM Studio's usual default, no more
   const answer = Math.min(Math.max(Number(state.settings?.maxTokens) || 4096, 2048), Math.floor(ctx / 4)); // (a Max tokens above the context can't all be used)
   return Math.max(2000, ctx - answer - SERVER_TOKENS - 1000);
 }

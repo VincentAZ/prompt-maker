@@ -1415,21 +1415,51 @@ esac
       assert(!mock.log.slice(calls).some(b => JSON.stringify(b.messages).includes('ROOMTEST2')), 'not even asked: it could not fit');
       assert(await visible('#stageError .e-brain') && (await text('#stageError .e-brain')).startsWith('🔁 Write it with '), 'one click moves to a Brain with room and writes again');
       assert(!(await visible('#stageError .e-room')), 'no more room to give a Brain at its most');
-      // More room, from the Brain's card: the Room menu loads it again in LM Studio with the size picked.
+      // Save a fixed size without evicting the loaded Brain. Only the next use applies it.
       await click('.tabs button[data-view="brains"]');
       await js('document.querySelector("#brainsNew").open = true');
-      assert((await text('.brain[data-id="mock/no-room"]')).includes('room for 1k tokens'), 'the card says the room it has (the Brain asked last, loaded alone)');
-      eq(await js('[...document.querySelectorAll(\'.brain[data-id="mock/no-room"] select[data-act="room"] option\')].map(o => o.value).join()'), '1000', 'a Brain at its most offers nothing bigger');
-      await choose('.brain[data-id="mock/tiny-room"] select[data-act="room"]', '32768');
-      await toastText('Mock Tiny Room 4B now has room for 32k tokens');
-      assert((await text('.brain[data-id="mock/tiny-room"]')).includes('room for 32k tokens'), 'the card shows the new room');
-      eq(await value('.brain[data-id="mock/tiny-room"] select[data-act="room"]'), '32768', 'the menu shows it too');
+      assert((await text('.brain[data-id="mock/no-room"]')).includes('room for 1,000 tokens'), 'the card says the room it has');
+      const sel = '.brain[data-id="mock/tiny-room"] select[data-act="room"]';
+      eq(await value(sel), '7000', 'the last explicit choice stays visible while unloaded');
+      await choose(sel, 'custom');
+      await type('.brain[data-id="mock/tiny-room"] .brain-context input', '7200');
+      await click('.brain[data-id="mock/tiny-room"] .brain-context button');
+      await toastText('7,200 tokens next time');
+      eq(mock.loadedKeys().join(), 'mock/no-room', 'saving does not load or unload anything');
+      await restartApp();
+      await goto(APP + '/#brains');
+      await js('document.querySelector("#brainsNew").open = true');
+      eq(await value(sel), '7200', 'the custom size survives restart');
+      const run = await fetch(`${APP}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId: 'krea2-raw', llmModel: 'mock/tiny-room', theme: 'FIXEDROOM' }) });
+      assert((await run.text()).includes('"type":"saved"'), 'the smaller size works');
+      eq(mock.roomOf('mock/tiny-room'), 7200, 'no minimum or automatic growth for a fixed size');
+      assert((mock.log.at(-1).messages[0].content.match(/^Example \d+:/gm) || []).length < 30, 'examples dropped instead');
+      const saveSize = contextLength => fetch(APP + '/api/brains', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'mock/tiny-room', contextLength }) });
+      eq((await saveSize(33000)).status, 400, 'rejects a size above the model maximum');
+      eq((await saveSize(31000)).status, 200, 'can save a size independently of loading');
+      const beforeFailure = mockCalls();
+      const failedLoad = await fetch(APP + '/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId: 'krea2-raw', llmModel: 'mock/tiny-room', theme: 'FAILEDLOAD' }) });
+      assert((await failedLoad.text()).includes('smaller context length'), 'failed load explains how to recover');
+      eq(mockCalls(), beforeFailure, 'a failed fixed load never falls back to chat with a different size');
+      await goto(APP + '/#brains');
+      await js('document.querySelector("#brainsNew").open = true');
+      eq(await value(sel), '31000', 'the failed load did not change the preference');
+      await choose(sel, '');
+      await toastText('Automatic context length next time');
+      eq(await value(sel), '', 'can go back to Automatic');
+      await choose(sel, '32768');
+      await toastText('32,768 tokens next time');
+      eq(await value(sel), '32768', 'the menu shows the saved preference');
       await click('.tabs button[data-view="create"]');
       await choose('#llmSelect', 'mock/tiny-room');
       await type('#theme', 'ROOMTEST3 a lighthouse at noon');
       await click('#generateBtn');
       await genDone();
       assert(await js('document.querySelector("#stageError").hidden'), `no error with the bigger room (${await text('#stageError')})`);
+      eq(mock.roomOf('mock/tiny-room'), 32768, 'next request applies the saved size');
       const whole = mock.log.slice(calls).find(b => JSON.stringify(b.messages).includes('ROOMTEST3'));
       eq((whole.messages[0].content.match(/^Example \d+:/gm) || []).length, 30, 'every example went along');
     } finally {
@@ -9026,6 +9056,29 @@ esac
     await press('Escape');
     assert(await visible('#createOptions[open]') && !(await visible('#workflowHelp')), 'Escape returns to Rendering');
     await click('#closeCreateOptions');
+  });
+
+  await test('runaway writing stops mid-stream at the model target, independently for each take and revision', async () => {
+    const request = async (route, data) => {
+      const res = await fetch(APP + route, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ llmModel: 'mock/vision-8b', ...data }), signal: AbortSignal.timeout(10000) });
+      const events = (await res.text()).trim().split('\n').map(line => JSON.parse(line));
+      assert(!events.some(e => e.type === 'error'), JSON.stringify(events.find(e => e.type === 'error')));
+      assert(events.every(e => e.type !== 'delta' || e.text.trim().split(/\s+/).length <= 450), 'no oversized delta');
+      return events.find(e => e.type === 'saved').entry;
+    };
+    const entry = await request('/api/generate', { modelId: 'dirty-moss', theme: 'RUNAWAYTEST', length: 'long', variations: 2 });
+    eq(entry.variations.length, 2, 'the second take still runs');
+    for (const v of entry.variations) {
+      eq(v.versions[0].text, 'light '.repeat(399) + 'falls.', 'keeps the last complete sentence in range');
+      assert(v.versions[0].reasoning.includes('thinking'), 'reasoning is separate from the limit');
+    }
+    const edit = await request('/api/refine', { historyId: entry.id, index: 0, instruction: 'Change the lighting.' });
+    eq(edit.variations[0].versions[1].text.split(/\s+/).length, 400, 'revision stopped too');
+    const own = 'word '.repeat(600).trim();
+    const manual = await request('/api/generate', { modelId: 'dirty-moss', theme: own, manual: true });
+    eq(manual.variations[0].versions[0].text, own, 'a pasted prompt stays intact');
+    for (const e of [entry, manual]) await fetch(APP + '/api/history/' + e.id, { method: 'DELETE' });
   });
 
   await test('system prompts follow the selected model and Brain', async () => {

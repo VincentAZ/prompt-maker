@@ -833,6 +833,8 @@ body.narrow .error-card { --stick-top: calc(var(--topbar-h, 76px) + 8px); }
 .brain-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 20px; font-size: 13.5px; }
 .brain-facts > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .brain-facts .k { font-size: 11.5px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.brain-context:not([hidden]) { display: flex; gap: 6px; }
+.brain-context input { min-width: 0; flex: 1; padding: 6px 10px; font-size: 13px; }
 .brain-facts select { padding: 6px 10px; font-size: 13px; }
 .brain-check { grid-column: 1 / -1; }
 .brain-status { color: var(--text-2); }

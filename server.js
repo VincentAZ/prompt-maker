@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
-import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
+import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
@@ -23,7 +23,7 @@ import * as ffmpegSetup from './lib/ffmpeg-setup.js';
 import * as update from './lib/update.js';
 import { spawn } from 'node:child_process';
 import * as videotools from './lib/videotools.js';
-import { brainRecords, looksRefused, countWords, wordRange, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
+import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
 import { usesPlaceAndPerson } from './public/picture-roles.js';
 import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
@@ -205,7 +205,7 @@ async function startStream(res, settings, info, count, hasImage) {
 }
 
 // One Brain at a time in LM Studio: before a Brain is asked anything, every other model loaded there goes, and
-// the Brain is loaded if it isn't, with the room it had last (noted when it went, or picked from its Room menu),
+// the Brain is loaded if it isn't, with the room it had last (noted when it went, or saved on its card),
 // said in the stream's status line. The Brain's facts are refreshed in place (its room, for the fit check), except
 // `loaded`, which the first call sets, so the run's record knows the Brain was cold. A failure here isn't the
 // end: the call itself says what's wrong with LM Studio. Returns the seconds the load took, or null.
@@ -236,11 +236,21 @@ function sampling(settings, temperature, llm) {
 
 // Does the loading for loadBrain, remembering rooms in the Brains' notes.
 async function ensureAlone(settings, llm, onStatus = () => {}) {
-  const notes = await store.getBrainNotes().catch(() => ({}));
+  const note = (await store.getBrainNotes())[llm.id] || {};
   const remember = (id, room) => (room ? store.noteBrain(id, { room }).catch(() => {}) : null);
-  // A room picked on the Brains page is kept as it is; any other gets at least MIN_ROOM.
-  const note = notes[llm.id] || {};
-  const out = await loadAlone(settings.lmStudioUrl, llm.id, { contextLength: note.room || null, floor: note.roomPicked ? null : MIN_ROOM, onUnload: remember, onStatus }).catch(err => { if (isOutOfMemory(err)) throw memoryError(err); return null; });
+  llm.contextLength = note.contextLength || null;
+  const out = await loadAlone(settings.lmStudioUrl, llm.id, {
+    contextLength: note.contextLength || note.room || null, floor: note.contextLength ? null : MIN_ROOM,
+    onUnload: remember, onStatus,
+  }).catch(err => {
+    // Don't let a chat request silently load the default after a fixed size failed.
+    if (note.contextLength) throw store.httpError(isOutOfMemory(err) ? 507 : 502, `Couldn't load ${llm.name} with ${note.contextLength.toLocaleString('en-US')} tokens. Try a smaller context length or Automatic on Brains. ${err.message}`);
+    if (isOutOfMemory(err)) throw memoryError(err);
+    return null;
+  });
+  if (note.contextLength && out?.llm.contextLoaded && out.llm.contextLoaded !== note.contextLength) {
+    throw store.httpError(502, `LM Studio loaded ${llm.name} with ${out.llm.contextLoaded} tokens instead of the saved ${note.contextLength}. Choose another context length or Automatic on Brains.`);
+  }
   if (out?.loaded) await remember(llm.id, out.llm.contextLoaded);
   return out;
 }
@@ -298,6 +308,33 @@ async function completeNow(settings, llm, body, { signal, onUpdate, onStatus }) 
   return run(body, false);
 }
 
+// Stop only this completion, so the next take and the theme check can still run.
+// Both local and cloud streams report visible text separately from reasoning.
+async function writeTake(settings, llm, body, opts, model, params) {
+  const range = wordRange(model.lengthGuide?.[params.length]);
+  if (!range) return writeText(settings, llm, body, opts);
+  const stop = new AbortController();
+  let limited;
+  const onUpdate = update => {
+    if (limited) return;
+    const text = limitPrompt(update.text, range);
+    if (text === null) return opts.onUpdate?.(update);
+    limited = { text, reasoning: update.reasoning };
+    stop.abort();
+  };
+  const signal = AbortSignal.any([opts.signal, stop.signal]);
+  try {
+    const text = await writeText(settings, llm, body, { ...opts, onUpdate, signal });
+    if (!limited) return text;
+  } catch (err) {
+    if (!limited || opts.signal.aborted) throw err;
+  }
+  opts.onReasoning?.(limited.reasoning);
+  opts.onStatus?.(`Stopped at the ${range[1]}-word limit.`);
+  opts.onLimit?.();
+  return limited.text;
+}
+
 // A completion that must produce text: its text, or a clear error when the Brain ran out of room first.
 async function writeText(settings, llm, body, opts) {
   const out = await complete(settings, llm, body, opts);
@@ -316,7 +353,7 @@ function outOfRoom(llm, maxTokens, reasoningChars) {
 // contradicted; if any, one refine-style pass puts them back. Returns { text, kept }, kept being { checked: true }
 // (nothing lost), { checked: true, fixed: [facts] } (put back) or { checked: true, drift: [facts] } (lost, and the
 // fix pass failed); null when the check itself failed or was skipped (nothing is claimed on the take). Through
-// complete(), never writeText(): a check that fails doesn't count against the Brain's record.
+// complete() for the check, writeTake() for the correction. Neither counts against the Brain’s record.
 // A refine of a ✍️ own-prompt take (manual) is never checked: its "theme" is the prompt as the user typed it, so
 // every refine would be put back to the old words, the very ones the refine was asked to change.
 async function keepTheme(settings, llm, { model, params, imageDataUrl, brainVideo, sourcePrompt, text, instruction = null, manual = false, opts }, { signal, onStatus }) {
@@ -332,7 +369,7 @@ async function keepTheme(settings, llm, { model, params, imageDataUrl, brainVide
     const facts = drift.map(d => d.given);
     onStatus?.(`Putting back: ${facts.join(', ')}…`);
     const fix = buildRefineMessages(masterFor(settings), modelFor(model, settings), { ...params, sourcePrompt, video: brainVideo }, imageDataUrl, text, putBackInstruction(drift));
-    const fixed = cleanPrompt((await complete(settings, llm, { model: llm.id, messages: fix, ...opts }, { signal, onStatus })).text);
+    const fixed = cleanPrompt(await writeTake(settings, llm, { model: llm.id, messages: fix, ...opts }, { signal, onStatus }, model, params));
     if (!fixed || looksRefused(fixed)) return { text, kept: { checked: true, drift: facts } };
     return { text: imageDataUrl && params.characterSheet ? withSheet(fixed, params.characterSheet, model) : fixed, kept: { checked: true, fixed: facts } };
   } catch (err) {
@@ -346,7 +383,7 @@ async function keepTheme(settings, llm, { model, params, imageDataUrl, brainVide
 const brainFailure = (outcome, message) => Object.assign(store.httpError(502, message), { outcome });
 
 // The room a local Brain was loaded with (null when unknown, or for a cloud Brain, which has plenty).
-const brainRoom = llm => (llm.cloud ? null : llm.contextLoaded || llm.context || null);
+const brainRoom = llm => (llm.cloud ? null : llm.contextLoaded || llm.contextLength || llm.context || null);
 
 const brainPromptTokens = llm => llm.systemPrompt ? Math.ceil((llm.systemPrompt.length + 2) / 3.5) : 0;
 
@@ -368,7 +405,7 @@ async function fitRequest(settings, llm, model, build, onStatus) {
 // Returns true when it loaded the Brain with more room, false when that failed, undefined when it wasn't needed.
 async function growRoom(settings, llm, need, onStatus) {
   const room = brainRoom(llm);
-  if (llm.cloud || !room || need <= room || !(llm.context > room)) return undefined;
+  if (llm.cloud || llm.contextLength || !room || need <= room || !(llm.context > room)) return undefined;
   const next = Math.min(ROOM_SIZES.find(r => r > room && r >= need * 1.15) || llm.context, llm.context);
   onStatus?.(`Giving ${llm.name} more room (${next.toLocaleString('en-US')} tokens) so your request fits. Loading it again takes a moment…`);
   const remember = (id, r) => (r ? store.noteBrain(id, { room: r }).catch(() => {}) : null);
@@ -592,12 +629,12 @@ async function generate(req, res) {
       if (setsStatus(settings)) stream.send({ type: 'status', text: setsStatus(settings) });
       const t0 = Date.now();
       const warm = llm.loaded !== false;
-      const raw = await writeText(settings, llm, { model: llmModel, messages, ...opts }, {
+      const raw = await writeTake(settings, llm, { model: llmModel, messages, ...opts }, {
         signal: stream.signal,
         onReasoning: reasoning => { thoughts[index] = reasoning; },
         onUpdate: u => stream.send({ type: 'delta', index, text: u.text, thinking: u.thinking, reasoning: u.reasoning, reasoningChars: u.reasoningChars }),
         onStatus: text => stream.send({ type: 'status', text }),
-      });
+      }, model, params);
       llm.loaded = true;
       const written = cleanPrompt(raw);
       if (!written) throw brainFailure('empty', EMPTY_HINT);
@@ -711,12 +748,12 @@ async function refine(req, res) {
     messages = await fitRequest(settings, llm, modelFor(model, settings), m => buildRefineMessages(masterFor(settings), m, { ...params, sourcePrompt: imageDataUrl ? entry.source?.text : '', video: brainVideo }, imageDataUrl, current, instruction), text => stream.send({ type: 'status', text }));
     const t0 = Date.now();
     let reasoning = '';
-    const raw = await writeText(settings, llm, { model: llmModel, messages, ...opts }, {
+    const raw = await writeTake(settings, llm, { model: llmModel, messages, ...opts }, {
       signal: stream.signal,
       onReasoning: value => { reasoning = value; },
       onUpdate: u => stream.send({ type: 'delta', index: body.index, text: u.text, thinking: u.thinking, reasoning: u.reasoning, reasoningChars: u.reasoningChars }),
       onStatus: text => stream.send({ type: 'status', text }),
-    });
+    }, model, params);
     const text = cleanPrompt(raw);
     if (!text) throw brainFailure('empty', EMPTY_HINT);
     await recordRun(llm, looksRefused(text) ? 'refused' : 'ok', t0, llm.loaded !== false);
@@ -946,7 +983,7 @@ async function servicesStatus() {
 // ---------- Brains ----------
 
 // What the app knows about a Brain beyond LM Studio's facts (see store.getBrainNotes).
-const brainView = (n = {}) => ({ systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, hiddenInPicker: n.hiddenInPicker === true, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
+const brainView = (n = {}) => ({ contextLength: n.contextLength || null, systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, hiddenInPicker: n.hiddenInPicker === true, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
 
 // Quick check: a short test of one Brain on this machine. It writes an image prompt and a video prompt, and looks
 // at a test image if it's a vision model. It uses the Brain's own Thinking level, so the times match Create.
@@ -986,7 +1023,8 @@ async function checkPrompt(settings, llm, model, signal, onStatus) {
   const target = model.lengthGuide?.medium || null;
   const t0 = Date.now();
   try {
-    const raw = await writeText(settings, llm, { model: llm.id, messages, ...sampling(settings, model.defaults.temperature, llm) }, { signal, onStatus });
+    let limited = false;
+    const raw = await writeTake(settings, llm, { model: llm.id, messages, ...sampling(settings, model.defaults.temperature, llm) }, { signal, onStatus, onLimit: () => { limited = true; } }, model, params);
     const text = cleanPrompt(raw);
     const words = countWords(text);
     const range = wordRange(target);
@@ -998,7 +1036,8 @@ async function checkPrompt(settings, llm, model, signal, onStatus) {
       refused,
       words,
       target,
-      inRange: range ? words >= range[0] * 0.8 && words <= range[1] * 1.25 : null,
+      limited,
+      inRange: range ? !limited && words >= range[0] * 0.8 && words <= range[1] * 1.25 : null,
       tidy: text === raw.trim(), // no preamble, quotes or code fences to strip
       sample: text.slice(0, 600),
     };
@@ -2594,6 +2633,12 @@ async function route(req, res) {
   if (p === '/api/brains' && m === 'PUT') {
     const body = await readBody(req);
     if (!body.id) throw store.httpError(400, 'Which Brain?');
+    if (Object.hasOwn(body, 'contextLength')) {
+      const id = String(body.id);
+      if (cloud.isCloudId(id)) throw store.httpError(400, 'Only local Brains have a context length setting.');
+      if (body.contextLength !== null) await validateRoom((await store.getSettings()).lmStudioUrl, id, body.contextLength);
+      return sendJson(res, 200, brainView(await store.setBrainContext(id, body.contextLength)));
+    }
     if (Object.hasOwn(body, 'systemPrompt')) return sendJson(res, 200, brainView(await store.setBrainSystemPrompt(String(body.id), body.systemPrompt)));
     if (Object.hasOwn(body, 'rating')) return sendJson(res, 200, brainView(await store.setBrainRating(String(body.id), body.rating)));
     if (Object.hasOwn(body, 'hiddenInPicker')) {
@@ -2606,14 +2651,14 @@ async function route(req, res) {
   }
   if (p === '/api/brains/check' && m === 'POST') return checkBrain(req, res);
 
-  // Loads a Brain again with the room asked for (Models → Brains, the Room menu). Takes a while for a big model.
+  // The explicit “give it more room and write again” action also loads the Brain now.
   if (p === '/api/lmstudio/room' && m === 'POST') {
     const body = await readBody(req);
     const settings = await store.getSettings();
     const remember = (id, room) => (room ? store.noteBrain(id, { room }).catch(() => {}) : null);
     const llm = await withGpu('brain', settings, {}, () => setRoom(settings.lmStudioUrl, String(body.model || ''), body.contextLength, { onUnload: remember }));
-    await store.noteBrain(llm.id, { room: llm.contextLoaded || Number(body.contextLength), roomPicked: true }).catch(() => {});
-    return sendJson(res, 200, { llm });
+    await store.setBrainContext(llm.id, body.contextLength);
+    return sendJson(res, 200, { llm: { ...llm, contextLength: body.contextLength } });
   }
   if (p === '/api/lmstudio/start' && m === 'POST') {
     const settings = await store.getSettings();
