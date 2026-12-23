@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune loras gallery ratings models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery ratings models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -176,6 +176,30 @@ const steps = {
     await sleep(500); await shot('brains');
   },
   async models() { await open(`${DEMO}/#models`); await sleep(1500); await shot('models'); },
+  // The Shape tiles: every shape of the model, the sample picture cropped to each.
+  async ['shape-menu']() {
+    await open(`${DEMO}/#create`);
+    await js(`document.querySelector('.model-card[data-id="dirty-moss"]').click(); const shape = document.querySelector('#aspect'); shape.value = '1:1'; shape.dispatchEvent(new Event('change', { bubbles: true })); 1`);
+    await sleep(800);
+    await js(`document.querySelector('#theme').value=''; document.querySelector('#theme').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#tabRenders').click(); 1`);
+    await pictures(240);
+    await js(`document.querySelector('#modelGuide').open = false; document.querySelector('#modelChoice').open = false; document.querySelector('.director-steps').scrollTop = 0; 1`);
+    await js(`(() => { const shape = document.querySelector('#aspect'); shape.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })); shape.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true })); })(); 1`);
+    await sleep(800);
+    if (await js(`document.querySelectorAll('#shapeTiles .shape-tile').length`) !== 8) throw new Error('Expected the eight shape tiles.');
+    await shot('shape-menu', 920);
+    await js(`document.querySelector('#shapeMenu').hidePopover(); document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`);
+  },
+  // Batches: the three ready-made tests, with the Brains of the first one listed.
+  async ['batch-tests']() {
+    await open(`${DEMO}/#batches`);
+    await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`);
+    await sleep(800);
+    await js(`document.querySelector('#testList li[data-test="brains"] details').open = true; document.querySelector('.tests-card').scrollIntoView({ block: 'start' }); 1`);
+    await sleep(500);
+    if (await js(`document.querySelectorAll('#testList li').length`) !== 3) throw new Error('Expected the three ready-made tests.');
+    await shot('batch-tests');
+  },
   async ['workflow-help']() {
     await open(`${CLEAN}/#create`);
     await js(`document.querySelector('#taskChoices [data-task=animate]').click(); const select = document.querySelector('#targetSelect'); select.value = 'minimax-h3-orbit'; select.dispatchEvent(new Event('change')); document.querySelector('#createWorkflowHelp').click(); 1`);

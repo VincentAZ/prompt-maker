@@ -807,6 +807,43 @@ esac
     await pick(was);
   });
 
+  await test('shape menu: Shape opens as tiles, the same picture cropped to each shape, each with the size it gets', async () => {
+    const pick = async id => { await js(`document.querySelector('.model-card[data-id="${id}"]').click()`); await sleep(200); };
+    const open = () => js('document.querySelector("#shapeMenu").matches(":popover-open")');
+    const was = await js('JSON.parse(localStorage.getItem("pm.modelId"))');
+    await pick('dirty-moss');
+    await choose('#aspect', '1:1');
+    await click('#aspect');
+    await waitFor('document.querySelector("#shapeMenu").matches(":popover-open")', 'the tiles open in place of the dropdown');
+    eq(await count('#shapeTiles .shape-tile'), 8, 'one tile for each of the model\'s eight shapes');
+    eq(await js('new Set([...document.querySelectorAll("#shapeTiles img")].map(i => i.getAttribute("src"))).size'), 1, 'the same picture in every tile');
+    await waitFor('[...document.querySelectorAll("#shapeTiles img")].every(i => i.complete && i.naturalWidth > 0)', 'the sample picture loads');
+    assert(await js(`[...document.querySelectorAll('#shapeTiles .shape-tile')].every(t => { const [w, h] = t.dataset.value.split(':').map(Number); const r = t.querySelector('.st-pic').getBoundingClientRect(); return Math.abs(r.width / r.height - w / h) < 0.06; })`), 'each tile is drawn in its own shape');
+    eq(await text('#shapeTiles .shape-tile[aria-selected="true"] b'), 'Square', 'the shape in use is marked');
+    eq(await text('#shapeTiles .shape-tile[data-value="4:5"] .st-size'), '1152×1440', 'each tile says the size that shape gets');
+    assert(await js('(() => { const r = document.querySelector("#shapeMenu").getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()'), 'the menu fits in the window');
+    await shot('shape-menu');
+    await click('#shapeTiles .shape-tile[data-value="4:5"]');
+    eq(await value('#aspect'), '4:5', 'a click on a tile picks the shape');
+    eq(await value('#resolution'), '1152×1440', 'with the size the tile promised');
+    assert(!(await open()), 'and the menu closes');
+    // By keyboard: Space opens it on the shape in use, the arrows move, Enter picks, Escape leaves it as it was.
+    await js('document.querySelector("#aspect").focus()');
+    await press(' ');
+    await waitFor('document.activeElement?.dataset.value === "4:5"', 'Space opens it, on the shape in use');
+    await press('ArrowDown');
+    eq(await js('document.activeElement.dataset.value'), '1:1', 'an arrow moves to the tile below');
+    await press('Enter');
+    eq(await value('#aspect'), '1:1', 'Enter picks it');
+    eq(await js('document.activeElement.id'), 'aspect', 'and focus is back on Shape');
+    await press(' ');
+    await waitFor('document.querySelector("#shapeMenu").matches(":popover-open")', 'open again');
+    await press('Escape');
+    assert(!(await open()), 'Escape closes it');
+    eq(await value('#aspect'), '1:1', 'and changes nothing');
+    await pick(was);
+  });
+
   await test('studio navigation: every page, mobile menu, settings sections and pipeline keyboard', async () => {
     assert(await js('(() => { const ids = [...document.querySelectorAll("[id]")].map(el => el.id); return new Set(ids).size === ids.length; })()'), 'every control has a unique identity');
     const pages = ['create', 'gallery', 'video-editor', 'history', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings'];
@@ -1050,6 +1087,24 @@ esac
     assert(await visible('#durationField'), 'duration shown for video');
     eq(await js('document.querySelector("#duration").type'), 'number', 'Duration is a number box, seconds');
     assert(Number(await value('#duration')) >= 1, `it starts at the model's first length: ${await value('#duration')}`);
+    // The Shape tiles show your own picture, cropped to each shape (its own shape among them).
+    await click('#aspect');
+    await waitFor('document.querySelector("#shapeMenu").matches(":popover-open")', 'the Shape tiles');
+    eq(await count('#shapeTiles .shape-tile'), 4, 'the model\'s three shapes and the picture\'s own');
+    assert(await js('[...document.querySelectorAll("#shapeTiles img")].every(i => i.src === document.querySelector("#imagePreview").src)'), 'each tile shows the picture you added');
+    assert((await text('#shapeMenuNote')).includes('Your picture'), 'and says so');
+    await press('Escape');
+    // Any length up to five minutes can be typed; past the model's own longest, a line says what to expect.
+    const seconds0 = await value('#duration');
+    assert(!(await visible('#durationAdvice')), 'no note at a length the model is made for');
+    await choose('#duration', '999');
+    eq(await value('#duration'), '300', 'the box takes up to 300 seconds');
+    await choose('#duration', '45');
+    assert((await text('#durationAdvice')).includes('Longer than LTX 2.3 is made for (20 s)'), 'past the model\'s longest, it says what to expect');
+    await click('#durationAdvice button');
+    eq(await value('#duration'), '20', 'one click goes back to the model\'s longest');
+    assert(!(await visible('#durationAdvice')), 'and the note leaves');
+    await choose('#duration', '45');
     await click('#roleBlock [data-value="animate"]');
     assert((await text('#roleHint')).includes('frame one'), 'animate hint');
     await click('#varSeg button[data-value="1"]');
@@ -1059,6 +1114,9 @@ esac
     await genDone();
     assert(JSON.stringify(lastCall().messages).includes('image_url'), 'image sent to the LLM');
     assert(JSON.stringify(lastCall().messages).includes('role = \\"animate\\"'), 'animate role sent');
+    assert(JSON.stringify(lastCall().messages).includes('Clip duration: 45s'), 'the Brain is told the 45 seconds');
+    eq(JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'))[0].duration, '45s', 'and the take keeps them');
+    await choose('#duration', seconds0);
     eq(await text('#historyBadge'), '2', 'history badge 2');
     // 🎲 Surprise me with a first frame in: the Brain looks at the picture and the look, and keeps the words typed.
     await click('#lookRow button[data-value="dreamy"]');
@@ -4233,7 +4291,7 @@ esac
     await toastText('hidden. Find it under Hidden');
     eq(await value('#llmSelect'), 'mock/vision-8b', 'the selected Brain remains in use');
     eq(await count(current), 0, 'also gone from In use');
-    await click('#llmFilters [data-trait="loaded"]');
+    await click('#llmFilters [data-trait="thinking"]'); // (any filter: since 1.101.0 no other Brain is loaded here, so ⚡ Loaded isn't offered)
     await type('#llmSearch', 'vision');
     await click('#llmHidden');
     eq(await count('#llmList [role="option"]'), 2, 'Hidden ignores picker filters');
@@ -4957,9 +5015,8 @@ esac
     await openPanel('create-render');
     assert((await visible('#wfpRenders')) && !(await visible('#wfpAutoRow')), 'step 5 asks for renders per take instead');
     await type('.chain-card [data-f="direction"]', 'a calm sea');
-    eq(await js('[document.querySelector(\'.chain-card [data-f="duration"]\').type, document.querySelector(\'.chain-card [data-f="duration"]\').min, document.querySelector(\'.chain-card [data-f="duration"]\').max].join()'), 'range,1,20', 'duration is a 1–20 s slider');
+    eq(await js('[document.querySelector(\'.chain-card [data-f="duration"]\').type, document.querySelector(\'.chain-card [data-f="duration"]\').min, document.querySelector(\'.chain-card [data-f="duration"]\').max].join()'), 'number,1,300', 'duration is a number box, like the one on Create');
     await js(`(() => { const r = document.querySelector('.chain-card [data-f="duration"]'); r.value = 7; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    eq(await text('.chain-card .cc-dur output'), '7s', 'the slider shows its seconds');
     assert((await text('.chain-card .cc-title small')).endsWith('7s'), 'and the step\'s summary too');
     await type('#theme', 'a lighthouse in a storm');
     await shot('38-chain-built', { full: true });
@@ -5482,6 +5539,135 @@ esac
 
     await setGrain('-0.5');
     await click('#wfpAutoRow');
+  });
+
+  await test('queue: each prompt in line keeps the Brain picked at its click and the picture on the form, however fast they follow', async () => {
+    const brain0 = await value('#llmSelect');
+    const history = async () => JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'));
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    if (await visible('#imageClear')) await click('#imageClear');
+    await click('#varSeg button[data-value="1"]');
+    await type('#theme', 'SLOWTEST holds the line');
+    await click('#generateBtn');
+    await waitFor('document.querySelector("#generateBtn").classList.contains("cooking")', 'cooking');
+    // As fast as a script can: pick a Brain and line up, three times in one go, a picture pasted in between, with
+    // no wait for the server to save a pick or for the picture to be read.
+    await js(`(async () => {
+      const c = document.createElement('canvas'); c.width = 96; c.height = 64; c.getContext('2d').fillRect(0, 0, 96, 64);
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'quick.png', { type: 'image/png' }));
+      const pick = id => { const s = document.querySelector('#llmSelect'); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); };
+      const go = theme => { const t = document.querySelector('#theme'); t.value = theme; t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#generateBtn').click(); };
+      pick('mock/fresh'); go('lined up for the fresh brain');
+      pick('mock/fable'); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt })); go('lined up for fable with a picture');
+      pick('mock/vision-8b'); go('lined up for vision with the picture');
+      pick('mock/thinker');
+    })()`);
+    await waitFor('document.querySelectorAll("#lineList li").length === 3', 'three in line');
+    assert((await text('#lineList li:nth-child(1)')).includes('🧠 Mock Fresh 3B'), `each one in line names its Brain: ${await text('#lineList li:nth-child(1)')}`);
+    assert((await text('#lineList li:nth-child(2)')).includes('🧠 Mock Fable 27B') && (await text('#lineList li:nth-child(2)')).includes('🖼 image'), 'and says it has a picture');
+    assert(!(await text('#lineList li:nth-child(1)')).includes('🖼 image'), 'the one lined up before the picture has none');
+    eq(await value('#llmSelect'), 'mock/thinker', 'the top bar is on the last Brain picked');
+    await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.llmModel === 'mock/thinker')`, 'and so is the server: the picks were saved in order');
+    // Setting up the next one (another Brain, no picture) doesn't touch those waiting.
+    await click('#imageClear');
+    await click('#stopBtn');
+    await waitFor('document.querySelector("#lineBox").hidden', 'the line runs dry', 40000);
+    await genDone();
+    const made = (await history()).slice(0, 3).reverse();
+    eq(made.map(e => e.theme).join('|'), 'lined up for the fresh brain|lined up for fable with a picture|lined up for vision with the picture', 'all three ran, in order');
+    eq(made.map(e => e.llmModel).join('|'), 'mock/fresh|mock/fable|mock/vision-8b', 'each written by the Brain picked at its click, not the one picked last');
+    eq(made.map(e => Boolean(e.imageFile)).join('|'), 'false|true|true', 'the picture pasted a moment before the click went with it, and with the next one');
+    eq(made[1].imageFile, made[2].imageFile, 'the same picture for both');
+    eq(await value('#llmSelect'), 'mock/thinker', 'the top bar still shows the Brain you picked last');
+    await choose('#llmSelect', brain0);
+    await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.llmModel === ${JSON.stringify(brain0)})`, 'the Brain is back');
+    await type('#theme', '');
+  });
+
+  await test('ready-made tests: every Brain writes one idea; your exact prompt goes to the models you tick, or to every one', async () => {
+    const history = async () => JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'));
+    const tick = (kind, id, on) => js(`(() => { const i = document.querySelector('#testList input[data-kind="${kind}"][data-id="${id}"]'); if (i.checked !== ${on}) i.click(); })()`);
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    await click('.tabs [data-view="batches"]');
+    eq(await count('#testList li'), 3, 'three tests come with the app');
+    assert((await text('#testsNote')).includes('Krea 2 RAW'), 'the page says which model Create is on');
+    // The Brain test: every Brain is in until you untick it. Two stay in here.
+    await click('#testList li[data-test="brains"] summary');
+    const brains = await js('[...document.querySelectorAll(\'#testList input[data-kind="brain"]\')].map(i => i.dataset.id)');
+    assert(brains.length > 2 && brains.includes('mock/vision-8b') && brains.includes('mock/text-only'), `every Brain is listed: ${brains}`);
+    assert(!brains.includes('mock/embed'), 'not what isn\'t a Brain');
+    for (const id of brains) await tick('brain', id, ['mock/vision-8b', 'mock/text-only'].includes(id));
+    await waitFor(`document.querySelector('#testList li[data-test="brains"] summary').textContent === 'Brains in the test · 2 of ${brains.length}'`, 'the fold counts the Brains that are in');
+    assert(await js('document.querySelector(\'#testList li[data-test="brains"] details\').open'), 'the list stays open while you tick');
+    await shot('ready-made-tests');
+    await click('#testList li[data-test="brains"] .t-use');
+    await toastText('Picked');
+    eq(await text('#testList li[data-test="brains"] .t-use'), '✓ Picked on Create', 'the card says it is picked');
+    await click('.tabs [data-view="create"]');
+    eq(await value('#batchPick'), 'test:brains', 'the batch menu has it too');
+    await click('#varSeg button[data-value="1"]');
+    eq(await text('#genLabel'), 'Test 2 Brains', 'the main button says what it will do');
+    assert((await text('#outcomeHint')).includes('2 Brains each write your idea'), `and the line above it explains: ${await text('#outcomeHint')}`);
+    await type('#theme', 'a red kite over the dunes');
+    let before = comfy.prompts.length;
+    await click('#generateBtn');
+    await waitFor('/Brain 1\\/2/.test(document.querySelector("#outcomeHint").textContent)', 'progress names the Brain it is on');
+    await toastText('Brain test done', 40000);
+    await genDone();
+    let sent = comfy.prompts.slice(before);
+    eq(sent.length, 2, 'one render for each Brain');
+    eq(new Set(sent.map(p => p.prompt['3'].inputs.seed)).size, 1, 'on the same seed, so they differ by the words alone');
+    let made = (await history()).slice(0, 2).reverse();
+    eq(made.map(e => e.llmModel).sort().join('|'), 'mock/text-only|mock/vision-8b', 'each Brain wrote its own');
+    eq(made.map(e => e.batch).join('|'), 'Brain test|Brain test', 'tagged, to find them again in Saved prompts');
+    eq(made.map(e => e.theme).join('|'), 'a red kite over the dunes|a red kite over the dunes', 'from the same idea');
+    eq(await value('#llmSelect'), 'mock/vision-8b', 'the Brain in the top bar is still yours');
+    await click('#tabRenders');
+    assert((await js('[...document.querySelectorAll("#reel .rt-under span")].slice(0, 2).map(s => s.textContent).join("|")')).includes('🧠 Mock'), 'under each picture: the Brain that wrote it');
+    await click('#tabTakes');
+    // With your own prompt on, a Brain test has nothing to compare.
+    await click('.manual-row .switch');
+    await click('#generateBtn');
+    assert((await text('#stageError')).includes('Switch off'), 'your own prompt and a Brain test don\'t go together, and it says so');
+    await click('.manual-row .switch');
+
+    // Your exact prompt, to the models you tick.
+    await choose('#batchPick', 'test:picked');
+    assert((await text('#outcomeHint')).includes('No model ticked yet'), 'nothing ticked: it says where to tick');
+    await click('.tabs [data-view="batches"]');
+    await tick('model', 'krea2-raw', true);
+    await tick('model', 'moss-image', true);
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('Runs on 1: Krea 2 RAW')`, 'it runs on the one that can render');
+    assert((await text('#testList li[data-test="picked"] .t-runs')).includes('Left out, no workflow yet: MOSS Image'), 'and says why the other is left out');
+    await click('.tabs [data-view="create"]');
+    eq(await text('#genLabel'), 'Test 1 model', 'the button counts the models');
+    await type('#theme', '(red kite:1.3), dunes, golden hour');
+    before = comfy.prompts.length;
+    const asked = mockCalls();
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    sent = comfy.prompts.slice(before);
+    eq(sent.length, 1, 'rendered once');
+    eq(sent[0].prompt['6'].inputs.text, '(red kite:1.3), dunes, golden hour', 'your words, exactly as typed');
+    eq(mockCalls(), asked, 'no Brain was asked');
+    made = (await history())[0];
+    eq(`${made.manual}|${made.batch}|${made.modelId}`, 'true|Model test|krea2-raw', 'kept as your own prompt, tagged with the test');
+    assert(!(await js('document.querySelector("#manualMode").checked')), 'the switch on the form stays as you had it');
+
+    // Every model: the same, with no ticking.
+    await choose('#batchPick', 'test:models');
+    assert(/^Test \d+ models?$/.test(await text('#genLabel')), `every image model that can render is in: ${await text('#genLabel')}`);
+    await reloadPage();
+    eq(await value('#batchPick'), 'test:models', 'the pick is remembered');
+    await click('.tabs [data-view="batches"]');
+    assert(await js('document.querySelector(\'#testList input[data-kind="model"][data-id="krea2-raw"]\').checked') && !(await js('document.querySelector(\'#testList input[data-kind="brain"][data-id="mock/fable"]\').checked')), 'and so are the ticks');
+    for (const id of brains) await tick('brain', id, true);
+    await click('.tabs [data-view="create"]');
+    await choose('#batchPick', '');
+    eq(await text('#genLabel'), 'Write prompt', 'no test picked: the button is itself again');
+    await type('#theme', '');
   });
 
   await test('assistant: sets up a shot, generates, adds a LoRA, explains; failures are safe', async () => {

@@ -162,6 +162,23 @@ body.as-open:not(.as-over) main { margin-left: var(--sidebar-w); }
 .automation-editor { padding: 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .automation-start { padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .automation-start p { color: var(--muted); overflow-wrap: anywhere; }
+.automation-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+/* Ready-made tests (Batches): what each test does, what it runs now, and one button to pick it for Create. */
+.test-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.test-list li { padding: 18px 20px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; display: flex; flex-direction: column; gap: 10px; }
+.test-list li.on { border-color: var(--m); box-shadow: 0 0 0 1px var(--m) inset; }
+.test-list .t-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.test-list .t-head b { font-size: 15.5px; }
+.test-list p { margin: 0; color: var(--text-2); line-height: 1.55; font-size: 13.5px; }
+.test-list .t-runs { color: var(--muted); font-size: 13px; }
+.test-list .t-group { font-size: 12px; font-weight: 700; color: var(--muted); grid-column: 1 / -1; margin-top: 4px; }
+.test-list .t-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; }
+.test-list details .t-checks { margin-top: 10px; }
+.test-list summary { cursor: pointer; font-weight: 650; font-size: 13.5px; }
+.test-list .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; min-width: 0; }
+.test-list .check-row span { min-width: 0; overflow-wrap: anywhere; }
+.test-list .check-row small { display: block; color: var(--muted); font-size: 12px; }
+.test-list .check-row.off > span { color: var(--muted); }
 .automation-note { padding: 28px; border-radius: 12px; background: var(--panel-3); align-self: start; }
 .automation-note h2 { font-size: 20px; }
 .automation-note p { color: var(--text-2); margin: 16px 0; line-height: 1.7; }

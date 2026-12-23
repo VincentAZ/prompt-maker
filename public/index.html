@@ -270,10 +270,11 @@
 
           <section class="step" data-panel="create-dials" data-fixed>
             <div class="dials">
-              <div class="dial shape-dial" id="aspectField"><span>Shape<em id="aspectNote" class="dial-note" hidden title="Picked to match your image's shape">from image</em></span><select id="aspect" aria-label="Shape"></select></div>
+              <div class="dial shape-dial" id="aspectField"><span>Shape<em id="aspectNote" class="dial-note" hidden title="Picked to match your image's shape">from image</em></span><select id="aspect" aria-label="Shape" aria-haspopup="listbox" aria-controls="shapeMenu"></select></div>
               <label class="dial" id="resolutionField"><span>Size</span><select id="resolution" aria-label="Size" aria-describedby="sizeAdvice"></select></label>
               <p id="sizeAdvice" class="size-advice" aria-live="polite" hidden></p>
-              <label class="dial" id="durationField"><span>Duration <small>seconds</small> <small id="durationNote" class="duration-note" hidden></small></span><input id="duration" type="number" min="1" max="20" step="1" inputmode="numeric" aria-label="Duration in seconds"></label>
+              <label class="dial" id="durationField"><span>Duration <small>seconds</small> <small id="durationNote" class="duration-note" hidden></small></span><input id="duration" type="number" min="1" max="300" step="1" inputmode="numeric" aria-label="Duration in seconds" aria-describedby="durationAdvice"></label>
+              <p id="durationAdvice" class="size-advice off" aria-live="polite" hidden></p>
               <span id="resCustom" class="res-custom" hidden><input id="resW" type="text" inputmode="numeric" maxlength="4" aria-label="Width" placeholder="Width"><b>×</b><input id="resH" type="text" inputmode="numeric" maxlength="4" aria-label="Height" placeholder="Height"><button type="button" id="resUse" class="btn small primary" title="Use this size and keep it in the menu">✓ Use</button><button type="button" id="resForget" class="btn small" title="Take this size out of the menu">✕ Forget</button></span>
               <div class="dial" id="takesField">
                 <span id="takesLabel">Takes</span>
@@ -1029,11 +1030,17 @@
             <div id="chainBox" class="chain"></div>
             <input type="file" id="chainImportInput" accept=".json,application/json" hidden></div></article><aside class="automation-note"><h2>Keep the best moving</h2><p>Between steps, choose the pictures yourself, let the Brain choose, or continue with every picture.</p><p>Start the chain from Create. Finished steps are kept, even if you stop.</p><a class="btn primary" href="#create" data-studio-go="create">Back to Create</a></aside></div>
     </section>
+    <div id="shapeMenu" class="shape-menu" popover aria-label="Shape">
+      <p class="shape-menu-head"><b>Shape</b> <span id="shapeMenuNote"></span></p>
+      <div id="shapeTiles" class="shape-tiles" role="listbox" aria-label="Shapes"></div>
+    </div>
     <section id="view-batches" class="view" aria-label="Batches">
       <div class="page-head"><p class="eyebrow">Automation</p><h1>Make room to explore.</h1><p>Save a recipe for a few takes or a whole collection. Run one batch or all of them from Create.</p></div>
-      <div class="automation-layout"><article class="card automation-editor"><h2>Your batches</h2>                <ul id="batchList" class="batch-list" aria-label="Your batches"></ul>
+      <div class="automation-layout"><div class="automation-main"><article class="card automation-editor"><h2>Your batches</h2>                <ul id="batchList" class="batch-list" aria-label="Your batches"></ul>
                 <button type="button" id="batchAdd" class="btn small">＋ New batch</button>
-<p id="batchesEmpty" class="hint">Make your first batch to explore an idea in several ways.</p></article><aside class="automation-note"><h2>One idea, many directions</h2><p>Keep one prompt and vary the render, or write a fresh prompt for every image or video. Each batch keeps its own saved session.</p><a class="btn primary" href="#create" data-studio-go="create">Choose a batch in Create</a></aside></div>
+<p id="batchesEmpty" class="hint">Make your first batch to explore an idea in several ways.</p></article><article class="card automation-editor tests-card"><h2>Ready-made tests</h2>
+                <p class="hint">Compare Brains or models on one idea, with everything else kept the same. <span id="testsNote"></span></p>
+                <ul id="testList" class="test-list" aria-label="Ready-made tests"></ul></article></div><aside class="automation-note"><h2>One idea, many directions</h2><p>Keep one prompt and vary the render, or write a fresh prompt for every image or video. Each batch keeps its own saved session.</p><a class="btn primary" href="#create" data-studio-go="create">Choose a batch in Create</a></aside></div>
     </section>
     <section id="view-jobs" class="view" aria-label="Jobs">
       <div class="page-head"><p class="eyebrow">Automation</p><h1>Your studio at work.</h1><p>Long tasks from the assistant, with progress and a log of every result.</p></div>

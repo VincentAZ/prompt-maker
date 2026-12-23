@@ -3,7 +3,7 @@ import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createVideoEditor } from './video-editor.js';
-import { normalizeSweep, sweepRows, sweepSetup } from './batches.js';
+import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS } from './batches.js';
 import { createHelp } from './help.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -597,9 +597,7 @@ function fillAspect(m, value) {
   if (own) $(`#aspect option[value="${own}"]`).textContent = `${own} ${shapeIcon(m)}`; // the image icon, like the "from image" note
   if (typed) $(`#aspect option[value="${typed}"]`).textContent = `${typed} ✎`; // the shape of a size you typed
   for (const option of $('#aspect').options) {
-    const ratio = ratioOf(option.value);
-    const label = ratio === 1 ? 'Square' : ratio > 2 ? 'Wide' : ratio > 1 ? 'Landscape' : 'Portrait';
-    option.textContent = `${label} · ${option.textContent}`;
+    option.textContent = `${shapeWord(ratioOf(option.value))} · ${option.textContent}`;
   }
 }
 
@@ -717,22 +715,120 @@ function applyCustomRes() {
   savePrefs();
 }
 
-// Keeps the resolution in step with the aspect ratio (and its choices, for an image's own ratio).
-function syncResolution() {
-  const m = currentModel();
-  if (!m) return;
+// The size a shape gets when it's picked now, going by the size in use: the recommended one when the recommended one
+// is in use, else the nearest in pixels. The Shape menu says it on each tile; syncResolution applies it.
+function sizeForShape(m, aspect) {
   const sel = $('#resolution');
-  const aspect = $('#aspect').value;
   const choices = sizeChoices(m, aspect);
   const cur = sel.value; // its size picks the nearest new one
   const fits = s => ratioDist(ratioOf(aspect) || 1, s.split('×').reduce((w, h) => w / h)) < 0.01;
-  if (isOwnSize(cur, choices) && fits(cur)) { fillResolution(choices, cur); return; } // a typed size stays as typed in its own shape
+  if (isOwnSize(cur, choices) && fits(cur)) return cur; // a typed size stays as typed in its own shape
   const follow = cur && cur === sel.dataset.recommended ? recommendedSize(m, choices) : null;
   const nearest = resolutionFor({ ...m, resolutions: choices }, aspect, cur);
   // A saved custom size in another shape may need to fall back to a named size like 768p.
   const fallback = isOwnSize(cur, choices) ? m.defaults.resolution : cur;
-  fillResolution(choices, follow || nearest || fallback);
+  let value = follow || nearest || fallback;
+  const own = ownSizes(m).filter(s => !choices.includes(s));
+  if (!choices.includes(value) && !own.includes(value)) value = resolutionFor({ ...m, resolutions: choices }, aspect, isSize(value) ? value : m.defaults.resolution) ?? value;
+  const all = [...choices, ...own];
+  return all.includes(value) ? value : recommendedSize(m, choices) || all[0] || '';
 }
+// Keeps the resolution in step with the aspect ratio (and its choices, for an image's own ratio).
+function syncResolution() {
+  const m = currentModel();
+  if (!m) return;
+  const aspect = $('#aspect').value;
+  fillResolution(sizeChoices(m, aspect), sizeForShape(m, aspect));
+}
+
+// ---------- the Shape menu ----------
+// Shape opens as tiles, each drawn in its shape with the same picture cropped to it: your own picture when one is
+// added (it is what gets that shape), else a sample scene. The <select> stays the control and keeps the value;
+// only its dropdown is replaced, so everything that reads or sets Shape works as before.
+const SHAPE_SAMPLE = '/shape-sample.svg';
+const shapeWord = ratio => (ratio === 1 ? 'Square' : ratio > 2 ? 'Wide' : ratio > 1 ? 'Landscape' : 'Portrait');
+function shapeTilesHtml(m) {
+  const sel = $('#aspect');
+  const src = state.image && !m.noImage ? state.image.dataUrl || `/images/${encodeURIComponent(state.image.file)}` : SHAPE_SAMPLE;
+  const sized = !$('#resolutionField').hidden;
+  return [...sel.options].map(o => {
+    const ratio = ratioOf(o.value) || 1;
+    const [w, h] = ratio >= 1 ? [88, Math.max(20, Math.round(88 / ratio))] : [Math.max(20, Math.round(88 * ratio)), 88];
+    const mark = /(🖼️|🕺|✎)\s*$/.exec(o.textContent)?.[1] || '';
+    const size = sized ? sizeForShape(m, o.value) : '';
+    const on = o.value === sel.value;
+    return `<button type="button" class="shape-tile" role="option" data-value="${esc(o.value)}" aria-selected="${on}" tabindex="${on ? 0 : -1}" title="${esc(o.textContent)}${size ? ` · ${esc(size)}` : ''}">
+      <span class="st-frame"><span class="st-pic" style="width:${w}px;height:${h}px"><img src="${esc(src)}" alt="" draggable="false"></span></span>
+      <b>${shapeWord(ratio)}</b><small>${esc(o.value)}${mark ? ` ${mark}` : ''}</small>${size ? `<small class="st-size">${esc(size)}</small>` : ''}
+    </button>`;
+  }).join('');
+}
+function openShapeMenu() {
+  const m = currentModel();
+  const menu = $('#shapeMenu');
+  if (!m || !menu.showPopover || $('#aspect').options.length < 2) return false; // (an old browser keeps its own dropdown)
+  $('#shapeTiles').innerHTML = shapeTilesHtml(m);
+  $('#shapeMenuNote').textContent = state.image && !m.noImage ? 'Your picture, cropped to each shape.' : 'The same picture in each shape.';
+  menu.showPopover();
+  // Under the Shape box, or above it when there's more room there; never off the window.
+  const box = $('#aspect').getBoundingClientRect();
+  const { width, height } = menu.getBoundingClientRect();
+  const below = innerHeight - box.bottom - 12;
+  const top = height <= below || below >= box.top - 12 ? box.bottom + 6 : Math.max(12, box.top - 6 - height);
+  menu.style.top = `${Math.min(top, Math.max(12, innerHeight - 12 - height))}px`;
+  menu.style.left = `${Math.max(12, Math.min(box.left, innerWidth - 12 - width))}px`;
+  $('#aspect').setAttribute('aria-expanded', 'true');
+  ($('.shape-tile[aria-selected="true"]', menu) || $('.shape-tile', menu))?.focus({ preventScroll: true });
+  return true;
+}
+function pickShape(value) {
+  const sel = $('#aspect');
+  $('#shapeMenu').hidePopover();
+  if (sel.value === value) return;
+  sel.value = value;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+// A click or the keys that would open the dropdown open the tiles instead. (Arrow keys on the closed box still step
+// through the shapes, as on any menu.)
+// (The press keeps the dropdown shut; the tiles open on the click itself, since a menu opened on the press would be
+// closed again by the same click's release. A click on Shape while they're open closes them.)
+let shapeWasOpen = false;
+$('#aspect').addEventListener('mousedown', e => {
+  if (e.button !== 0 || !$('#shapeMenu').showPopover || $('#aspect').options.length < 2) return;
+  shapeWasOpen = $('#shapeMenu').matches(':popover-open');
+  e.preventDefault();
+  $('#aspect').focus({ preventScroll: true });
+});
+$('#aspect').addEventListener('click', e => {
+  if (e.detail === 0) return; // (not a real click: a script, or the keyboard, which has its own handler)
+  if (!shapeWasOpen) openShapeMenu();
+  shapeWasOpen = false;
+});
+$('#aspect').addEventListener('keydown', e => {
+  const opens = e.key === ' ' || e.key === 'Enter' || e.key === 'F4' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp'));
+  if (opens && !e.ctrlKey && !e.metaKey && openShapeMenu()) e.preventDefault();
+});
+$('#shapeMenu').addEventListener('toggle', e => {
+  if (e.newState === 'open') return;
+  $('#aspect').setAttribute('aria-expanded', 'false');
+  if ($('#shapeMenu').contains(document.activeElement) || document.activeElement === document.body) $('#aspect').focus({ preventScroll: true });
+  $('#shapeTiles').innerHTML = '';
+});
+$('#shapeTiles').addEventListener('click', e => {
+  const tile = e.target.closest('.shape-tile');
+  if (tile) pickShape(tile.dataset.value);
+});
+$('#shapeTiles').addEventListener('keydown', e => {
+  const tiles = $$('.shape-tile', e.currentTarget);
+  const at = tiles.indexOf(document.activeElement);
+  if (at < 0) return;
+  const cols = getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length;
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, ArrowDown: at + cols, ArrowUp: at - cols, Home: 0, End: tiles.length - 1 }[e.key];
+  if (to == null) { if (e.key === 'Tab') { e.preventDefault(); $('#shapeMenu').hidePopover(); } return; }
+  e.preventDefault();
+  tiles[Math.min(tiles.length - 1, Math.max(0, to))].focus();
+});
+addEventListener('resize', () => { if ($('#shapeMenu').matches(':popover-open')) $('#shapeMenu').hidePopover(); });
 
 // The image roles a model offers: its own list (e.g. only "character" for Wan Animate 2), else reference and recreate,
 // plus animate on video models. A picture model that keeps a person can also recreate the picture (same person, same
@@ -1230,6 +1326,7 @@ function loadLlms() {
     renderBrains();
     renderBanner();
     renderVisionWarning();
+    if (state.booted && (isTestPick(state.batchPick) || isView('batches'))) renderBatch(); // a Brain test counts the Brains that are here
     if (state.appDown) renderServicesDown();
     if (appBack && !state.booted) location.reload(); // the page came from its offline copy: load it for real
     else if (appBack) {
@@ -1978,27 +2075,53 @@ function renderVisionWarning() {
   if (blind) warn.textContent = `🙈 ${llm.name} can't see images. Switch the Brain (top right) to a 👁 vision model.`;
 }
 
-// Makes a model the Brain (or '' for "whatever is loaded").
+// Makes a model the Brain (or '' for "whatever is loaded"). The pick counts from the click: the page uses it at once
+// (a prompt lined up a moment later is written by it), and the server saves the picks in the order they were made,
+// so picking three Brains quickly ends on the third, here and there.
+let brainPickSeq = 0;
+let brainSaving = Promise.resolve();
 async function setBrain(id) {
   const m = llmById(id);
   if (m?.cloud && !(await cloudConsent(m))) {
     $('#llmSelect').value = state.settings?.llmModel || '';
     return renderLlmPick();
   }
-  try {
-    state.settings = await api('/api/settings', { method: 'PUT', body: { llmModel: id } });
-    $('#llmSelect').value = id;
+  const before = state.settings?.llmModel || '';
+  const pick = ++brainPickSeq;
+  const draw = () => {
+    $('#llmSelect').value = state.settings?.llmModel || '';
     updateLlmDot();
     renderLlmPick();
     renderVisionWarning();
     renderBrains();
     renderStudioStatus();
+  };
+  state.settings = { ...state.settings, llmModel: id };
+  draw();
+  const save = brainSaving.then(() => api('/api/settings', { method: 'PUT', body: { llmModel: id } }));
+  brainSaving = save.catch(() => {});
+  try {
+    const kept = await save;
+    if (pick !== brainPickSeq) { state.settings = { ...kept, llmModel: state.settings.llmModel }; return; } // a newer pick is on its way
+    state.settings = kept;
+    draw();
     const m = selectedLlm();
     const speed = m && brainSpeed(m);
     toast(id ? `🧠 Brain: ${m?.cloud ? '☁️ ' : ''}${m?.name || id}${speed ? ` · about ${fmtSecs(speed.seconds)} per prompt` : ''}` : '🧠 Brain: auto (uses whatever is loaded)');
   } catch (err) {
+    if (pick === brainPickSeq) { state.settings = { ...state.settings, llmModel: before }; draw(); }
     toast(err.message, true);
   }
+}
+// The Brain a prompt lined up right now is written by: the one picked in the top bar; on Automatic, the one that
+// stands for it at this moment (the loaded one, one that sees images first when there's a picture). Sent with the
+// request, so a Brain picked later doesn't change a prompt already in line.
+function brainForOrder(needsVision) {
+  const id = state.settings?.llmModel;
+  if (id) return id;
+  const loaded = state.llms.filter(m => m.loaded);
+  const pool = loaded.length ? loaded : state.llms.filter(m => m.memoryReleasedAt).sort((a, b) => b.memoryReleasedAt.localeCompare(a.memoryReleasedAt));
+  return ((needsVision && pool.find(m => m.vision)) || pool[0])?.id || '';
 }
 $('#llmSelect').addEventListener('change', e => setBrain(e.target.value));
 $('#llmRefresh').addEventListener('click', async () => {
@@ -2400,6 +2523,7 @@ function selectModel(id, { values } = {}) {
   $('#resolutionField').hidden = !m.resolutions.length;
   renderSizeAdvice();
   $('#durationField').hidden = m.kind !== 'video' || !m.durations.length;
+  renderDurationAdvice();
   state.length = ['short', 'medium', 'long'].includes(v.length) ? v.length : m.defaults.length;
   setActive($('#lengthSeg'), state.length);
   setTemperature(Number.isFinite(Number(v.temperature)) ? v.temperature : m.defaults.temperature);
@@ -2823,13 +2947,39 @@ $('#sizeAdvice').addEventListener('click', e => {
   $('#resolution').dispatchEvent(new Event('change', { bubbles: true }));
 });
 $('#duration').addEventListener('input', syncDurationNote);
-// Step ③'s Duration box: whole seconds, 1 to 20, sent as "12s" like the model's own durations. Empty while hidden
-// (a model without durations, like Wan Animate 2, is as long as its motion video).
+// Step ③'s Duration box: whole seconds, 1 to MAX_SECONDS, sent as "12s" like the model's own durations. Empty while
+// hidden (a model without durations, like Wan Animate 2, is as long as its motion video).
 const durationValue = () => {
   if ($('#durationField').hidden) return '';
-  const n = clampInt(Number.parseFloat($('#duration').value) || 0, 1, 20);
+  const n = clampInt(Number.parseFloat($('#duration').value) || 0, 1, MAX_SECONDS);
   return n ? `${n}s` : '';
 };
+// The longest clip a model is made for (the top of its own list), in seconds; 0 when it has none.
+const longestSeconds = m => Math.max(0, ...(m?.durations || []).map(d => Number.parseFloat(d) || 0));
+// Any length can be typed, so a length past what the model is made for says what to expect, with one click back.
+function renderDurationAdvice() {
+  const el = $('#durationAdvice');
+  const m = currentModel();
+  const top = longestSeconds(m);
+  const n = $('#durationField').hidden ? 0 : Number.parseFloat($('#duration').value) || 0;
+  const over = top > 0 && n > top;
+  el.hidden = !over;
+  el.innerHTML = over ? `<b>Longer than ${esc(m.name)} is made for (${top} s).</b> It can repeat itself, drift from your idea, take much longer, or run out of memory. <button type="button" class="btn small" data-seconds="${top}">Use ${top} s</button>` : '';
+}
+$('#durationAdvice').addEventListener('click', e => {
+  const seconds = e.target.closest('button[data-seconds]')?.dataset.seconds;
+  if (!seconds) return;
+  $('#duration').value = seconds;
+  $('#duration').dispatchEvent(new Event('change', { bubbles: true }));
+  $('#duration').focus();
+});
+$('#duration').max = MAX_SECONDS;
+$('#duration').addEventListener('input', renderDurationAdvice);
+$('#duration').addEventListener('change', () => {
+  const n = Number.parseFloat($('#duration').value);
+  if (Number.isFinite(n)) $('#duration').value = clampInt(n, 1, MAX_SECONDS); // (what's sent is what the box says)
+  renderDurationAdvice();
+});
 $('#theme').addEventListener('input', e => {
   renderRole();
   sizeTheme();
@@ -2870,6 +3020,18 @@ async function imageFromRender(file) {
   return { file: name, ratio };
 }
 
+// A picture on its way into the form (being fetched or read: a few hundredths of a second). A Generate clicked
+// meanwhile waits for it, so a picture dropped and lined up in one breath is the one that order uses.
+const arriving = new Set();
+function arrives(promise) {
+  arriving.add(promise);
+  promise.catch(() => {}).then(() => arriving.delete(promise));
+  return promise;
+}
+async function picturesIn() {
+  while (arriving.size) await Promise.allSettled([...arriving]);
+}
+
 async function loadImageFile(file, { source = null, quiet = false } = {}) {
   if (!file || !file.type.startsWith('image/')) return toast('🤔 That file isn\'t an image.', true);
   if (currentModel()?.noImage) {
@@ -2880,7 +3042,7 @@ async function loadImageFile(file, { source = null, quiet = false } = {}) {
   let dataUrl;
   let ratio;
   try {
-    ({ dataUrl, ratio } = await readImage(file));
+    ({ dataUrl, ratio } = await arrives(readImage(file)));
   } catch {
     return toast('Could not read that image.', true);
   }
@@ -2988,12 +3150,15 @@ function renderExtraSlots() {
 async function loadExtraFile(i, file, { source = null } = {}) {
   if (!file || !file.type.startsWith('image/')) return toast('🤔 That file isn\'t an image.', true);
   let dataUrl;
-  try { ({ dataUrl } = await readImage(file)); } catch { return toast('Could not read that image.', true); }
+  try { ({ dataUrl } = await arrives(readImage(file))); } catch { return toast('Could not read that image.', true); }
   if (i === 0 && usesPlaceAndPerson(currentModel(), pictureSlots())) setSheet('');
-  state.extras[i] = { dataUrl, source };
+  // stored: the file's name once the server has it. A prompt lined up while it uploads waits for that (see formRequest).
+  const stored = api('/api/images', { method: 'POST', body: { image: dataUrl } }).then(r => r.file);
+  state.extras[i] = { dataUrl, source, stored };
+  stored.catch(() => {});
   renderExtraSlots();
   try {
-    const { file: name } = await api('/api/images', { method: 'POST', body: { image: dataUrl } });
+    const name = await stored;
     if (state.extras[i]?.dataUrl === dataUrl) state.extras[i] = { file: name, dataUrl, source };
     saved.set('extras', state.extras.map(x => x?.file || null));
     syncHolds();
@@ -3201,7 +3366,7 @@ async function useRecipe(r, { picture = null } = {}) {
     $('#aspect').dispatchEvent(new Event('change', { bubbles: true }));
   }
   if (r.seconds && r.video && !$('#durationField').hidden) {
-    $('#duration').value = clampInt(Math.round(r.seconds), 1, 20);
+    $('#duration').value = clampInt(Math.round(r.seconds), 1, MAX_SECONDS);
     $('#duration').dispatchEvent(new Event('change', { bubbles: true }));
   }
   savePrefs();
@@ -3731,7 +3896,7 @@ function renderImagePicker() {
 
 async function useRenderAsImage(it, slot = picker.slot) {
   try {
-    const blob = await (await fetch(`/renders/${encodeURIComponent(it.file.file)}`)).blob();
+    const blob = await arrives(fetch(`/renders/${encodeURIComponent(it.file.file)}`).then(r => r.blob()));
     const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null };
     if (slot > 0) return loadExtraFile(slot - 1, new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source });
     await loadImageFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source });
@@ -3833,6 +3998,7 @@ function errorTitle(msg) {
 
 function showError(msg) {
   const card = $('#stageError');
+  state.lastError = msg || '';
   if (!msg) { card.hidden = true; card.innerHTML = ''; card.dataset.comfyDown = ''; return; }
   if (isView('create')) { setCreateWorkspace('results'); showStageTab('takes'); }
   const [ico, title] = errorTitle(msg);
@@ -4533,7 +4699,8 @@ function reelTile(it) {
   const rating = ratingOf(it.render);
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
-  $('.rt-under span', cell).textContent = model.name || '';
+  const brainOf = it.entry.batch === TESTS.brains.name ? it.entry.variations?.[it.index]?.versions?.at(-1)?.llmName || it.entry.llmName : '';
+  $('.rt-under span', cell).textContent = brainOf ? `🧠 ${brainOf}` : model.name || ''; // a Brain test: the pictures differ by who wrote them
   $('.rt-cap span', cell).textContent = [model.name, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
   $('.rtile', cell).setAttribute('aria-label', `Open render: ${theme.slice(0, 80)}${rating !== null ? `, rated ${RATINGS[rating].toLowerCase()}` : ''}. Shift and an arrow key move it.`);
   const hide = $('.rt-hide', cell);
@@ -5525,12 +5692,22 @@ async function newSession() {
 $('#newBtn').addEventListener('click', newSession);
 
 // Generate takes the form as it is right now, and runs it, or puts it in line if something is still going.
+// Clicks are taken in the order they were made: each reads the form at its own click, and goes in line in that order
+// even when one of them had to wait longer (for an edit to save, say).
+let taking = Promise.resolve();
 async function generate() {
   if (chainOn()) {
     if (lineBusy()) return toast('A chain can\'t wait in line: it may stop and ask you to pick. Run it once this is done.', true);
     return runChain();
   }
-  const order = await takeOrder();
+  // Reads the form now, before anything is waited for. A picture dropped a moment ago and still being read belongs
+  // to this click: the order waits for it and takes it (and the shape it brings), and nothing else changed meanwhile.
+  const coming = arriving.size ? picturesIn() : null;
+  const ready = testKind() ? takeTestOrder(testKind(), coming) : takeOrder(coming);
+  ready.catch(() => {}); // (it is waited for below, in its turn)
+  const turn = taking.then(() => ready, () => ready);
+  taking = turn.catch(() => {});
+  const order = await turn;
   if (order) return enqueue(order);
 }
 
@@ -5545,29 +5722,39 @@ const running = () => state.busy || state.chainActive || Boolean(state.batchRun)
 const lineBusy = () => running() || line.pumping || (line.orders.length > 0 && !line.held);
 const lineNote = () => (line.orders.length ? ` · ${line.orders.length} more in line` : '');
 
-async function takeOrder() {
-  const batchList = pickedBatches();
-  const body = await formRequest();
-  if (!body) return null;
+// The render setup of a workflow as it is right now (its LoRAs and sampler settings), to keep with an order.
+const renderSetup = (flow, extra = {}) => structuredClone({ workflowId: flow.id, flowName: flow.name, loras: { tweaks: Object.fromEntries(flowLoras(flow).own.map(l => [l.key, { on: l.on, strength: l.strength, name: l.name }])), added: flow.loras?.added || [] }, overrides: flow.overrides || {}, ...extra });
+
+// Everything an order keeps is read here, in one go, at the click: the form (see formRequest, which reads it before
+// its first wait), the model, the batch and the render setup. What's waited for afterwards (an edit being saved, a
+// picture still uploading) can't let a later change to the form slip in.
+async function takeOrder(coming = null) {
+  const at = Date.now();
+  const batchList = structuredClone(pickedBatches());
   const m = currentModel();
-  const flow = state.workflows.find(f => f.id === activeWorkflowId(m.id));
+  const flow = m ? state.workflows.find(f => f.id === activeWorkflowId(m.id)) : null;
+  const setup = flow ? renderSetup(flow) : null;
+  const auto = Boolean(m && saved.get(autoRenderKey(m.id), false));
+  const count = state.manualRenders;
+  const body = await formRequest({ coming });
+  if (!body) return null;
   for (const b of batchList) if (b.sweep && b.sweep.workflowId !== flow?.id) { toast(`“${b.name}” cycles settings for another workflow. Open its Cycle settings on Batches and save it for this workflow.`, true); return null; }
-  const renders = flow && (batchList.length > 0 || body.manual || saved.get(autoRenderKey(m.id), false));
+  const renders = flow && (batchList.length > 0 || body.manual || auto);
   let finish;
   const done = new Promise(r => { finish = r; });
   return {
     id: ++line.seq,
-    at: Date.now(),
+    at,
     body,
     model: m,
-    batches: structuredClone(batchList),
-    render: renders ? structuredClone({ workflowId: flow.id, flowName: flow.name, loras: { tweaks: Object.fromEntries(flowLoras(flow).own.map(l => [l.key, { on: l.on, strength: l.strength, name: l.name }])), added: flow.loras?.added || [] }, overrides: flow.overrides || {}, ...(body.manual ? { count: state.manualRenders } : {}) }) : null,
+    batches: batchList,
+    render: renders ? { ...setup, ...(body.manual ? { count } : {}) } : null,
     done,
     finish,
   };
 }
 
-const orderKey = o => JSON.stringify([o.body, o.batches, o.render]);
+const orderKey = o => JSON.stringify([o.body, o.batches, o.render, o.test?.items.map(x => [x.label, x.body, x.render])]);
 
 // Resolves once this order has run (or left the line).
 function enqueue(order) {
@@ -5614,6 +5801,7 @@ async function pumpLine() {
 // Returns false if it failed (the reason is on the stage).
 async function runOrder(order) {
   closeRun();
+  if (order.test) return runTest(order);
   if (order.batches.length) return runBatches(order);
   const entry = await runGeneration(order.body, order.model, { rendersNext: Boolean(order.render) });
   try {
@@ -5660,8 +5848,10 @@ function dropOrder(id) {
 }
 
 function orderLine(o) {
+  if (o.test) return [`🧪 ${o.test.name}`, `${o.test.items.length} ${o.test.word}${o.test.items.length === 1 ? '' : 's'}`, o.body.aspectRatio, o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
   const what = o.batches.length ? `🎞 ${o.batches.map(b => b.name).join(', ')}` : o.body.fixed ? `🔒 ${o.model.name}` : o.body.manual ? '✍️ your own prompt' : `${o.body.variations} take${o.body.variations > 1 ? 's' : ''}`;
-  return [o.model.name, o.body.aspectRatio, what, o.render ? `🎨 ${o.render.flowName}` : 'no render', o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
+  const brain = o.body.llmModel && llmById(o.body.llmModel);
+  return [o.model.name, o.body.aspectRatio, what, brain ? `🧠 ${brainDisplayName(brain)}` : '', o.render ? `🎨 ${o.render.flowName}` : 'no render', o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
 }
 
 function drawLine() {
@@ -5700,36 +5890,59 @@ $('#queueClear').addEventListener('click', e => confirmClick(e.currentTarget, 'S
 }));
 
 // Checks the Create form and turns it into a generate request (null, with the reason shown, if it can't run).
-async function formRequest() {
+// exact: true reads it as your own prompt, word for word, whatever the switch says (a model test sends your words
+// to every model as they are). anyBrain: the Brain in the top bar isn't the one that writes (a Brain test names its own).
+// coming: a picture is still on its way into the form (see picturesIn); the request takes it once it's there.
+async function formRequest({ exact = false, anyBrain = false, coming = null } = {}) {
   const m = currentModel();
   const theme = $('#theme').value.trim();
+  const manual = exact || state.manual;
   showError('');
   if (!m) return showError('Pick a target model first. No models? Add one in the Models tab.');
   const motion = m.motionVideo ? videoForRequest() : null;
   if (m.motionVideo && state.video && !motion) return showError('Hold on, the motion video is still loading.');
-  if (m.fixedPrompt) { // its one prompt goes as it is: no Brain, so LM Studio can be off
-    if (!state.image) return showError(`Add a picture in your inputs: ${m.name} makes its video from it.`);
-    await flushEdits();
-    return { ...formBody(m, theme, null), manual: true, fixed: true, variations: 1 };
+  if (m.fixedPrompt && !exact) { // its one prompt goes as it is: no Brain, so LM Studio can be off
+    if (!state.image && !coming) return showError(`Add a picture in your inputs: ${m.name} makes its video from it.`);
+    return formRead({ ...formBody(m, theme, null), manual: true, fixed: true, variations: 1 }, m, coming);
   }
-  if (state.manual && !theme) {
+  if (manual && !theme) {
     $('#theme').focus();
-    return showError('Type or paste your prompt in Your prompt. With ✍️ your own prompt on, it\'s sent word for word.');
+    return showError(exact && !state.manual ? 'Type or paste the prompt to test in Your idea. A model test sends it to each model word for word.' : 'Type or paste your prompt in Your prompt. With ✍️ your own prompt on, it\'s sent word for word.');
   }
-  if (!theme && !state.image && !motion) {
+  if (!theme && !state.image && !motion && !coming) {
     $('#theme').focus();
     return showError(m.motionVideo ? 'Give me something to work with: add your character and a motion video in your inputs, type a theme, or both.' : 'Give me something to work with: type a theme, add an image, or both.');
   }
-  if (state.manual) { // no Brain: LM Studio can be off
-    await flushEdits();
-    return { ...formBody(m, theme, motion), manual: true, variations: 1 };
-  }
+  if (manual) return formRead({ ...formBody(m, theme, motion), manual: true, variations: 1 }, m, coming); // no Brain: LM Studio can be off
+  // The form and the Brain as they are at this click; the checks that have to wait come after.
+  const sees = Boolean((state.image || coming) && !m.noImage);
+  const brain = brainForOrder(sees);
+  const read = formRead({ ...formBody(m, theme, motion), ...(brain ? { llmModel: brain } : {}) }, m, coming);
   if (state.llmOk === false) await loadLlms();
   if (state.llmOk === false) return showError(`Can't reach LM Studio at ${state.settings.lmStudioUrl}. Its local server is off (quitting the LM Studio app turns it off too).`);
-  const llm = selectedLlm();
-  if (state.image && !m.noImage && llm?.vision === false) return showError(`${llm.name} is text-only and can't see images. Pick a vision model (👁) in the top bar.`);
+  const llm = llmById(brain) || (brain ? null : selectedLlm());
+  if (sees && llm?.vision === false && !anyBrain) return showError(`${llm.name} is text-only and can't see images. Pick a vision model (👁) in the top bar.`);
+  return read;
+}
+
+// Finishes a request read from the form: an edit on a take is saved first, and a picture in another slot that was
+// still uploading at the click is waited for (it was on screen, so it belongs to this request). Called with the body
+// already read, so nothing changed on the form meanwhile gets in.
+async function formRead(body, m, coming = null) {
+  let slots = body.images ? pictureSlots().slice(1).map((sl, i) => state.extras[i] || null) : null;
+  if (coming) {
+    // The picture that was being read at the click is on the form now: the request takes the pictures as they are
+    // (and the shape and size the picture brought, on the model it was clicked for). The rest stays as read.
+    await coming;
+    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet']) delete body[k];
+    const now = formBody(m, body.theme, body.video || null);
+    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet']) if (k in now) body[k] = now[k];
+    if (currentModel() === m) Object.assign(body, { aspectRatio: now.aspectRatio, resolution: now.resolution });
+    slots = body.images ? pictureSlots().slice(1).map((sl, i) => state.extras[i] || null) : null;
+  }
   await flushEdits();
-  return formBody(m, theme, motion);
+  if (slots) body.images = await Promise.all(slots.map(x => (x ? x.file || (x.stored ? x.stored.catch(() => null) : null) : null)));
+  return body;
 }
 
 function formBody(m, theme, motion) {
@@ -10779,6 +10992,16 @@ function autoRender(cards) {
 const BATCH_MAX = 50; // the server allows as many
 const batches = () => state.settings?.batches || [];
 const batchAvailable = () => workflowsFor(state.modelId).length > 0 && !chainOn();
+// The ready-made tests (see "ready-made tests" below): picked like a batch, as test:brains, test:models or test:picked.
+const TESTS = {
+  brains: { name: 'Brain test', word: 'Brain' },
+  models: { name: 'Model test', word: 'model' },
+  picked: { name: 'Model test', word: 'model' },
+};
+const isTestPick = v => typeof v === 'string' && v.startsWith('test:') && Object.hasOwn(TESTS, v.slice(5));
+const testKind = () => (isTestPick(state.batchPick) && batchAvailable() ? state.batchPick.slice(5) : null);
+const testPrefs = () => ({ brainsOff: [], models: [], ...(state.settings?.tests || {}) });
+const cloudTrusted = b => Boolean(state.providers?.find(p => p.id === b.providerId)?.trusted);
 // A chain built on the Chains page runs on Generate, except with ✍️ your own prompt: its Then steps are written by the Brain.
 const chainOn = () => state.chain.steps.length > 0 && !state.manual;
 const outputWord = (n, kind = currentModel()?.kind) => `${kind === 'video' ? 'video' : 'image'}${n === 1 ? '' : 's'}`;
@@ -10800,23 +11023,27 @@ function renderBatch() {
   const list = batches();
   $('#batchesEmpty').hidden = list.length > 0;
   if (state.batchPick === '*' && list.length < 2) state.batchPick = list[0]?.id || '';
-  if (state.batchPick && state.batchPick !== '*' && !list.some(b => b.id === state.batchPick)) state.batchPick = '';
+  if (state.batchPick && state.batchPick !== '*' && !isTestPick(state.batchPick) && !list.some(b => b.id === state.batchPick)) state.batchPick = '';
   const picked = pickedBatches();
   const on = picked.length > 0;
+  const test = testKind();
   $('#batchBox').hidden = !batchAvailable();
-  $('#wfpAutoRow').hidden = chainOn() || on || state.manual; // a batch (and your own prompt) always renders
+  $('#wfpAutoRow').hidden = chainOn() || on || Boolean(test) || state.manual; // a batch, a test (and your own prompt) always renders
   // How many renders each take gets: on Auto-render and as each take's Render bar starts, or step 1 of a chain.
-  // A batch counts its own, and with your own prompt Takes is the count.
-  $('#wfpRenders').hidden = !chainOn() && (on || state.manual);
+  // A batch counts its own, and with your own prompt (a model test sends it so) Takes is the count.
+  $('#wfpRenders').hidden = !chainOn() && (on || state.manual || (test && test !== 'brains'));
   const pick = $('#batchPick');
+  const media = currentModel()?.kind === 'video' ? 'video' : 'image';
   pick.innerHTML = '<option value="">No batch: use the takes above</option>'
     + list.map(b => `<option value="${esc(b.id)}">🎞 ${esc(b.name)} · ${esc(batchLine(b))}</option>`).join('')
-    + (list.length > 1 ? `<option value="*">🎞 All ${list.length} batches, one after another</option>` : '');
+    + (list.length > 1 ? `<option value="*">🎞 All ${list.length} batches, one after another</option>` : '')
+    + `<optgroup label="Ready-made tests"><option value="test:brains">🧪 Every Brain writes this idea</option><option value="test:models">🧪 Every ${media} model, my exact prompt</option><option value="test:picked">🧪 The ${media} models I chose, my exact prompt</option></optgroup>`;
   pick.value = state.batchPick;
-  pick.disabled = !list.length;
   renderBatchRows(new Set(picked.map(b => b.id)));
+  renderTests();
   const total = picked.reduce((n, b) => n + b.count, 0);
-  $('#batchHint').textContent = !list.length ? 'Make a batch: name it, say how many images or videos, and whether they share one prompt or each get their own.'
+  $('#batchHint').textContent = test ? testHint(testPlan(test))
+    : !list.length ? 'Make a batch: name it, say how many images or videos, and whether they share one prompt or each get their own.'
     : picked.length > 1 ? `Generate runs all ${picked.length} batches, one after another: ${total} ${outputWord(total)} in all.`
       : on ? `Generate runs “${picked[0].name}”: ${picked[0].mode === 'same' || state.manual ? `1 prompt, rendered ${total} times with a new seed each` : `${total} different prompts, each rendered once`}.`
         : 'Pick a batch above and Generate runs it.';
@@ -10898,7 +11125,7 @@ async function editBatchCycle(batch) {
         if (f.kind === 'cfg' && (n < 0 || n > 100)) throw new Error('Guidance must be between 0 and 100.');
         return n;
       }
-      if (f.type === 'duration') { const n = Number.parseFloat(v); if (!Number.isFinite(n) || n < 1 || n > 20) throw new Error('Duration must be 1–20 seconds.'); return `${n}s`; }
+      if (f.type === 'duration') { const n = Number.parseFloat(v); if (!Number.isFinite(n) || n < 1 || n > MAX_SECONDS) throw new Error(`Duration must be 1–${MAX_SECONDS} seconds.`); return `${n}s`; }
       if (f.key === 'resolution') { if (!/^\d{2,4}\s*[x×]\s*\d{2,4}$/.test(v)) throw new Error('Write sizes as width × height, for example 1024×1024.'); return v.replace(/\s/g, '').replace('x', '×'); }
       if (f.key === 'aspectRatio' && !/^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(v)) throw new Error('Write shapes as width:height, for example 16:9.');
       if (f.options && !f.options.includes(v)) throw new Error(`Choose an offered ${f.label}: ${f.options.join(', ')}.`);
@@ -11062,6 +11289,242 @@ async function renderBatchTakes(b, run, setup, entry) {
   for (const c of cards) {
     if (run.stopped || moved()) break;
     c.rb.count = 1;
+    await startRender(c, { quiet: true, setup });
+    if (!state.comfy?.ok) break;
+  }
+}
+
+// ---------- ready-made tests (Batches) ----------
+// Three tests that come with the app, each run from Create's main button like a batch, on what Create shows at the
+// click: the idea, picture, model, workflow, shape, size and render settings.
+//   brains: every Brain writes the idea, and each prompt is rendered (same workflow, settings and seed).
+//   models: your words, exactly as typed, rendered by every image model (or video model) that is set up.
+//   picked: the same, for the models you ticked on the Batches page.
+// One seed for the whole test (unless the workflow's seed is fixed already), so results differ by Brain or model, not by luck.
+// Why a model can't take part with what's on Create ('' when it can).
+function testModelNeed(x, flow) {
+  if (!flow) return 'no workflow yet';
+  if (x.fixedPrompt) return 'uses its own prompt';
+  if (flowTrouble(flow.id)) return 'its workflow needs setting up';
+  const slots = !x.noImage && !x.motionVideo ? flow.imageSlots || [] : [];
+  const shown = pictureSlots().length > 1 ? state.extras : []; // (the other pictures on the form: the picked workflow's slots)
+  return renderInputNeed(flow, { imageFile: state.image && !x.noImage ? 'here' : null, video: x.motionVideo && state.video?.file ? { file: state.video.file } : null, images: slots.slice(1).map((sl, i) => shown[i] || null) });
+}
+// What a test would run right now: rows (everything it could, each on or off, with why it can't) and items (what runs).
+function testPlan(kind = testKind()) {
+  const m = currentModel();
+  if (!kind || !m) return null;
+  const prefs = testPrefs();
+  const t = TESTS[kind];
+  if (kind === 'brains') {
+    const sees = Boolean(state.image && !m.noImage);
+    const rows = state.llms.filter(b => !b.hiddenInPicker).map(b => ({
+      id: b.id, label: brainDisplayName(b), on: !prefs.brainsOff.includes(b.id),
+      why: sees && b.vision === false ? 'can\'t see your picture' : b.cloud && !cloudTrusted(b) ? 'a cloud Brain: pick it once in the top bar and allow it always' : '',
+    }));
+    return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
+  }
+  const rows = state.models.filter(x => x.kind === m.kind).map(x => {
+    const flow = state.workflows.find(f => f.id === activeWorkflowId(x.id)) || null;
+    return { id: x.id, label: x.name, model: x, flow, on: kind === 'models' || prefs.models.includes(x.id), why: testModelNeed(x, flow) };
+  });
+  return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
+}
+// How many pictures or videos a test makes in all.
+function testTotal(plan) {
+  if (plan.kind === 'brains') return plan.items.length * state.variations * state.chain.renders;
+  return plan.items.length * (state.manual ? state.manualRenders : state.variations);
+}
+function testHint(plan) {
+  const n = plan.items.length;
+  const total = testTotal(plan);
+  const media = outputWord(total);
+  const out = plan.rows.filter(r => r.on && r.why);
+  const left = out.length ? ` Left out: ${out.slice(0, 3).map(r => `${r.label} (${r.why})`).join(', ')}${out.length > 3 ? ` and ${out.length - 3} more` : ''}.` : '';
+  if (plan.kind === 'brains') {
+    if (wordForWord()) return 'A Brain test compares what each Brain writes: switch off ✍️ Use my own prompt first.';
+    if (!n) return `No Brain to test.${left || ' Tick the Brains to test on the Batches page.'}`;
+    return `${n} Brain${n === 1 ? '' : 's'} each write${n === 1 ? 's' : ''} your idea, then ${total} ${media} ${total === 1 ? 'is' : 'are'} made with the same settings and seed.${left}`;
+  }
+  if (!n) return plan.kind === 'picked' && !plan.rows.some(r => r.on) ? 'No model ticked yet. Tick the models to test on the Batches page.' : `No model to test.${left}`;
+  return `Your exact words go to ${n} model${n === 1 ? '' : 's'}, each with its own workflow: ${total} ${media} in all.${left}`;
+}
+
+let testsSaving = Promise.resolve();
+function saveTestPrefs(change) {
+  const tests = { ...testPrefs(), ...change };
+  state.settings = { ...state.settings, tests };
+  renderBatch();
+  testsSaving = testsSaving.then(() => api('/api/settings', { method: 'PUT', body: { tests } })).catch(err => toast(`Couldn't save your choice: ${err.message}`, true));
+  return testsSaving;
+}
+
+// The three tests on the Batches page: what each does, what it would run now, and one button to pick it for Create.
+function renderTests() {
+  const box = $('#testList');
+  if (!box || !isView('batches')) return;
+  const m = currentModel();
+  const can = batchAvailable();
+  const kindWord = m?.kind === 'video' ? 'video' : 'image';
+  const open = new Set($$('details[open]', box).map(d => d.closest('li').dataset.test));
+  const focus = box.contains(document.activeElement) ? { test: document.activeElement.closest('li')?.dataset.test, id: document.activeElement.dataset.id, use: document.activeElement.matches('.t-use') } : null;
+  const card = (kind, title, words, body) => {
+    const on = state.batchPick === `test:${kind}`;
+    return `<li data-test="${kind}" class="${on ? 'on' : ''}">
+      <div class="t-head"><b>${title}</b><button type="button" class="btn small t-use${on ? '' : ' primary'}" aria-pressed="${on}"${can ? '' : ' disabled'}>${on ? '✓ Picked on Create' : 'Use on Create'}</button></div>
+      <p>${words}</p>${body}
+    </li>`;
+  };
+  const checks = (rows, kind) => rows.map(r => `<label class="check-row${r.why ? ' off' : ''}"><input type="checkbox" data-id="${esc(r.id)}" data-kind="${kind}" ${r.on ? 'checked' : ''}><span>${esc(r.label)}${r.why ? ` <small>${esc(r.why)}</small>` : ''}</span></label>`).join('');
+  const brains = m ? testPlan('brains') : null;
+  const models = m ? testPlan('models') : null;
+  const picked = m ? testPlan('picked') : null;
+  const runs = plan => (plan.items.length ? `Runs on ${plan.items.length}: ${plan.items.map(r => esc(r.label)).join(', ')}.` : 'Nothing to run it on yet.');
+  // Left out, said once per reason: "no workflow yet: A, B, C".
+  const out = plan => {
+    const why = new Map();
+    for (const r of plan.rows) if (r.on && r.why) why.set(r.why, [...(why.get(r.why) || []), r.label]);
+    return why.size ? ` Left out, ${[...why].map(([reason, names]) => `${esc(reason)}: ${names.map(esc).join(', ')}`).join('; ')}.` : '';
+  };
+  // Every model, images first, so the ticks can be set for both kinds whatever Create is on.
+  const prefs = testPrefs();
+  const group = kind => { const list = state.models.filter(x => x.kind === kind); return list.length ? `<p class="t-group">${kind === 'video' ? 'Video models' : 'Image models'}</p>${checks(list.map(x => ({ id: x.id, label: x.name, on: prefs.models.includes(x.id), why: workflowsFor(x.id).length ? (x.fixedPrompt ? 'uses its own prompt' : '') : 'no workflow yet' })), 'model')}` : ''; };
+  box.innerHTML = !m ? '' : [
+    card('brains', '🧠 Every Brain, one idea', 'Each Brain writes a prompt from your idea, and every prompt is rendered with the same workflow, settings and seed. See which Brain writes best for this model.',
+      `<details class="t-pick"><summary>Brains in the test · ${brains.rows.filter(r => r.on).length} of ${brains.rows.length}</summary><div class="t-checks">${checks(brains.rows, 'brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div></details>`),
+    card('models', `🎨 Every ${kindWord} model, your exact prompt`, `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape, size and seed on Create.`,
+      `<p class="t-runs">${runs(models)}${out(models)}</p>`),
+    card('picked', `☑ The models you choose, your exact prompt`, 'The same test, for the models you tick here.',
+      `<div class="t-checks">${group('image')}${group('video')}</div><p class="t-runs">${picked.rows.some(r => r.on) ? `${runs(picked)}${out(picked)}` : `Tick the ${kindWord} models to test.`}</p>`),
+  ].join('');
+  $('#testsNote').textContent = !m ? '' : can ? `Create is on ${m.name}. A test uses what Create shows when you start it.` : chainOn() ? 'A chain is set up on Create, and a chain runs by itself. Clear it in Chains to use a test.' : `${m.name} has no workflow yet, so nothing can be rendered. Add one in Models & workflows.`;
+  for (const kind of open) { const d = $(`li[data-test="${kind}"] details`, box); if (d) d.open = true; }
+  if (focus?.test) (focus.use ? $(`li[data-test="${focus.test}"] .t-use`, box) : $(`li[data-test="${focus.test}"] input[data-id="${CSS.escape(focus.id || '')}"]`, box))?.focus();
+}
+$('#testList').addEventListener('click', e => {
+  const use = e.target.closest('.t-use');
+  if (!use) return;
+  const kind = use.closest('li').dataset.test;
+  const on = state.batchPick === `test:${kind}`;
+  setBatchPick(on ? '' : `test:${kind}`);
+  toast(on ? 'No test picked: the main button on Create is back to normal' : `🧪 Picked. On Create, the main button now runs this test`, false, on ? null : { label: 'Go to Create', run: () => showView('create') });
+});
+$('#testList').addEventListener('change', e => {
+  const box = e.target.closest('input[type="checkbox"][data-id]');
+  if (!box) return;
+  const prefs = testPrefs();
+  const id = box.dataset.id;
+  if (box.dataset.kind === 'brain') saveTestPrefs({ brainsOff: box.checked ? prefs.brainsOff.filter(x => x !== id) : [...new Set([...prefs.brainsOff, id])] });
+  else saveTestPrefs({ models: box.checked ? [...new Set([...prefs.models, id])] : prefs.models.filter(x => x !== id) });
+});
+
+// One model's request in a model test, from the request read off the form (for Create's model): the same words,
+// picture and shape; the size nearest the one on Create that this model offers; its own workflow's picture slots.
+function testBody(x, flow, base, name) {
+  const aspectRatio = x.aspectRatios.includes(base.aspectRatio) || !x.aspectRatios.length ? base.aspectRatio : ownAspect(x, ratioOf(base.aspectRatio)) ? base.aspectRatio : closestAspect(x, ratioOf(base.aspectRatio) || 1) || x.defaults.aspectRatio;
+  const choices = sizeChoices(x, aspectRatio);
+  const resolution = x.id === base.modelId || choices.includes(base.resolution) ? base.resolution
+    : (isSize(base.resolution) && resolutionFor({ ...x, resolutions: choices }, aspectRatio, base.resolution)) || resolutionFor({ ...x, resolutions: choices }, aspectRatio, x.defaults.resolution) || (choices.includes(x.defaults.resolution) ? x.defaults.resolution : choices[0]) || x.defaults.resolution;
+  const slots = !x.noImage && !x.motionVideo ? flow.imageSlots || [] : [];
+  const picture = !x.noImage && (base.imageFile || base.image);
+  return {
+    modelId: x.id,
+    theme: base.theme,
+    imageRole: base.imageRole,
+    aspectRatio,
+    resolution,
+    duration: x.kind === 'video' && x.durations.length ? base.duration || x.defaults.duration : '',
+    length: base.length,
+    temperature: base.temperature,
+    variations: 1,
+    manual: true,
+    batch: name,
+    ...(picture ? (base.imageFile ? { imageFile: base.imageFile } : { image: base.image }) : {}),
+    ...(picture && base.source ? { source: base.source } : {}),
+    ...(slots.length > 1 ? { images: slots.slice(1).map((sl, i) => base.images?.[i] || null), imageSlots: slots.map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
+    ...(x.motionVideo && base.video ? { video: base.video } : {}),
+    ...(x.kind === 'video' && base.line && flow.maps?.audio ? { line: base.line } : {}),
+  };
+}
+
+// A test as one order in the line: everything it needs is read here, at the click (see takeOrder).
+async function takeTestOrder(kind, coming = null) {
+  const at = Date.now();
+  const m = currentModel();
+  const plan = testPlan(kind);
+  showError('');
+  if (!plan || !m) return null;
+  if (kind === 'brains' && wordForWord(m)) return showError(m.fixedPrompt ? `${m.name} uses its own prompt, so there is nothing for a Brain to write. Pick another model for a Brain test.` : 'A Brain test compares what each Brain writes. Switch off ✍️ Use my own prompt, word for word (under Your idea), then start it again.') || null;
+  if (!plan.items.length) return showError(testHint(plan)) || null;
+  const flow = state.workflows.find(f => f.id === activeWorkflowId(m.id));
+  const fixed = f => f?.seed?.mode === 'fixed';
+  const seed = { mode: 'fixed', value: Math.floor(Math.random() * 2 ** 32) };
+  const takes = state.variations;
+  const perTake = state.chain.renders;
+  const perModel = state.manual ? state.manualRenders : state.variations;
+  const setups = kind === 'brains' ? null : new Map(plan.items.map(r => [r.id, renderSetup(r.flow, { count: perModel, ...(fixed(r.flow) ? {} : { seed }) })]));
+  const setup = kind === 'brains' ? renderSetup(flow, { count: perTake, ...(fixed(flow) ? {} : { seed }) }) : null;
+  const base = await formRequest({ exact: kind !== 'brains', anyBrain: true, coming });
+  if (!base) return null;
+  const items = kind === 'brains'
+    ? plan.items.map(r => ({ label: r.label, model: m, body: { ...base, variations: takes, llmModel: r.id, batch: plan.name }, render: setup }))
+    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name), render: setups.get(r.id) }));
+  let finish;
+  const done = new Promise(r => { finish = r; });
+  return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.word, items }, done, finish };
+}
+
+// Runs a test: each Brain or model in turn, its prompt written (or kept, word for word) and rendered before the next
+// starts. One that fails is noted and the rest carry on, unless LM Studio or ComfyUI itself is gone.
+async function runTest(order) {
+  const { test } = order;
+  const run = { list: test.items.map(x => ({ name: x.label })), index: 0, name: '', total: 0, done: 0, allDone: 0, stopped: false, word: test.word, fails: [] };
+  state.batchRun = run;
+  let ok = true;
+  try {
+    for (const [i, item] of test.items.entries()) {
+      if (run.stopped) break;
+      Object.assign(run, { index: i, name: item.label, total: (item.render.count || 1) * (item.body.manual ? 1 : item.body.variations), done: 0 });
+      closeRun();
+      const entry = await runGeneration(item.body, item.model);
+      if (run.stopped) break;
+      if (!entry) {
+        run.fails.push(`${item.label}: ${state.lastError || 'no prompt was written'}`);
+        if (!item.body.manual) { await loadLlms(); if (state.llmOk === false) { ok = false; break; } } // LM Studio is gone: the rest would fail the same way
+        showError('');
+        continue;
+      }
+      const before = run.allDone;
+      await renderTestTakes(run, item.render, entry);
+      if (!state.comfy?.ok) { ok = false; break; } // ComfyUI went away: the error is on screen
+      if (!run.stopped && run.allDone === before) run.fails.push(`${item.label}: its render didn't finish`);
+    }
+  } catch (err) { ok = false; showError(friendly(err)); }
+  finally { state.batchRun = null; setBusy(false); }
+  setTitle(document.hidden && run.allDone ? '✓ Rendered' : '');
+  const made = `${run.allDone} ${outputWord(run.allDone, test.items[0]?.model.kind)}`;
+  if (run.stopped) toast(`■ Test stopped. ${made} finished, and they're kept${lineNote()}`);
+  else if (ok && run.fails.length) showError(`🧪 ${test.name}: ${run.fails.length} of ${test.items.length} didn't finish. ${run.fails.join(' · ')}`);
+  else if (ok && run.allDone) toast(`🧪 ${test.name} done: ${made} from ${test.items.length} ${test.word}s. Compare them in Your renders`);
+  return ok && !run.fails.length;
+}
+async function renderTestTakes(run, setup, entry) {
+  // The stage shows something else (it was opened meanwhile): these wouldn't be the test's takes.
+  const moved = () => state.entry?.id !== entry.id && (run.stopped = true);
+  if (moved()) return;
+  if (!state.comfy?.ok) await loadComfyStatus();
+  if (!state.comfy?.ok) return showError(state.comfy?.error || 'ComfyUI is not reachable.');
+  const cards = state.cards.filter(c => c.rb && !c.interrupted);
+  setBusy(false); // ■ Stop stays, for the test
+  for (const c of cards) {
+    if (run.stopped || moved()) break;
+    c.rb.workflowId = setup.workflowId;
+    c.rb.count = setup.count || 1;
+    const sel = $('.rb-wf', c.el);
+    if (sel) sel.value = c.rb.workflowId;
+    const seg = $('.rb-count', c.el);
+    if (seg) setActive(seg, c.rb.count);
+    c.auto = true; // started by the test itself: the render tool counts these once
     await startRender(c, { quiet: true, setup });
     if (!state.comfy?.ok) break;
   }
@@ -11437,7 +11900,7 @@ async function renderTakePanel(card) {
     <div class="rb-row rb-size-row">
       ${flow.maps?.size ? `<label>Shape<select class="rb-aspect" aria-label="Shape for this take">${aspects.map(a => opt(a, a, size.aspectRatio)).join('')}</select></label>
       <label>Size<select class="rb-size" aria-label="Size for this take">${sizeOptionsHtml(m, sizes.filter(r => !yours.includes(r)), yours, size.resolution, best)}</select></label>` : ''}
-      ${m.kind === 'video' && flow.maps?.duration ? `<label>Duration<span class="rb-dur"><input type="number" class="rb-duration" min="1" max="20" step="1" value="${Number.parseFloat(size.duration) || 5}" aria-label="Seconds for this take"> s</span></label>` : ''}
+      ${m.kind === 'video' && flow.maps?.duration ? `<label>Duration<span class="rb-dur"><input type="number" class="rb-duration" min="1" max="${MAX_SECONDS}" step="1" value="${Number.parseFloat(size.duration) || 5}" aria-label="Seconds for this take"> s</span></label>` : ''}
       ${seedInputs ? `<label>Seed<span class="rb-seedwrap"><span class="seg rb-seedmode" role="radiogroup" aria-label="Seed for this take"><button type="button" role="radio" data-value="random" aria-checked="${seed.mode === 'random'}" class="${seed.mode === 'random' ? 'active' : ''}">🎲 New each render</button><button type="button" role="radio" data-value="fixed" aria-checked="${seed.mode === 'fixed'}" class="${seed.mode === 'fixed' ? 'active' : ''}">🔒 Fixed</button></span><input type="number" class="rb-seedval" min="0" step="1" value="${seed.value ?? 0}" aria-label="Seed number for this take"${seed.mode === 'fixed' ? '' : ' disabled'}></span></label>` : ''}
     </div>
     ${params.length ? `<div class="sp-grid rb-params">${params.map(field).join('')}</div>` : ''}
@@ -11448,7 +11911,7 @@ async function renderTakePanel(card) {
     $('.rb-row .muted', panel).textContent = 'changes apply to every selected take';
   }
   const refresh = change => { if (change) card.changed?.(change); updateSettingsLine(card); updateSeedChip(card); $('.rb-same', panel).disabled = !card.shared && !takeHasOwn(card); $('.rb-row .muted', panel).textContent = card.shared ? 'changes apply to every selected take' : takeHasOwn(card) ? 'custom settings for this take' : defaultNote; };
-  const sizeNow = () => ({ aspectRatio: $('.rb-aspect', panel)?.value ?? size.aspectRatio, resolution: $('.rb-size', panel)?.value ?? size.resolution, duration: $('.rb-duration', panel) ? `${clampInt(Number($('.rb-duration', panel).value) || 1, 1, 20)}s` : size.duration });
+  const sizeNow = () => ({ aspectRatio: $('.rb-aspect', panel)?.value ?? size.aspectRatio, resolution: $('.rb-size', panel)?.value ?? size.resolution, duration: $('.rb-duration', panel) ? `${clampInt(Number($('.rb-duration', panel).value) || 1, 1, MAX_SECONDS)}s` : size.duration });
   $('.rb-aspect', panel)?.addEventListener('change', () => {
     const next = sizeNow();
     const choices = sizeChoices(m, next.aspectRatio);
@@ -11942,10 +12405,10 @@ function chainWorkflow(modelId, ref) {
   return (active?.maps.image ? active : flows.find(f => f.maps.image))?.id || null;
 }
 
-// A Then step's video length: whole seconds on a 1–20 slider, kept as "6s" like the model's own durations.
+// A video's length in whole seconds, 1 to MAX_SECONDS, kept as "6s" like the model's own durations.
 function chainSeconds(duration, m) {
   const n = Number.parseFloat(duration) || Number.parseFloat(m.defaults.duration) || Number.parseFloat(m.durations[0]) || 5;
-  return `${clampInt(n, 1, 20)}s`;
+  return `${clampInt(n, 1, MAX_SECONDS)}s`;
 }
 
 function thenStep(st = {}) {
@@ -12009,6 +12472,7 @@ function chainCost() {
 function updateGenerateLabel() {
   const chained = chainOn();
   const list = chained ? [] : pickedBatches();
+  const plan = chained ? null : testPlan();
   const run = state.batchRun;
   const model = currentModel();
   const flow = model && activeFlow();
@@ -12017,13 +12481,13 @@ function updateGenerateLabel() {
   const amount = exact ? state.manualRenders : state.variations * (direct ? state.chain.renders : 1);
   const media = model?.kind === 'video' ? 'video' : 'image';
   const action = direct ? `Make ${amount > 1 ? `${amount} ${media}s` : media}` : exact ? 'Keep my prompt' : `Write ${state.variations > 1 ? `${state.variations} prompts` : 'prompt'}`;
-  $('#reviewChoice').hidden = exact || chained || Boolean(list.length);
+  $('#reviewChoice').hidden = exact || chained || Boolean(list.length) || Boolean(plan);
   $('#reviewFirst').checked = !flow || !saved.get(autoRenderKey(model?.id), false);
   $('#reviewFirst').disabled = !flow;
-  $('#outcomeHint').textContent = chained ? 'Runs the steps set up in Chains.' : list.length ? `${list.reduce((n, b) => n + b.count, 0)} ${media}s across ${list.length} batch${list.length > 1 ? 'es' : ''}.`
+  $('#outcomeHint').textContent = chained ? 'Runs the steps set up in Chains.' : plan ? testHint(plan) : list.length ? `${list.reduce((n, b) => n + b.count, 0)} ${media}s across ${list.length} batch${list.length > 1 ? 'es' : ''}.`
     : direct ? `${model.fixedPrompt ? 'Its own prompt, word for word' : state.manual ? 'Your exact prompt' : 'Writes the prompt'}, then makes ${amount} ${media}${amount > 1 ? 's' : ''}.${!state.comfy?.ok || flowTrouble(flow.id) ? ' Rendering setup needs attention in Fine-tune → Rendering.' : ''}`
       : !flow ? `${state.manual ? 'Saves your exact prompt' : 'Writes a prompt to use anywhere'}. Add a workflow in Fine-tune → Rendering to make it here.` : `You can edit the prompt before making your ${media}.`;
-  const which = run && (run.list.length > 1 ? `Batch ${run.index + 1}/${run.list.length}` : `“${cut(run.name, 22)}”`);
+  const which = run && (run.word ? `${run.word[0].toUpperCase()}${run.word.slice(1)} ${run.index + 1}/${run.list.length} · ${cut(run.name, 18)}` : run.list.length > 1 ? `Batch ${run.index + 1}/${run.list.length}` : `“${cut(run.name, 22)}”`);
   const status = run ? (run.stopped ? 'Stopping…' : state.busy ? `${which}: writing…` : `${which}: ${run.done} of ${run.total} rendered`)
     : state.busy ? 'Writing prompt…' : state.chainActive ? 'Steps running…' : '';
   // While it cooks the button stays live and lines the next one up: it says so itself, and what's cooking moves to
@@ -12033,7 +12497,7 @@ function updateGenerateLabel() {
   $('#outcomeHint').classList.toggle('live', cooking);
   if (cooking) $('#outcomeHint').innerHTML = `<span class="live-spark" aria-hidden="true">✦</span> ${esc(status)}`;
   $('#genLabel').textContent = cooking ? 'Line up another' : status
-    || (chained ? 'Run all steps' : list.length ? `Make ${list.reduce((n, b) => n + b.count, 0)} ${media}s` : action);
+    || (chained ? 'Run all steps' : plan ? `Test ${plan.items.length} ${plan.word}${plan.items.length === 1 ? '' : 's'}` : list.length ? `Make ${list.reduce((n, b) => n + b.count, 0)} ${media}s` : action);
   $('#generateBtn .gen-spark').textContent = cooking ? '＋' : '✦';
   $('#generateBtn').title = cooking ? `Puts the form, as it is now, in line (Ctrl+Enter). It starts when what's running is done, and changing the form afterwards won't change it.` : '';
   // The Ctrl ↵ hint only fits beside the short label; a longer one gets the room.
@@ -12041,6 +12505,7 @@ function updateGenerateLabel() {
   const total = list.reduce((n, b) => n + b.count, 0);
   const chainLine = chained && !state.busy && !state.chainActive ? chainCost() : '';
   const cost = cooking ? (waiting ? `⏳ ${waiting} waiting · each starts after the one before` : 'The next one starts when this one is done.') : chainLine ? `⛓ ${chainLine}`
+    : plan && !state.busy && !run ? `🧪 ${plan.name} · ${testTotal(plan)} ${outputWord(testTotal(plan))}`
     : list.length && !state.busy && !run ? `🎞 ${list.length > 1 ? `${list.length} batches · ${total} ${outputWord(total)}` : batchLine(list[0])}` : '';
   $('#genCost').hidden = !cost;
   $('#genCost').textContent = cost;
@@ -12105,7 +12570,7 @@ function stepCardHtml(st, i, warn) {
           <div class="dial"><span>Takes</span><div class="seg" data-f="takes" role="radiogroup" aria-label="Takes">${[1, 2, 3, 4].map(n => `<button type="button" role="radio" data-value="${n}">${n}</button>`).join('')}</div></div>
           <div class="dial"><span>Renders each</span><div class="seg" data-f="renders" role="radiogroup" aria-label="Renders per take">${[1, 2, 3, 4].map(n => `<button type="button" role="radio" data-value="${n}">×${n}</button>`).join('')}</div></div>
         </div>
-        ${video ? `<label class="dial cc-dur"><span>Duration <output class="temp-val">${esc(st.duration)}</output></span><input type="range" data-f="duration" min="1" max="20" step="1" value="${Number.parseFloat(st.duration)}" aria-label="Duration in seconds"><span class="range-labels"><span>1s</span><span>20s</span></span></label>` : ''}
+        ${video ? `<label class="dial cc-dur"><span>Duration <small>seconds</small></span><input type="number" data-f="duration" min="1" max="${MAX_SECONDS}" step="1" inputmode="numeric" value="${Number.parseFloat(st.duration)}" aria-label="Duration in seconds">${Number.parseFloat(st.duration) > longestSeconds(m) && longestSeconds(m) ? `<small class="cc-dur-note">Longer than ${esc(m.name)} is made for (${longestSeconds(m)} s): it can repeat itself or run out of memory.</small>` : ''}</label>` : ''}
         <p class="warn-line cc-warn"${warn ? '' : ' hidden'}>${esc(warn ? `⚠️ ${warn}` : '')}</p>
       </div>
     </li>`;
@@ -12244,13 +12709,13 @@ $('#chainBox').addEventListener('change', e => {
   const st = f && chainStepOf(e.target);
   if (!st || f === 'direction') return;
   if (f === 'modelId') Object.assign(st, thenStep({ ...st, modelId: e.target.value, workflowId: null, duration: '' }), { open: true });
-  else if (f === 'duration') st.duration = `${e.target.value}s`;
+  else if (f === 'duration') st.duration = `${clampInt(Number.parseFloat(e.target.value) || 1, 1, MAX_SECONDS)}s`;
   else st[f] = e.target.value || null;
   saveChainState();
   renderChainEditor();
 });
 $('#chainBox').addEventListener('input', e => {
-  if (e.target.dataset.f === 'duration') { $('output', e.target.closest('.dial')).textContent = `${e.target.value}s`; return; } // saved on release
+  if (e.target.dataset.f === 'duration') return; // saved when you leave the box
   if (e.target.dataset.f !== 'direction') return;
   chainStepOf(e.target).direction = e.target.value;
   saveChainState();
@@ -13605,7 +14070,7 @@ const TOOLS = [
   }),
   T('set_auto_render', 'Turn auto-render on or off for the current model (renders every new prompt right away), and how many renders each take gets.', { on: B('On or off'), renders_per_take: I('Renders per take, 1–4 (also where each take\'s Render bar starts)') }, ['on']),
   T('new_session', 'Clear the theme, image and takes to start fresh. Everything stays in Saved prompts.'),
-  T('generate', 'Write the takes for the current setup (or run the chain if one is built in Chains). Waits until they are written. The number of takes and the video length stay as last set until changed: give takes whenever the request says how many for this step ("4 takes", "just 1 take"), and on a video model give seconds, judged from what happens in the scene.', { takes: I('How many takes to write, 1–4: the request\'s number for this step. Left out, the dial stays as it is'), seconds: I('Video only: how long the clip should be, 1–20, judged from the action (she picks up her coffee, sips and goes back to typing: about 8; a look up and a nod: 5). A spoken line adds its own length on top when it is longer, so give the seconds for the action around it') }),
+  T('generate', 'Write the takes for the current setup (or run the chain if one is built in Chains). Waits until they are written. The number of takes and the video length stay as last set until changed: give takes whenever the request says how many for this step ("4 takes", "just 1 take"), and on a video model give seconds, judged from what happens in the scene.', { takes: I('How many takes to write, 1–4: the request\'s number for this step. Left out, the dial stays as it is'), seconds: I(`Video only: how long the clip should be, 1–${MAX_SECONDS} (over 20 only when the user asks for it), judged from the action (she picks up her coffee, sips and goes back to typing: about 8; a look up and a nod: 5). A spoken line adds its own length on top when it is longer, so give the seconds for the action around it`) }),
   T('refine_take', 'Change a take with an instruction, e.g. "golden hour" or "shorter".', { take: I('Take number, starting at 1'), instruction: S('What to change') }, ['take', 'instruction']),
   T('render', 'Render takes with ComfyUI and wait for the result.', { take: I('Take number; leave out to render every take'), count: I('Renders per take, 1–50; default 1') }),
   T('animate_render', 'Make a still render the first frame of a video: switches to the video model and attaches the still. Then use set_theme for what happens, and generate.', { take: I('Take number; default 1'), render: I('1 = newest render of that take') }),
@@ -13686,7 +14151,7 @@ const TOOLS = [
       label: S('e.g. "Scene 1: at the desk"'),
       still: { type: 'object', description: 'The still(s) this scene makes; leave out when the video starts from an earlier scene\'s still', properties: { model: S('An image model, the one the user named'), prompt: S('What is in the picture'), takes: I('How many takes to write, 1–8: the user\'s number'), renders: I('Renders of each take, 1–4; default 1'), person: I('The number of an earlier scene whose picked still is the person to keep (models that take a person, like Krea 2 Character)'), reference: I('The number of an earlier scene whose picked still is a reference picture') }, required: ['model', 'prompt', 'takes'] },
       pick: S('What makes a still the best, when there is more than one take: e.g. "natural face and hands, late thirties"'),
-      video: { type: 'object', description: 'The video this scene makes from its best still', properties: { model: S('A video model that starts from a picture, the one the user named'), action: S('What happens in the video'), seconds: I('How long, 1–20, judged from the action'), takes: I('Video takes, 1–4; default 1'), renders: I('Renders of each, 1–4; default 1'), from: I('With no still in this scene: the number of the earlier scene whose picked still is the first frame'), continues: I('With no still in this scene: the number of the earlier scene whose video this one carries on from; its last frame is the first frame here (the same shot going on: no new still, no person to keep)'), line: { type: 'object', description: 'A spoken line, on a model that takes one (MiniMax H3 i2v)', properties: { text: S('What they say, word for word'), voice: S('The voice, by name; default the voice this list makes') }, required: ['text'] } }, required: ['model', 'action', 'seconds'] },
+      video: { type: 'object', description: 'The video this scene makes from its best still', properties: { model: S('A video model that starts from a picture, the one the user named'), action: S('What happens in the video'), seconds: I(`How long, 1–${MAX_SECONDS} (over 20 only when the user asks for it), judged from the action`), takes: I('Video takes, 1–4; default 1'), renders: I('Renders of each, 1–4; default 1'), from: I('With no still in this scene: the number of the earlier scene whose picked still is the first frame'), continues: I('With no still in this scene: the number of the earlier scene whose video this one carries on from; its last frame is the first frame here (the same shot going on: no new still, no person to keep)'), line: { type: 'object', description: 'A spoken line, on a model that takes one (MiniMax H3 i2v)', properties: { text: S('What they say, word for word'), voice: S('The voice, by name; default the voice this list makes') }, required: ['text'] } }, required: ['model', 'action', 'seconds'] },
     } } },
     join: B('Join the videos into one at the end, in order'),
   }, ['title', 'scenes']),
@@ -14521,7 +14986,7 @@ const TOOL_IMPL = {
         }
         if (tool === 'generate') {
           if (args.takes == null && !takesSet) throw new Error(`In “${label}”, generate doesn't say how many takes to write. Give generate {takes: N}: the user's number for that step (1 for "one take" or "just 1").`);
-          if (kind === 'video' && args.seconds == null && !secondsSet) throw new Error(`In “${label}”, generate doesn't say how long the video should be. Give generate {seconds: N} (1–20), judged from what happens in the scene; a spoken line adds its own length when it's longer.`);
+          if (kind === 'video' && args.seconds == null && !secondsSet) throw new Error(`In “${label}”, generate doesn't say how long the video should be. Give generate {seconds: N} (1–${MAX_SECONDS}), judged from what happens in the scene; a spoken line adds its own length when it's longer.`);
           takesSet = true;
           if (args.seconds != null) secondsSet = true;
           pending = null;
@@ -14744,9 +15209,10 @@ const TOOL_IMPL = {
       $('#resolution').dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (m.kind === 'video' && !$('#durationField').hidden && args.duration != null && args.duration !== '') {
-      const n = clampInt(Number.parseFloat(args.duration) || 0, 1, 20);
-      if (!n) throw new Error(`Duration is whole seconds from 1 to 20, not “${args.duration}”.`);
+      const n = clampInt(Number.parseFloat(args.duration) || 0, 1, MAX_SECONDS);
+      if (!n) throw new Error(`Duration is whole seconds from 1 to ${MAX_SECONDS}, not “${args.duration}”.`);
       $('#duration').value = n;
+      renderDurationAdvice();
       done.push(`duration ${n}s`);
     }
     if (args.batch) {
@@ -15103,7 +15569,7 @@ const TOOL_IMPL = {
     notBusy();
     showView('create');
     if (want != null && want !== '') TOOL_IMPL.set_dials({ takes: want }); // this step's own number: the dial carries over otherwise
-    if (seconds != null && seconds !== '' && currentModel()?.kind === 'video') TOOL_IMPL.set_dials({ duration: `${clampInt(seconds, 1, 20)}s` }); // its own length too
+    if (seconds != null && seconds !== '' && currentModel()?.kind === 'video') TOOL_IMPL.set_dials({ duration: `${clampInt(seconds, 1, MAX_SECONDS)}s` }); // its own length too
     const m = currentModel();
     const auto = m && (state.manual || saved.get(autoRenderKey(m.id), false)) && workflowsFor(m.id).length > 0 && !chainOn();
     if (auto && state.manual) await okToRenderVideos(state.manualRenders, `Generate would render your own prompt${state.manualRenders > 1 ? ` ${state.manualRenders} times` : ''} right away (✍️ your own prompt is on)`);
@@ -15824,7 +16290,7 @@ function stepWords({ tool, args: a = {} }) {
   const q = s => `“${String(s).slice(0, 40)}${String(s).length > 40 ? '…' : ''}”`;
   if (tool === 'set_model') { try { return `model ${needModel(a.model).name}`; } catch { return `model ${a.model}`; } }
   if (tool === 'set_theme') return a.text ? `theme ${q(a.text)}` : 'no theme';
-  if (tool === 'generate') return `${a.takes != null ? `write ${a.takes} take${a.takes === 1 ? '' : 's'}` : 'write the takes'}${a.seconds != null ? ` · ${clampInt(a.seconds, 1, 20)} s` : ''}`;
+  if (tool === 'generate') return `${a.takes != null ? `write ${a.takes} take${a.takes === 1 ? '' : 's'}` : 'write the takes'}${a.seconds != null ? ` · ${clampInt(a.seconds, 1, MAX_SECONDS)} s` : ''}`;
   if (tool === 'render') return `render ×${a.count ?? 1}${a.take ? ` (take ${a.take})` : ''}`;
   if (tool === 'pick_best') return `pick the best${a.then && a.then !== 'nothing' ? ` → ${a.then}${a.model ? ` on ${a.model}` : ''}` : ''}${a.rate ? `, rate it ${starsOf(clampInt(a.rate, 1, 4))}` : ''}`;
   if (tool === 'pick_still') return `pick the best${a.then && a.then !== 'nothing' ? ` → first frame on ${a.model}` : ''}`;

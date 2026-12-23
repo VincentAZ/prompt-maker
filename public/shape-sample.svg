@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900">
+  <!-- The sample picture of the Shape menu: one scene, cropped to each shape, so the tiles show what a shape keeps
+       and what it leaves out. The lighthouse is in the middle, so every crop holds it. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2a5c"/>
+      <stop offset="0.42" stop-color="#c2527a"/>
+      <stop offset="0.62" stop-color="#f6a25c"/>
+      <stop offset="0.7" stop-color="#ffd58a"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e08a6a"/>
+      <stop offset="0.35" stop-color="#5b4f8c"/>
+      <stop offset="1" stop-color="#1b2350"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6cf" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffd58a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="900" height="900" fill="url(#sky)"/>
+  <g fill="#fff" opacity="0.85">
+    <circle cx="90" cy="70" r="3"/><circle cx="210" cy="140" r="2"/><circle cx="330" cy="50" r="2.5"/>
+    <circle cx="560" cy="90" r="2"/><circle cx="700" cy="40" r="3"/><circle cx="820" cy="150" r="2"/>
+    <circle cx="140" cy="230" r="2"/><circle cx="770" cy="250" r="2.5"/><circle cx="455" cy="170" r="2"/>
+  </g>
+  <circle cx="450" cy="560" r="230" fill="url(#glow)"/>
+  <circle cx="450" cy="560" r="78" fill="#fff1c4"/>
+  <g fill="#f7c6c9" opacity="0.75">
+    <ellipse cx="170" cy="330" rx="130" ry="20"/><ellipse cx="250" cy="352" rx="90" ry="15"/>
+    <ellipse cx="730" cy="300" rx="120" ry="18"/><ellipse cx="660" cy="322" rx="80" ry="13"/>
+  </g>
+  <path d="M0 600 L90 520 L170 575 L260 500 L340 600 Z" fill="#4a3f7a"/>
+  <path d="M560 600 L650 515 L720 570 L810 490 L900 560 L900 600 Z" fill="#4a3f7a"/>
+  <rect y="598" width="900" height="302" fill="url(#sea)"/>
+  <g stroke="#ffe3a6" stroke-width="5" stroke-linecap="round" opacity="0.7">
+    <path d="M380 630 H520"/><path d="M400 665 H500"/><path d="M360 705 H540"/><path d="M410 750 H490"/><path d="M385 800 H515"/>
+  </g>
+  <path d="M330 640 Q450 585 570 640 L600 690 L300 690 Z" fill="#231c3f"/>
+  <path d="M424 620 L436 400 H464 L476 620 Z" fill="#f4ede4"/>
+  <path d="M430 520 L433 470 H467 L470 520 Z" fill="#d9534f"/>
+  <rect x="428" y="372" width="44" height="30" fill="#2a2145"/>
+  <rect x="438" y="378" width="24" height="18" fill="#fff3b0"/>
+  <path d="M424 372 L450 344 L476 372 Z" fill="#d9534f"/>
+  <path d="M462 386 L900 300 L900 350 Z" fill="#fff3b0" opacity="0.28"/>
+  <g fill="none" stroke="#1b1633" stroke-width="5" stroke-linecap="round">
+    <path d="M150 440 q14 -14 28 0 q14 -14 28 0"/><path d="M230 400 q10 -10 20 0 q10 -10 20 0"/>
+    <path d="M690 420 q12 -12 24 0 q12 -12 24 0"/>
+  </g>
+  <path d="M60 860 L120 800 L180 860 Z M120 800 V740 L165 790 Z" fill="#f4ede4" opacity="0.9"/>
+  <path d="M700 850 L770 850 L758 870 H712 Z M735 850 V790 L772 842 Z" fill="#f4ede4" opacity="0.9"/>
+</svg>

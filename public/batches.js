@@ -1,4 +1,7 @@
 // Deterministic render cycles: shared by the browser and settings validation. No Brain calls.
+// The longest video the Duration boxes take, in seconds. A model's own longest is shorter (LTX 2.3: 20 s); past it
+// the page says what to expect, and the choice stays with the person making the video.
+export const MAX_SECONDS = 300;
 export function normalizeSweep(value) {
   if (!value?.axes?.length) return null;
   if (!['cycle', 'combinations'].includes(value.mode)) throw new Error('Choose cycle together or every combination.');
@@ -14,7 +17,7 @@ export function normalizeSweep(value) {
       if (a.target === 'size' && !['aspectRatio', 'resolution', 'duration'].includes(a.key)) throw new Error('Unknown size setting.');
       if (a.target === 'size') {
         const parts = a.key === 'aspectRatio' ? /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(String(v)) : a.key === 'resolution' ? /^(\d{2,4})[x×](\d{2,4})$/.exec(String(v)) : null;
-        if (a.key === 'duration') { if (!/^\d+(?:\.\d+)?s?$/.test(String(v)) || parseFloat(v) < 1 || parseFloat(v) > 20) throw new Error('Duration must be 1–20 seconds.'); }
+        if (a.key === 'duration') { if (!/^\d+(?:\.\d+)?s?$/.test(String(v)) || parseFloat(v) < 1 || parseFloat(v) > MAX_SECONDS) throw new Error(`Duration must be 1–${MAX_SECONDS} seconds.`); }
         else if (!parts || Number(parts[1]) <= 0 || Number(parts[2]) <= 0) throw new Error('Use a positive width and height for shapes and sizes.');
       }
       return v;
