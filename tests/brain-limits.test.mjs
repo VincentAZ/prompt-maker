@@ -29,3 +29,30 @@ test('an old Room pick survives unload notes and switching back to Automatic cle
   assert.equal(notes.legacy.room, undefined);
   assert.ok(notes.legacy.memoryReleasedAt);
 });
+
+test('a Brain that takes its Thinking level as a system line gets it once, at the level asked', async () => {
+  const { thinksByLine, withThinkingLine } = await import('../lib/brains.js');
+  assert.equal(thinksByLine({ architecture: 'muse-glimmer' }), true);
+  assert.equal(thinksByLine({ architecture: 'gemma4' }), false);
+  assert.equal(thinksByLine({}), false);
+  const user = { role: 'user', content: 'Write a prompt.' };
+  const guide = { role: 'system', content: 'You write prompts.' };
+  assert.deepEqual(withThinkingLine([guide, user], 'off'), [{ role: 'system', content: 'You write prompts.\n\nReasoning strength: 1.' }, user]);
+  assert.match(withThinkingLine([guide, user], 'low')[0].content, /Reasoning strength: 8\.$/);
+  assert.match(withThinkingLine([guide, user], 'medium')[0].content, /Reasoning strength: 32\.$/);
+  assert.match(withThinkingLine([guide, user], 'high')[0].content, /Reasoning strength: 256\.$/);
+  assert.deepEqual(withThinkingLine([guide, user], 'default'), [guide, user], "the model's default adds nothing");
+  assert.deepEqual(withThinkingLine([user], 'off'), [{ role: 'system', content: 'Reasoning strength: 1.' }, user], 'no system message: one is added first');
+  const own = [{ role: 'system', content: 'Reasoning strength: 64.\n\nYou write prompts.' }, user];
+  assert.deepEqual(withThinkingLine(own, 'off'), own, "a level in the Brain's own instructions wins");
+  assert.equal(guide.content, 'You write prompts.', 'the messages given are left as they were');
+});
+
+test('a Brain found loaded with a huge room is loaded with a sensible one next time', async () => {
+  const { autoRoom, MAX_AUTO_ROOM, ROOM_SIZES } = await import('../lib/lmstudio.js');
+  assert.equal(MAX_AUTO_ROOM, ROOM_SIZES.at(-1));
+  assert.equal(autoRoom(1048576), MAX_AUTO_ROOM);
+  assert.equal(autoRoom(16384), 16384);
+  assert.equal(autoRoom(null), null);
+  assert.equal(autoRoom(undefined), null);
+});

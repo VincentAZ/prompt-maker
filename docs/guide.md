@@ -1011,6 +1011,8 @@ The **Brain** is the AI model in LM Studio that writes your prompts. Pick it fro
 > **Reasoning ("thinking") models** such as Qwen 3.5/3.6 can spend thousands of tokens thinking before they write. Prompt Maker turns thinking **off** by default (**Settings → 🧠 How the Brain thinks**), which makes them answer in seconds instead of minutes.
 >
 > LM Studio can only switch thinking off for models it recognizes, mostly the official releases. Many community fine-tunes ignore the switch. Prompt Maker handles those itself: if a Brain starts thinking when Thinking is Off, it stops it right away and asks again with the thinking already marked as finished. It remembers which Brains need this, and hovering over the Brain in the top bar shows it.
+>
+> **Muse Glimmer** Brains have no Off at all: they take their thinking level as a line in their instructions, and left alone they think as hard as they can. Prompt Maker writes that line for them. With Thinking **Off** they think a few words and answer in seconds; **Low**, **Medium** and **High** let them think more.
 
 ### Brain profiles (Brains)
 
@@ -1019,7 +1021,7 @@ Open **Models** and switch to **🧠 Brains** to see every model in LM Studio. P
 - **LM Studio's facts:** size, quantization, 👁 vision, 🛠 tool calling (which ✦ Ask uses), and the room it was loaded with (its context length), which ✦ Ask uses to know when to fold a long chat.
 - **One Brain at a time.** Whenever Prompt Maker asks a Brain to write (a take, a refine, ✦ Ask, the Quick check), every other model loaded in LM Studio is unloaded first, and the Brain is loaded if it isn't: one Brain on your GPU, never two sharing its memory. A Brain comes back with the room it had last. The take's status line says *Loading …* while that happens.
 - **Context length** sets how many tokens the Brain can handle at once, including instructions, examples, your idea and its answer. Choose a size or use **Custom…** to enter a number and click **Save**. The Brain uses that size next time, even after a restart. Saving leaves any running models alone. A smaller size uses less graphics memory. A larger size leaves more space for examples, pictures and longer chats. **Automatic** lets Prompt Maker adjust it again.
-- **Thinking:** how *Thinking: Off* works on it (LM Studio's switch, Prompt Maker's workaround, or it thinks anyway). You can give a Brain **its own Thinking level**, which wins over Settings, e.g. Off for one that rambles and Low for one you like thinking a little.
+- **Thinking:** how *Thinking: Off* works on it (LM Studio's switch, Prompt Maker's workaround, turned down to a few words, or it thinks anyway). You can give a Brain **its own Thinking level**, which wins over Settings, e.g. Off for one that rambles and Low for one you like thinking a little.
 - **Speed:** seconds per prompt on your machine, from your own runs, plus how often it ran out of room, came back empty or refused.
 - **Record:** takes it wrote for image and video models, and how many you rendered or starred.
 - **⚡ Quick check:** about 20 seconds. It writes one image prompt and one video prompt and, for vision models, names the colors in a test image. You see the time, word count and whether the prompt needed tidying. It loads the Brain in LM Studio, unloading the models there now, so it only runs when you click it.
@@ -1233,7 +1235,7 @@ LM Studio keeps a scratch folder inside its own data and writes a small file the
 <details>
 <summary><b>"This request needs about … tokens and … has room for …"</b></summary>
 
-With **Automatic** context length, Prompt Maker normally starts at 16,384 tokens if the Brain and graphics card allow it. For a larger request it tries to load the Brain with more room. A size you saved on **Brains** stays fixed. If the request is too big, Prompt Maker sends fewer examples while keeping your instructions. If even that fails, choose a larger **Context length** or a Brain with more room. **Give it room for … and write again** saves the larger size and retries right away. If loading fails for lack of graphics memory, choose a smaller size or a smaller Brain.
+With **Automatic** context length, Prompt Maker normally starts at 16,384 tokens if the Brain and graphics card allow it. For a larger request it tries to load the Brain with more room. A Brain that was loaded in LM Studio with far more (some models allow over a million tokens, which takes many gigabytes of the graphics card away from your renders) is loaded with 131,072 at most the next time Prompt Maker loads it. A size you saved on **Brains** stays fixed. If the request is too big, Prompt Maker sends fewer examples while keeping your instructions. If even that fails, choose a larger **Context length** or a Brain with more room. **Give it room for … and write again** saves the larger size and retries right away. If loading fails for lack of graphics memory, choose a smaller size or a smaller Brain.
 </details>
 
 <details>

@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
-import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
+import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, autoRoom, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
@@ -23,7 +23,7 @@ import * as ffmpegSetup from './lib/ffmpeg-setup.js';
 import * as update from './lib/update.js';
 import { spawn } from 'node:child_process';
 import * as videotools from './lib/videotools.js';
-import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
+import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, thinksByLine, withThinkingLine, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
 import { usesPlaceAndPerson } from './public/picture-roles.js';
 import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
@@ -240,7 +240,7 @@ async function ensureAlone(settings, llm, onStatus = () => {}) {
   const remember = (id, room) => (room ? store.noteBrain(id, { room }).catch(() => {}) : null);
   llm.contextLength = note.contextLength || null;
   const out = await loadAlone(settings.lmStudioUrl, llm.id, {
-    contextLength: note.contextLength || note.room || null, floor: note.contextLength ? null : MIN_ROOM,
+    contextLength: note.contextLength || autoRoom(note.room), floor: note.contextLength ? null : MIN_ROOM,
     onUnload: remember, onStatus,
   }).catch(err => {
     // Don't let a chat request silently load the default after a fixed size failed.
@@ -258,6 +258,7 @@ async function ensureAlone(settings, llm, onStatus = () => {}) {
 // Runs one completion with the Thinking setting applied. LM Studio can switch thinking off only for models it
 // recognizes (llm.thinkSwitch). Other Brains are watched when Thinking is Off: one that starts thinking anyway is
 // stopped and asked again with its thinking already over (EMPTY_THINK), and the app remembers which Brains need that.
+// A Brain that takes its Thinking level as a line in the system message (thinksByLine) gets that line instead.
 async function complete(settings, llm, body, options) {
   if (llm.systemPrompt) {
     // Keep a single system message for chat templates that only accept one.
@@ -268,6 +269,7 @@ async function complete(settings, llm, body, options) {
     body = { ...body, messages };
   }
   if (llm.cloud) return completeNow(settings, llm, body, options);
+  if (thinksByLine(llm)) body = { ...body, messages: withThinkingLine(body.messages, llm.thinking) };
   return withGpu('brain', settings, options, async () => {
     await ensureAlone(settings, llm, options.onStatus);
     try {
@@ -287,7 +289,7 @@ async function completeNow(settings, llm, body, { signal, onUpdate, onStatus }) 
   const run = (b, stopIfThinking) => (llm.cloud
     ? cloud.stream(llm.id, b, { signal, onUpdate }, streamCompletion)
     : streamCompletion(settings.lmStudioUrl, b, { signal, onUpdate, stopIfThinking }));
-  if (llm.thinking !== 'off' || llm.thinkSwitch) return run(body, false);
+  if (llm.thinking !== 'off' || llm.thinkSwitch || thinksByLine(llm)) return run(body, false);
   const learn = thinkOff => { llm.thinkOff = thinkOff; return store.noteBrain(llm.id, { thinkOff }); };
   const tricked = { ...body, messages: [...body.messages, EMPTY_THINK] };
   if (llm.thinkOff === 'trick') return run(tricked, false);

@@ -1581,7 +1581,7 @@ const BRAIN_TRAITS = {
   // 📌 My picks: in the Brain menu, the Brains you keep for the model on Create; on the Brains page (no model given),
   // the ones you keep for any model. The chip shows once you have a pick.
   picks: { label: '📌 My picks', test: (m, model) => (model ? isKept(m, model) : Boolean(m.keptFor?.some(id => modelById(id)))) },
-  thinking: { label: '🧠 Thinking', test: m => m.reasoning || m.thinkSwitch || ['trick', 'stubborn'].includes(m.thinkOff) || /think|reason|deepseek.*r1|qwq/i.test(`${m.name} ${m.id}`) },
+  thinking: { label: '🧠 Thinking', test: m => m.reasoning || m.thinkSwitch || m.thinkLine || ['trick', 'stubborn'].includes(m.thinkOff) || /think|reason|deepseek.*r1|qwq/i.test(`${m.name} ${m.id}`) },
   vision: { label: '👁 Vision', test: m => m.vision },
   dark: { label: '🎬 Dark scenes', test: writesDarkScenes },
   loaded: { label: '⚡ Loaded', test: m => !m.cloud && m.loaded },
@@ -1994,6 +1994,7 @@ function updateLlmDot() {
 // How "Thinking: Off" works for a Brain: LM Studio's own switch, or what the app learned by using it.
 function thinkNote(m) {
   if (m.thinkSwitch) return 'can have its thinking switched off by LM Studio';
+  if (m.thinkLine) return "can't stop thinking entirely, so with Thinking: Off Prompt Maker turns it down to a few words";
   return {
     quiet: "doesn't think when Thinking is Off",
     trick: 'ignores Thinking: Off, so Prompt Maker switches it off another way',
