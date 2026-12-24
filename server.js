@@ -983,7 +983,7 @@ async function servicesStatus() {
 // ---------- Brains ----------
 
 // What the app knows about a Brain beyond LM Studio's facts (see store.getBrainNotes).
-const brainView = (n = {}) => ({ contextLength: n.contextLength || null, systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, hiddenInPicker: n.hiddenInPicker === true, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
+const brainView = (n = {}) => ({ contextLength: n.contextLength || null, systemPrompt: n.systemPrompt || '', memoryReleasedAt: n.memoryReleasedAt || null, rating: n.rating || 0, note: n.note || '', hiddenInPicker: n.hiddenInPicker === true, keptFor: Array.isArray(n.keptFor) ? n.keptFor : [], thinking: n.thinking || null, thinkOff: n.thinkOff || null, stats: n.stats || null, check: n.check || null });
 
 // Quick check: a short test of one Brain on this machine. It writes an image prompt and a video prompt, and looks
 // at a test image if it's a vision model. It uses the Brain's own Thinking level, so the times match Create.
@@ -1672,7 +1672,7 @@ async function modelFiles(settings, { sizes = false, fresh = false, disk = false
       for (const a of [...(w?.loras?.added || []), ...Object.values(w?.loras?.tweaks || {})]) if (a?.name) used.add(base(a.name));
     }
     for (const f of out.flatMap(m => m.files)) used.add(f.file);
-    Object.assign(answer, { local: true, others: await models.otherFiles(folders, used), disk: await models.diskRoom(folders), removal: models.removalStatus() });
+    Object.assign(answer, { local: true, others: await models.otherFiles(folders, used), spareLoras: await models.otherFiles(folders, used, ['loras']), disk: await models.diskRoom(folders), removal: models.removalStatus() });
   }
   return answer;
 }
@@ -2641,6 +2641,7 @@ async function route(req, res) {
     }
     if (Object.hasOwn(body, 'systemPrompt')) return sendJson(res, 200, brainView(await store.setBrainSystemPrompt(String(body.id), body.systemPrompt)));
     if (Object.hasOwn(body, 'rating')) return sendJson(res, 200, brainView(await store.setBrainRating(String(body.id), body.rating)));
+    if (Object.hasOwn(body, 'note')) return sendJson(res, 200, brainView(await store.setBrainNote(String(body.id), body.note)));
     if (Object.hasOwn(body, 'hiddenInPicker')) {
       if (typeof body.hiddenInPicker !== 'boolean') throw store.httpError(400, 'Choose whether to hide this Brain.');
       return sendJson(res, 200, brainView(await store.noteBrain(String(body.id), { hiddenInPicker: body.hiddenInPicker })));
@@ -3045,6 +3046,13 @@ async function route(req, res) {
     const existing = await wf.getWorkflow(match[1]);
     if (!existing) return sendJson(res, 404, { error: 'Workflow not found' });
     return sendJson(res, 200, await refreshWorkflow(existing, await readBody(req)));
+  }
+  // Your rating of a workflow and your note on it: { rating } or { note }.
+  if ((match = p.match(/^\/api\/workflows\/([\w-]+)\/about$/)) && m === 'PUT') {
+    const existing = await wf.getWorkflow(match[1]);
+    if (!existing) return sendJson(res, 404, { error: 'Workflow not found' });
+    const { rating, note } = await readBody(req);
+    return sendJson(res, 200, wf.summary(await wf.setAbout(existing, { rating, note })));
   }
   if ((match = p.match(/^\/api\/workflows\/([\w-]+)$/))) {
     const existing = await wf.getWorkflow(match[1]);

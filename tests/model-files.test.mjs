@@ -59,6 +59,7 @@ test('the files no workflow loads: the parts of a model only, biggest first, not
   assert.deepEqual(others.map(f => [f.file, f.folder, f.bytes]), [['old_model.safetensors', 'diffusion_models', 4000], ['old_reader.safetensors', 'text_encoders', 900]]);
   assert.equal(others[0].name, 'sub/old_model.safetensors', 'with its folder inside the models folder');
   assert.equal(others[0].role, 'The model', 'and what it is, in plain words');
+  assert.deepEqual((await models.otherFiles(folders, new Set(), ['loras'])).map(f => f.name), ['mine.safetensors'], 'the LoRAs, when asked for them');
 });
 
 test('deleting takes the file off the disk, and its own folder when that is left empty', async () => {

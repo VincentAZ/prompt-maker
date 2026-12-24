@@ -53,6 +53,17 @@ test('a Brain alone in its folder: its file and the one that lets it see, both t
   assert.deepEqual(items.map(i => [i.role, i.file, i.bytes, i.on]), [['The Brain', 'Seer-Q8_0.gguf', 800, true], ['What lets it see pictures', 'mmproj-Seer-f16.gguf', 90, true]]);
 });
 
+test('the last Brain in its folder takes the rest of the folder; one beside another Brain, or one still downloading, does not', async () => {
+  const extra = await put('maker/Seer-GGUF/config.json', 5);
+  assert.deepEqual((await lms.brainFiles(LOCAL, 'seer')).items.map(i => [i.role, i.file, i.on]).at(-1), ['The rest of its folder', 'config.json', true]);
+  const part = await put('maker/Seer-GGUF/Other.gguf.part', 5);
+  assert.equal((await lms.brainFiles(LOCAL, 'seer')).items.length, 2);
+  await fs.rm(part); await fs.rm(extra);
+  const beside = await put('maker/Twins-GGUF/config.json', 5);
+  assert.equal((await lms.brainFiles(LOCAL, 'twins@q8')).items.length, 2);
+  await fs.rm(beside);
+});
+
 test('a Brain beside another of the same family: only its own file is ticked; the seeing file is shared', async () => {
   const { items } = await lms.brainFiles(LOCAL, 'twins@q8');
   assert.deepEqual(items.map(i => [i.file, i.on]), [['Twins-Q8.gguf', true], ['mmproj-Twins.gguf', false]]);

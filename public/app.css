@@ -1674,10 +1674,10 @@ h2.panel-toggle, legend.panel-toggle { display: flex; align-items: center; gap: 
 .reel-grid > .rtile { aspect-ratio: var(--ar); align-self: flex-start; } /* a render still going: the picture's shape, not stretched to the row (cards with a caption are taller) */
 .reel-cell { --cap-h: 0px; position: relative; display: flex; flex-direction: column; }
 .reel-cell > .rtile { --ar: inherit; display: block; width: 100%; height: auto; } /* (the cell's shape, not the tile's own --ar: 1) */
-/* Under every picture: the first words of its idea and the model, so it can be told apart and found again.
+/* Under every picture: the first words of its idea, the model and the Brain that wrote it, so it can be told apart and found again.
    (Hover for the rest: take, seed, date.) Small tiles have no room for it. */
 .rt-under { display: none; height: var(--cap-h); flex-direction: column; justify-content: center; gap: 1px; padding: 0 4px; overflow: hidden; }
-.reel.captions .reel-cell { --cap-h: 36px; }
+.reel.captions .reel-cell { --cap-h: 52px; } /* (CAPTION_H in app.js) */
 .reel.captions .rt-under { display: flex; }
 .rt-under b { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rt-under span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

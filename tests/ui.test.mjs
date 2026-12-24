@@ -618,6 +618,14 @@ esac
   const lastCall = () => mock.log.at(-1);
   const genDone = () => waitFor('!document.querySelector("#generateBtn").classList.contains("cooking") && document.querySelector("#stopBtn").hidden', 'generation to finish', 15000);
 
+  // 🗑 Delete in the model editor asks in the delete dialog, whatever files the model has.
+  const deleteTheModel = async () => {
+    await click('#deleteModelBtn');
+    await waitFor('document.querySelector("#modelDeleteDlg").open', 'it asks first', 10000);
+    await click('#mdGo');
+    await waitFor('!document.querySelector("#modelDeleteDlg").open', 'the model is deleted', 10000);
+  };
+
   console.log(`\nPrompt Maker UI tests → screenshots in ${OUT}\n`);
 
   await test('boot', async () => {
@@ -977,6 +985,13 @@ esac
     assert(JSON.stringify(mock.log.at(-1).messages).includes('VARIATION 2 OF 2'), 'second take asked for a different variation');
     assert((await value('.take:nth-child(2) .prompt-text')).startsWith('Alternate take 2'), 'take 2 text');
     await shot('03-two-takes', { full: true });
+    // The bar over the takes stays under the tabs while the takes scroll by.
+    const bar = () => js(`(() => { const s = document.querySelector('#stage'); const h = document.querySelector('#stageHead').getBoundingClientRect(); const t = document.querySelector('.stage-tabs').getBoundingClientRect(); return { scrolled: s.scrollTop, gap: Math.round(h.top - t.bottom), onTop: document.elementFromPoint(h.left + 60, h.top + h.height / 2)?.closest('#stageHead') !== null }; })()`);
+    await js(`document.querySelector('#stage').scrollTop = 1e6`);
+    const at = await bar();
+    assert(at.scrolled > 100 && Math.abs(at.gap) <= 2 && at.onTop, `scrolled down, the bar is still there: ${JSON.stringify(at)}`);
+    await shot('03a-takes-scrolled');
+    await js(`document.querySelector('#stage').scrollTop = 0`);
   });
 
   await test('refine with a quick chip + version paging', async () => {
@@ -2676,12 +2691,10 @@ esac
     eq(await value('#mName'), 'Test Wizard 9 copy', 'duplicate name');
     await click('#saveModelBtn');
     await waitFor(`document.querySelectorAll("#modelList li").length === ${BUILT_IN + 2}`, 'and its copy');
-    await click('#deleteModelBtn');
-    await click('#deleteModelBtn');
+    await deleteTheModel();
     await waitFor(`document.querySelectorAll("#modelList li").length === ${BUILT_IN + 1}`, 'copy deleted');
     await click('#modelList button[data-id="test-wizard-9"]');
-    await click('#deleteModelBtn');
-    await click('#deleteModelBtn');
+    await deleteTheModel();
     await waitFor(`document.querySelectorAll("#modelList li").length === ${BUILT_IN}`, 'test model deleted');
   });
 
@@ -2692,8 +2705,7 @@ esac
     await toastText('1 new');
     await waitFor(`document.querySelectorAll("#modelList li").length === ${BUILT_IN + 1}`, 'imported model listed');
     await click('#modelList button[data-id="imported-model"]');
-    await click('#deleteModelBtn');
-    await click('#deleteModelBtn');
+    await deleteTheModel();
     await waitFor(`document.querySelectorAll("#modelList li").length === ${BUILT_IN}`, 'imported model deleted');
   });
 
@@ -2730,8 +2742,7 @@ esac
     assert(!(await fileExists(mine)), 'your copy is gone');
     assert(!(await visible('#resetModelBtn')), 'nothing left to reset');
 
-    await click('#deleteModelBtn');
-    await click('#deleteModelBtn');
+    await deleteTheModel();
     await waitFor('!document.querySelector(\'#modelList button[data-id="minimax-h3"]\')', 'gone from the list');
     eq(await count('.model-card'), BUILT_IN - 1, 'gone from Create');
     await waitFor('!document.querySelector("#restoreBuiltinsBtn").hidden', 'bring-back offered');
@@ -4584,6 +4595,47 @@ esac
     await waitFor('document.querySelectorAll("#wfList .wf-row").length === 1', 'deleted');
   });
 
+  await test('notes and ratings: on a workflow and on a Brain, kept and shown where you pick them', async () => {
+    await click('.tabs button[data-view="models"]');
+    await click('#modelList button[data-id="krea2-raw"]');
+    const row = '#wfList .wf-row:nth-child(1)';
+    await choose(`${row} [data-act="rating"]`, '3');
+    await toastText('Wow');
+    await type(`${row} [data-note]`, 'great skin, slow');
+    await js(`document.querySelector('${row} [data-note]').blur()`);
+    await toastText('Note saved');
+    await shot('workflow-note');
+    await reloadPage();
+    await click('.tabs button[data-view="create"]');
+    await click('.model-card[data-id="krea2-raw"]');
+    await openPanel('create-render');
+    assert((await js('document.querySelector("#wfpSelect").selectedOptions[0].textContent')).startsWith('🤩 '), 'its face in the workflow menu');
+    eq(await text('#wfpNote'), '📝 great skin, slow', 'and your note under it');
+    const flow = await js(`fetch('/api/workflows').then(r => r.json()).then(l => l.find(f => f.modelId === 'krea2-raw'))`);
+    eq(`${flow.rating}|${flow.note}`, '3|great skin, slow', 'kept with the workflow');
+    const bad = await js(`fetch('/api/workflows/${flow.id}/about', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: 9 }) }).then(r => r.status)`);
+    eq(bad, 400, 'no such rating');
+    await js(`fetch('/api/workflows/${flow.id}/about', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: 0, note: '' }) })`);
+
+    await click('.tabs button[data-view="brains"]');
+    const card = '#brainsPane .brain[data-id="mock/vision-8b"]';
+    await js(`(() => { const d = document.querySelector('${card}').closest('details'); if (d) d.open = true; })()`);
+    await type(`${card} [data-note]`, 'vivid light');
+    await js(`document.querySelector('${card} [data-note]').blur()`);
+    await toastText('Note saved');
+    await type('#brainSearch', 'vivid light');
+    await waitFor(`!!document.querySelector('${card}') && document.querySelectorAll('#brainsPane .brain').length === 1`, 'search finds a Brain by your note');
+    await shot('brain-note');
+    await type('#brainSearch', '');
+    await reloadPage();
+    await click('.tabs button[data-view="create"]');
+    await click('#llmPick');
+    assert((await js('document.querySelector(\'#llmList [data-id="mock/vision-8b"] .llm-note\')?.textContent || ""')).includes('vivid light'), 'and the Brain menu shows it');
+    await click('#llmPick');
+    await js(`fetch('/api/brains', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'mock/vision-8b', note: '' }) })`);
+    await reloadPage();
+  });
+
   await test('create: pick, add, edit and delete workflows without leaving Create', async () => {
     const picked = () => js('document.querySelector("#wfpSelect").selectedOptions[0]?.textContent');
     const optionId = name => js(`[...document.querySelectorAll("#wfpSelect option")].find(o => o.textContent === ${q(name)})?.value`);
@@ -5655,6 +5707,49 @@ esac
     made = (await history())[0];
     eq(`${made.manual}|${made.batch}|${made.modelId}`, 'true|Model test|krea2-raw', 'kept as your own prompt, tagged with the test');
     assert(!(await js('document.querySelector("#manualMode").checked')), 'the switch on the form stays as you had it');
+
+    // A model with two workflows: tick both under its name, and each makes its own picture.
+    const second = await js(`(async () => {
+      const own = (await (await fetch('/api/workflows')).json()).find(f => f.modelId === 'krea2-raw');
+      const full = await (await fetch('/api/workflows/' + own.id)).json();
+      const r = await fetch('/api/workflows', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId: 'krea2-raw', name: 'Krea 2 RAW · V2 8-bit: text to image', prompt: full.prompt, mapping: full.mapping, source: 'upload' }) });
+      const made = await r.json(); return [own.id, made.id, r.status, made.error || ''];
+    })()`);
+    assert(second[1], `a second workflow for the model: ${second}`);
+    await reloadPage();
+    await click('.tabs [data-view="batches"]');
+    const flowBox = (card, id) => `#testList li[data-test="${card}"] input[data-kind="flow"][data-id="${id}"]`;
+    await waitFor(`!!document.querySelector('${flowBox('picked', second[1])}')`, 'its workflows are listed under it');
+    eq(await js(`document.querySelector('${flowBox('picked', second[1])}').closest('label').textContent.trim()`), 'V2 8-bit', 'by what sets them apart');
+    const ticked = () => js('[...document.querySelectorAll(\'#testList li[data-test="picked"] input[data-kind="flow"][data-model="krea2-raw"]\')].filter(i => i.checked).map(i => i.dataset.id)');
+    eq((await ticked()).join(), await value('#wfpSelect'), 'the one picked on Create is ticked, to start with');
+    for (const id of second.slice(0, 2)) if (!(await ticked()).includes(id)) { await click(flowBox('picked', id)); await waitFor(`document.querySelector('${flowBox('picked', id)}').checked`, 'ticked'); }
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('Runs on 2')`, 'both run');
+    await shot('ready-made-tests-workflows');
+    await click('.tabs [data-view="create"]');
+    eq(await text('#genLabel'), 'Test 2 workflows', 'the button counts workflows');
+    assert((await text('#outcomeHint')).includes('go to 1 model, with 2 workflows between them'), `and the line above it says so: ${await text('#outcomeHint')}`);
+    assert(await visible('#manualTestHint'), 'Use my own prompt: no need to switch it on');
+    before = comfy.prompts.length;
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    eq(comfy.prompts.length - before, 2, 'one picture per workflow');
+    eq((await history()).slice(0, 2).map(e => e.variations[0].renders?.[0]?.workflowId).sort().join('|'), [...second.slice(0, 2)].sort().join('|'), 'each with its own workflow');
+    // The card for every model has the same ticks, with one for the whole model.
+    await click('.tabs [data-view="batches"]');
+    await click('#testList li[data-test="models"] summary');
+    const whole = '#testList li[data-test="models"] input[data-kind="every"][data-id="krea2-raw"]';
+    assert(await js(`document.querySelector('${whole}').indeterminate`), 'some of its workflows: the model is half ticked');
+    await click(whole);
+    await waitFor(`document.querySelector('${whole}').checked && document.querySelector('${flowBox('models', second[1])}').checked`, 'one tick takes them all');
+    await click(whole);
+    await waitFor(`!document.querySelector('${whole}').checked && !document.querySelector('${whole}').indeterminate && !document.querySelector('${flowBox('models', second[0])}').checked`, 'and one leaves the model out');
+    await click(flowBox('models', second[0]));
+    await waitFor(`document.querySelector('${whole}').indeterminate`, 'back to the usual one');
+    await js(`fetch('/api/workflows/${second[1]}', { method: 'DELETE' })`);
+    await reloadPage();
+    await click('.tabs [data-view="create"]');
 
     // Every model: the same, with no ticking.
     await choose('#batchPick', 'test:models');
@@ -6834,6 +6929,35 @@ esac
     await click('.tabs button[data-view="create"]');
   });
 
+  await test('models: deleting one takes its files and the LoRAs in its folder nothing uses, once you say so', async () => {
+    const lora = path.join(comfyRoot, 'models', 'loras', 'zz-gone', 'left_behind.safetensors');
+    await fs.mkdir(path.dirname(lora), { recursive: true });
+    await fs.writeFile(lora, Buffer.alloc(2_000_000));
+    try {
+      await click('#newModelBtn');
+      await type('#mName', 'ZZ Gone');
+      await click('#saveModelBtn');
+      await toastText('Saved');
+      await js(`fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ loraFolders: { 'zz-gone': 'zz-gone' } }) })`);
+      await reloadPage();
+      await goto(`${APP}/#models`);
+      await click('#modelList button[data-id="zz-gone"]');
+      await click('#deleteModelBtn');
+      await waitFor('document.querySelector("#modelDeleteDlg").open', 'it asks first', 10000);
+      eq(await text('#mdTitle'), '🗑 Delete ZZ Gone?', 'named after the model');
+      eq(await js('[...document.querySelectorAll("#mdList li")].map(li => li.querySelector("input").checked + " " + li.querySelector("code").textContent).join(", ")'), 'true left_behind.safetensors', 'the LoRA nothing uses, ticked');
+      await shot('model-delete-loras');
+      await click('#mdKeep');
+      assert(await fileExists(lora) && await js('!!document.querySelector(\'#modelList button[data-id="zz-gone"]\')'), 'Keep it: nothing is deleted');
+      await click('#deleteModelBtn');
+      await waitFor('document.querySelector("#modelDeleteDlg").open', 'asked again', 10000);
+      await click('#mdGo');
+      await waitFor('!document.querySelector(\'#modelList button[data-id="zz-gone"]\')', 'the model is gone from the list', 10000);
+      await waitFor('!document.querySelector("#modelDeleteDlg").open', 'done', 10000);
+      assert(!(await fileExists(path.dirname(lora))), 'and the LoRA and its folder from the disk');
+    } finally { await js('document.querySelector("#modelDeleteDlg").close(); 1'); await click('#backToModels').catch(() => {}); await fs.rm(path.dirname(lora), { recursive: true, force: true }); }
+  });
+
   await test('🗑 in the Brain menu and on the Brains page: delete a Brain and the file that lets it see', async () => {
     const dir = path.join(lmsHome, 'models', 'example', 'Spare-GGUF'); // LM Studio's models folder (no settings.json: its own)
     const file = path.join(dir, 'Spare-Q4_K_M.gguf');
@@ -6841,6 +6965,7 @@ esac
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(file, Buffer.alloc(2_000_000));
     await fs.writeFile(seer, Buffer.alloc(500_000));
+    await fs.writeFile(path.join(dir, 'config.json'), '{}'); // goes with the folder
     await fs.writeFile(lmsListed, JSON.stringify([{ type: 'llm', modelKey: 'mock/spare', path: 'example/Spare-GGUF/Spare-Q4_K_M.gguf' }]));
     addModel({ key: 'mock/spare', display_name: 'Mock Spare 4B', publisher: 'Example Studio', type: 'llm', size_bytes: 2_500_000, capabilities: { vision: true }, loaded_instances: [], file });
     const row = 'document.querySelector(\'#llmList [data-id="mock/spare"]\')';
@@ -6861,7 +6986,7 @@ esac
       await waitFor(`${dlg}.open`, 'it asks first');
       assert(await js('document.querySelector("#llmMenu").hidden'), 'the menu makes way for the question');
       eq(await text('#mdTitle'), '🗑 Delete Mock Spare 4B?', 'named after the Brain');
-      eq(await js('[...document.querySelectorAll("#mdList li")].map(li => li.querySelector("input").checked + " " + li.querySelector("code").textContent).join(", ")'), 'true Spare-Q4_K_M.gguf, true mmproj-Spare-f16.gguf', 'its file and the one that lets it see, both ticked (no other Brain in that folder)');
+      eq(await js('[...document.querySelectorAll("#mdList li")].map(li => li.querySelector("input").checked + " " + li.querySelector("code").textContent).join(", ")'), 'true Spare-Q4_K_M.gguf, true mmproj-Spare-f16.gguf, true config.json', 'its file and the one that lets it see, both ticked (no other Brain in that folder)');
       assert((await text('#mdAfter')).includes('download it again in LM Studio'), `how to have it again: ${await text('#mdAfter')}`);
       await click('#mdKeep');
       assert(await fileExists(file), 'Keep it: nothing is deleted');
@@ -9066,6 +9191,12 @@ esac
     const oldest = await js('document.querySelector("#reelGrid .reel-cell").dataset.file');
     await choose('#reelSort', 'newest');
     assert(await js(`document.querySelector('#reelGrid .reel-cell').dataset.file !== ${q(oldest)}`), 'date sort reverses order');
+    for (const [by, key] of [['model', '.rt-model'], ['workflow', '.rt-model']]) {
+      await choose('#reelSort', by);
+      const names = await js(`[...document.querySelectorAll('#reelGrid .reel-cell ${key}')].map(s => s.textContent)`);
+      assert(names.length > 1 && names.every((n, i) => names.indexOf(n) === i || names[i - 1] === n), `By ${by}: the same ones stand together: ${[...new Set(names)]}`);
+    }
+    await choose('#reelSort', 'newest');
     await click('#reelSelectAll');
     assert(await visible('#reelSelectNone'), 'select none offered');
     await click('#reelSelectNone');

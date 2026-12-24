@@ -1474,7 +1474,7 @@ function brainMatch(m, q) {
   const words = searchWords(q);
   if (!words.length) return 1;
   const name = m.name.toLowerCase();
-  if (!words.every(w => `${name} ${m.id.toLowerCase()} ${(m.publisher || '').toLowerCase()}`.includes(w))) return 0;
+  if (!words.every(w => `${name} ${m.id.toLowerCase()} ${(m.publisher || '').toLowerCase()} ${(m.note || '').toLowerCase()}`.includes(w))) return 0;
   return name.startsWith(words[0]) ? 3 : new RegExp(`(^|[^a-z0-9])${escRe(words[0])}`).test(name) ? 2 : 1;
 }
 
@@ -1831,7 +1831,7 @@ function renderLlmMenu() {
     const provider = m.id ? (m.cloud || 'LM Studio') : '';
     const badges = [provider, m.id && writesDarkScenes(m) && 'Dark scenes'].filter(Boolean)
       .map((text, k) => `<span class="llm-meta${k === 0 ? ' provider' : ''}">${esc(text)}</span>`).join('');
-    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span></span>${llmActions(m)}</li>`;
+    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span>${m.note ? `<span class="llm-note">📝 ${highlight(cut(m.note, 140), q)}</span>` : ''}</span>${llmActions(m)}</li>`;
   };
   const groups = viewingHiddenBrains
     ? [{ title: 'Hidden Brains', items: hidden.filter(m => brainMatch(m, q)).sort(byName) }]
@@ -4394,6 +4394,11 @@ function setReelOrder(order) {
 }
 function inReelOrder(items) {
   const sort = saved.get('reelSort', 'custom');
+  if (sort === 'model' || sort === 'workflow') { // A to Z, then newest first within each (items come newest first)
+    const keyOf = it => { const flow = it.render.workflowName || ''; const model = renderModelOf(it).name || ''; return sort === 'model' ? [model, flow] : [flow || '\uffff', model]; };
+    const by = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    return items.map(it => ({ it, key: keyOf(it) })).sort((a, b) => by.compare(a.key[0], b.key[0]) || by.compare(a.key[1], b.key[1])).map(x => x.it);
+  }
   if (sort !== 'custom') return [...items].sort((a, b) => (sort === 'oldest' ? 1 : -1) * (String(a.render.createdAt || '').localeCompare(String(b.render.createdAt || '')) || galleryKey(a).localeCompare(galleryKey(b))));
   if (!reelPlace.size) return items;
   const fresh = [];
@@ -4673,6 +4678,23 @@ function reelJobTiles(j) {
   return out;
 }
 
+// Which version of the model a workflow loads, from its name: "Dirty-Moss · V3 8-bit: text to image" → "V3 8-bit",
+// "FLUX 3 Klein Base Edit: edit your picture · BF16" → "BF16". '' when its name says no more than the model.
+function flowTag(name, modelName) {
+  const own = modelName && name.toLowerCase().startsWith(modelName.toLowerCase());
+  const rest = own ? name.slice(modelName.length) : name;
+  if (!own) return '';
+  return /^\s*·/.test(rest) ? rest.replace(/^\s*·\s*/, '').replace(/:\s.*$/, '').trim() : rest.split(' · ').slice(1).join(' · ').trim();
+}
+// Who wrote a render's prompt, for under its picture: the Brain, or you.
+function brainLine({ entry, render, index }) {
+  if (entry.joined) return '';
+  if (entry.fixed) return '🔒 its own prompt';
+  if (entry.manual && !render.brain && !entry.variations?.[index]?.versions?.[render.versionIndex]?.llmModel) return '✍️ your own prompt';
+  const { name, model } = brainForRender(entry, render, index);
+  return model ? `🧠 ${brainDisplayName(model)}` : name && name !== 'Not recorded' ? `🧠 ${name}` : '';
+}
+
 function reelTile(it) {
   const key = reelKey(it);
   let cell = reelCells.get(key);
@@ -4681,7 +4703,7 @@ function reelTile(it) {
     cell.className = 'reel-cell';
     cell.dataset.key = key;
     cell.dataset.file = it.file.file;
-    cell.innerHTML = `<button type="button" class="rtile${it.file.kind === 'audio' ? ' audio' : ''}" data-act="open" title="Click to see it big, drag to move it">${mediaTag(it.file, { hover: true })}${it.file.kind === 'video' ? '<span class="rt-kind">▶ video</span>' : ''}<span class="rt-cap"><b></b><span></span></span></button><button type="button" class="rt-hide" data-act="hide"></button><div class="rate-slot"></div><div class="rt-under"><b></b><span></span></div>`;
+    cell.innerHTML = `<button type="button" class="rtile${it.file.kind === 'audio' ? ' audio' : ''}" data-act="open" title="Click to see it big, drag to move it">${mediaTag(it.file, { hover: true })}${it.file.kind === 'video' ? '<span class="rt-kind">▶ video</span>' : ''}<span class="rt-cap"><b></b><span></span></span></button><button type="button" class="rt-hide" data-act="hide"></button><div class="rate-slot"></div><div class="rt-under"><b></b><span class="rt-model"></span><span class="rt-brain"></span></div>`;
     reelCells.set(key, cell);
   }
   const model = renderModelOf(it);
@@ -4699,9 +4721,12 @@ function reelTile(it) {
   const rating = ratingOf(it.render);
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
-  const brainOf = it.entry.batch === TESTS.brains.name ? it.entry.variations?.[it.index]?.versions?.at(-1)?.llmName || it.entry.llmName : '';
-  $('.rt-under span', cell).textContent = brainOf ? `🧠 ${brainOf}` : model.name || ''; // a Brain test: the pictures differ by who wrote them
-  $('.rt-cap span', cell).textContent = [model.name, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
+  const flowName = it.render.workflowName || '';
+  const made = saved.get('reelSort', 'custom') === 'workflow' && flowName ? flowName : [model.name, flowTag(flowName, model.name)].filter(Boolean).join(' · ');
+  const who = brainLine(it);
+  $('.rt-model', cell).textContent = $('.rt-model', cell).title = made;
+  $('.rt-brain', cell).textContent = $('.rt-brain', cell).title = who;
+  $('.rt-cap span', cell).textContent = [made, who, `take ${it.index + 1}`, it.render.seed != null && `seed ${it.render.seed}`, it.render.createdAt && madeOn(it.render.createdAt)].filter(Boolean).join(' · ');
   $('.rtile', cell).setAttribute('aria-label', `Open render: ${theme.slice(0, 80)}${rating !== null ? `, rated ${RATINGS[rating].toLowerCase()}` : ''}. Shift and an arrow key move it.`);
   const hide = $('.rt-hide', cell);
   hide.innerHTML = it.render.hidden ? 'Show<span class="rt-hide-long"> in Create</span>' : 'Hide<span class="rt-hide-long"> from Create</span>'; // (the long form only where the tile has room)
@@ -5146,7 +5171,7 @@ document.addEventListener('keydown', e => {
 const REEL_MIN_H = 160;
 const reelMaxH = () => Math.max(REEL_MIN_H, innerHeight - 90);
 
-const CAPTION_H = 36; // the line under a tile: the idea's first words and the model
+const CAPTION_H = 52; // the lines under a tile: the idea's first words, the model and the Brain
 const CAPTION_MIN_H = 120;
 function sizeReel() {
   const box = $('#reel');
@@ -7257,8 +7282,10 @@ function renderBrains() {
     .sort(order);
   // Ranked by fit, Brains with no record yet wait in a fold; searching or sorting another way shows them all.
   const fresh = brainSort === 'fit' && !q && !isFiltered(brainFilter) ? ranked.filter(x => isNewBrain(x.m) && x.m.id !== inUse && !isKept(x.m, model)) : [];
-  $('#brainList').innerHTML = ranked.filter(x => !fresh.includes(x)).map(x => brainCard(x.m, x.fit, model, inUse, q)).join('');
-  $('#brainListNew').innerHTML = fresh.map(x => brainCard(x.m, x.fit, model, inUse)).join('');
+  keepingNote($('#brainsPane'), () => {
+    $('#brainList').innerHTML = ranked.filter(x => !fresh.includes(x)).map(x => brainCard(x.m, x.fit, model, inUse, q)).join('');
+    $('#brainListNew').innerHTML = fresh.map(x => brainCard(x.m, x.fit, model, inUse)).join('');
+  });
   $('#brainsNew').hidden = !fresh.length;
   $('#brainsNew > summary').textContent = `${fresh.length} Brain${fresh.length > 1 ? 's' : ''} you haven't used or checked yet`;
   const empty = $('#brainsEmpty');
@@ -7357,6 +7384,7 @@ function brainCard(m, fit, model, inUse, q = '') {
       <div><span class="k">📷 Image prompts</span><span>${record('image')}</span></div>
       <div><span class="k">🎬 Video prompts</span><span>${record('video')}</span></div>
       <div class="brain-check"><span class="k">Quick check</span>${checking ? `<span class="brain-status">⏳ ${esc(state.brainCheck.status)}</span>` : checkSummary(m.check)}</div>
+      <div class="brain-note"><span class="k">Your note</span>${noteBox(m.note, m.name, 'What is it good at? For example: vivid light, keeps faces simple')}</div>
     </div>
   </li>`;
 }
@@ -7419,6 +7447,11 @@ $('#brainsPane').addEventListener('submit', e => {
 
 $('#brainsPane').addEventListener('change', async e => {
   if (e.target.id === 'brainTarget') return renderBrains();
+  if (e.target.matches('[data-note]')) {
+    const m = llmById(e.target.closest('.brain')?.dataset.id);
+    if (m) saveBrainNote(m, e.target.value).then(() => toast('📝 Note saved'), err => toast(`Couldn't save your note: ${err.message}`, true));
+    return;
+  }
   if (e.target.matches('select[data-act="keep"]')) { // 📌 Keep for a model…
     const m = llmById(e.target.closest('.brain')?.dataset.id);
     const model = modelById(e.target.value);
@@ -7507,6 +7540,34 @@ $('#systemPromptForm').addEventListener('submit', async e => {
   }
 });
 systemPromptDialog.addEventListener('cancel', e => { if ($('#systemPromptSave').disabled) e.preventDefault(); });
+
+// 📝 Your notes and faces on a workflow, and your notes on a Brain. A note saves when you leave its box.
+async function saveWorkflowAbout(flow, change) {
+  const about = await api(`/api/workflows/${flow.id}/about`, { method: 'PUT', body: change });
+  for (const f of state.workflows) if (f.id === flow.id) Object.assign(f, { rating: about.rating, note: about.note });
+  renderWorkflowPicker(); // its face in the menu, and the note under it
+}
+async function saveBrainNote(m, note) {
+  Object.assign(m, await api('/api/brains', { method: 'PUT', body: { id: m.id, note } }));
+}
+const brainFace = v => (Number(v) ? brainRatingLabel(Number(v)).slice(0, 2) : '');
+const flowFace = f => (f?.rating ? `${brainFace(f.rating)} ` : '');
+const noteBox = (note, name, example) => `<textarea class="note-box" data-note rows="1" maxlength="1000" spellcheck="true" aria-label="Your note on ${esc(name)}" placeholder="${esc(example)}">${esc(note || '')}</textarea>`;
+// Redraws a list without losing a note you're in the middle of writing.
+function keepingNote(list, draw) {
+  const at = document.activeElement;
+  const id = at?.matches?.('[data-note]') && list.contains(at) ? at.closest('[data-id]')?.dataset.id : null;
+  const was = id && { value: at.value, start: at.selectionStart, end: at.selectionEnd };
+  draw();
+  $$('[data-note]', list).forEach(ta => autosize(ta));
+  const box = id && $(`[data-id="${CSS.escape(id)}"] [data-note]`, list);
+  if (!box) return;
+  box.value = was.value;
+  autosize(box);
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(was.start, was.end);
+}
+document.addEventListener('input', e => { if (e.target.matches?.('[data-note]')) autosize(e.target); });
 
 async function saveBrainRating(m, rating) {
   Object.assign(m, await api('/api/brains', { method: 'PUT', body: { id: m.id, rating } }));
@@ -7740,20 +7801,28 @@ $('#modelForm').addEventListener('submit', async e => {
   }
 });
 
-$('#deleteModelBtn').addEventListener('click', e => confirmClick(e.currentTarget, 'Click to delete', async () => {
+// 🗑 A model: its guide and workflows, with its files and the LoRAs in its folder that nothing else uses, all in the
+// delete dialog's list to untick (openModelDelete). With ComfyUI off its files can't be found, so they stay.
+$('#deleteModelBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  const m = modelById(state.editId);
+  if (!m || btn.disabled) return;
+  btn.disabled = true;
   try {
-    const name = $('#mName').value;
-    await api(`/api/models/${state.editId}`, { method: 'DELETE' });
-    setDirty(false);
-    state.editId = null;
-    await loadWorkflows();
-    await loadModels();
-    if (state.models.length) editModel(state.models[0].id); else newModel();
-    toast(`🗑️ Deleted “${name}”`);
-  } catch (err) {
-    toast(err.message, true);
-  }
-}));
+    const d = await api('/api/models/files?disk=1').catch(() => null);
+    if (d) mf.data = d;
+    if (!state.loraList?.length) await loadLoraList();
+    if (state.editId === m.id) openModelDelete({ modelId: m.id, forget: m });
+  } finally { btn.disabled = false; }
+});
+async function forgetModel(m) {
+  await api(`/api/models/${m.id}`, { method: 'DELETE' });
+  setDirty(false);
+  if (state.editId === m.id) state.editId = null;
+  await loadWorkflows();
+  await loadModels();
+  if (!state.editId) { if (state.models.length) editModel(state.models[0].id, { customize: isView('models') }); else newModel(); }
+}
 
 $('#resetModelBtn').addEventListener('click', e => confirmClick(e.currentTarget, 'Sure? Your edits go', async () => {
   try {
@@ -9368,28 +9437,47 @@ $('#modelFilesDlg').addEventListener('close', () => { mf.focus = null; mf.made =
 // A list first, with what each file is, how big, and who else loads it; the ticked ones go. For a model: its own
 // files are ticked, and a file another model loads too is listed unticked. Nothing can bring a deleted file back
 // but getting it again, so there's no "Sure?" here: the dialog is the question.
-const md = { items: [], model: '', brain: null, busy: false, timer: 0 };
+const md = { items: [], model: '', brain: null, forget: null, busy: false, timer: 0 };
+// The LoRAs in a model's own LoRA folder that no workflow uses, for when the model goes. Another model with the same
+// folder may be what they're for (Krea 2 RAW and Krea 2 Character share one), so then they start unticked.
+// ticked: the model goes too (when only its files go, you may want to go on using them).
+function mfSpareLoras(m, ticked) {
+  const { folder: chosen, folders } = loraFolderFor(m);
+  // The folder picked for it, and the one named after it (you may have picked another since).
+  return [...new Set([chosen, folderNamedAfter(m, folders)])].filter(Boolean).flatMap(folder => {
+    const shared = state.models.filter(x => x.id !== m.id && (loraFolderFor(x).folder === folder || folderNamedAfter(x, folders) === folder)).map(x => x.name);
+    return mfHeld(mf.data?.spareLoras || []).filter(f => f.name.startsWith(`${folder}/`)).map(f => ({
+      ...f, users: [], spare: true, on: ticked && !shared.length,
+      notes: [`In its LoRA folder (${folder}), and no workflow uses it${shared.length ? `. ${mdNames(shared)} ${shared.length > 1 ? 'have' : 'has'} the same folder` : ''}`],
+    }));
+  });
+}
 const mdNames = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] || '');
 // item: one file from somewhere else (one of your LoRAs), with who loads it (users) and what to say about it (notes).
 // brain: a Brain in LM Studio ({ id, name, loaded, inUse }), with its files (items: [{ role, file, bytes, paths, on, notes }]).
-function openModelDelete({ modelId = null, path = null, others = false, item = null, brain = null, items = null }) {
+// forget: the model itself, when it is to go from Prompt Maker along with its files (Models & workflows → Delete).
+function openModelDelete({ modelId = null, path = null, others = false, item = null, brain = null, items = null, forget = null }) {
   const d = mf.data;
-  if ((!d && !item && !brain) || md.busy) return;
-  const m = modelId ? d.models.find(x => x.id === modelId) : null;
+  if ((!d && !item && !brain && !forget) || md.busy) return;
+  const m = modelId ? d?.models.find(x => x.id === modelId) || (forget && { name: forget.name, files: [] }) : null;
   const pool = item || brain ? [] : mfHeld([...d.models.flatMap(x => x.files), ...(d.others || [])]);
-  const files = brain ? (items || []).map(f => ({ ...f, users: [], download: true })) : item ? [item] : m ? mfHeld(m.files) : others ? mfHeld(d.others || []) : pool.filter(f => f.path === path);
-  if (!files.length) return;
+  const files = brain ? (items || []).map(f => ({ ...f, users: [], download: true })) : item ? [item] : m ? [...mfHeld(m.files), ...(modelById(modelId) ? mfSpareLoras(modelById(modelId), Boolean(forget)) : [])] : others ? mfHeld(d.others || []) : pool.filter(f => f.path === path);
+  if (!files.length && !forget) return;
   md.model = m?.name || '';
+  md.forget = forget;
   md.brain = brain;
   md.items = files.map(f => {
     const users = f.users || mfUsers(f);
     const elsewhere = m ? users.filter(n => n !== m.name) : []; // (for one file, the line under the list names who loads it)
     // A model's own files are ticked; one another model loads too is yours to tick.
-    return { ...f, users, elsewhere, on: brain ? f.on !== false : !(m && elsewhere.length) };
+    return { ...f, users, elsewhere, on: brain || f.spare ? f.on !== false : !(m && elsewhere.length) };
   });
   const one = !m && md.items.length === 1 ? md.items[0] : null; // (a model with one file keeps its tick: another model may load it too)
-  $('#mdTitle').textContent = brain ? `🗑 Delete ${brain.name}?` : m ? `🗑 Delete ${m.name}'s files?` : one ? '🗑 Delete this file?' : '🗑 Delete these files?';
-  $('#mdAbout').textContent = brain ? `${one ? 'Its file goes' : 'The ticked files go'} from your disk, to make room, and LM Studio forgets it.${brain.loaded ? ' LM Studio lets go of it first.' : ''}${one ? '' : ' A file another Brain uses too is not ticked.'}`
+  $('#mdTitle').textContent = brain ? `🗑 Delete ${brain.name}?` : forget ? `🗑 Delete ${forget.name}?` : m ? `🗑 Delete ${m.name}'s files?` : one ? '🗑 Delete this file?' : '🗑 Delete these files?';
+  const flowsGone = forget ? workflowsFor(forget.id).length : 0;
+  $('#mdAbout').textContent = forget ? `${forget.name} goes from Prompt Maker${flowsGone ? `, with its ${flowsGone === 1 ? 'workflow' : `${flowsGone} workflows`}` : ''}. ${!d?.local ? "ComfyUI isn't answering on this computer, so its model files can't be found and stay on your disk. To delete them too, start ComfyUI first."
+    : md.items.length ? `The ticked files go from your disk too.${md.items.some(f => f.elsewhere.length) ? ' A file another model loads is not ticked.' : ''}` : 'None of its files are on your disk.'} Your pictures and videos stay.`
+    : brain ? `${one ? 'Its file goes' : 'The ticked files go'} from your disk, to make room, and LM Studio forgets it.${brain.loaded ? ' LM Studio lets go of it first.' : ''}${one ? '' : ' A file another Brain uses too is not ticked.'}`
     : m ? `The ticked files go from your disk, to make room. ${m.name} stays in your list of models, and ⬇ Get brings its files back whenever you want it again.${md.items.some(f => f.elsewhere.length) ? ' A file another model loads too is not ticked: tick it only if that model can go as well.' : ''}`
     : others ? "The ticked files go from your disk, to make room. No workflow in Prompt Maker loads them, so nothing here stops working. Untick what a workflow you run in ComfyUI itself needs."
       : 'It goes from your disk, to make room.';
@@ -9399,12 +9487,12 @@ function openModelDelete({ modelId = null, path = null, others = false, item = n
     if (f.added) notes.push('A LoRA you added: it comes off the workflows that use it');
     if (f.link) notes.push('A shortcut: only the shortcut goes, the file it points to stays where it is');
     // (!: said in red. Nothing here can bring this one back.)
-    if (!f.download && f.users.length) notes.push("!Prompt Maker has no download link for it, so it can't get it back for you");
+    if (!f.download && (f.users.length || f.spare)) notes.push("!Prompt Maker has no download link for it, so it can't get it back for you");
     return `<li><label class="check-row"><input type="checkbox" data-i="${i}" ${f.on ? 'checked' : ''} ${one ? 'hidden' : ''}><span class="md-what"><b>${esc(f.role)}</b><code>${esc(f.file)}</code>${notes.map(n => `<small class="md-note${n.startsWith('!') ? ' warn' : ''}">${esc(n.replace(/^!/, ''))}</small>`).join('')}</span><span class="mf-size">${sizeLabel(f.bytes)}</span></label></li>`;
   }).join('');
   // 🛡 DoD wipe: on, a delete writes over each file several times, which for these takes a long while.
-  $('#mdKeep').textContent = one || brain ? 'Keep it' : 'Keep them';
-  $('#mdWipeRow').hidden = !state.dodWipe;
+  $('#mdKeep').textContent = one || brain || forget ? 'Keep it' : 'Keep them';
+  $('#mdWipeRow').hidden = !state.dodWipe || !md.items.length;
   $('#mdWipe').checked = Boolean(state.dodWipe);
   $('#mdResult').hidden = true;
   mdBusy(false);
@@ -9416,20 +9504,22 @@ function openModelDelete({ modelId = null, path = null, others = false, item = n
 function renderModelDelete() {
   const going = md.items.filter(f => f.on);
   const bytes = mfBytes(going.filter(f => !f.link));
-  const hit = [...new Set(going.flatMap(f => f.users))];
+  const hit = [...new Set(going.flatMap(f => f.users))].filter(n => n !== md.forget?.name);
   const back = going.length && going.every(f => f.download);
-  $('#mdAfter').textContent = !going.length ? 'Tick the files to delete.'
+  $('#mdAfter').textContent = md.forget ? `There is no undo.${hit.length ? ` ${mdNames(hit)} can't render without the files you ticked.` : ''}${md.forget.builtin ? ' Prompt Maker came with this model, so ↺ Bring back can list it again later.' : ''}`
+    : !going.length ? 'Tick the files to delete.'
     : md.brain ? `There is no undo: to use ${md.brain.name} again, download it again in LM Studio.${md.brain.inUse ? ' The Brain menu then says Automatic, so pick another Brain there.' : ''}`
     : `There is no undo.${hit.length ? ` ${mdNames(hit)} can't render until you get ${going.length > 1 ? 'these files' : 'this file'} again${back ? ' with ⬇ Get' : ''}.` : going.some(f => !f.download) ? " To have a deleted file again, you'd have to find it yourself." : ''}`;
   $('#mdWipeWord').textContent = `🛡 Write over ${going.length === 1 ? 'it' : 'them'} ${wipeTimes(state.dodPasses)} first (your DoD wipe is on)`;
   $('#mdWipeHint').textContent = `${state.dodPasses} passes write about ${sizeLabel(bytes * state.dodPasses)} of data. Untick this for an ordinary delete of files you can download again.`;
   $('#mdGo').textContent = going.length ? `🗑 Delete ${going.length === 1 ? 'it' : `${going.length} files`}${bytes ? ` · ${sizeLabel(bytes)}` : ''}` : '🗑 Delete';
-  $('#mdGo').disabled = md.busy || !going.length;
+  if (md.forget) $('#mdGo').textContent = `🗑 Delete the model${going.length ? ` and ${going.length} file${going.length > 1 ? 's' : ''}${bytes ? ` · ${sizeLabel(bytes)}` : ''}` : ''}`;
+  $('#mdGo').disabled = md.busy || (!going.length && !md.forget);
 }
 function mdBusy(on) {
   md.busy = on;
   $('#mdKeep').disabled = on;
-  $('#mdGo').disabled = on || !md.items.some(f => f.on);
+  $('#mdGo').disabled = on || (!md.items.some(f => f.on) && !md.forget);
   for (const box of $$('#mdList input, #mdWipe')) box.disabled = on;
 }
 $('#mdList').addEventListener('change', e => {
@@ -9441,14 +9531,28 @@ $('#mdList').addEventListener('change', e => {
 $('#modelDeleteDlg').addEventListener('cancel', e => { if (md.busy) e.preventDefault(); }); // (Esc waits for a delete that's going)
 $('#mdGo').addEventListener('click', async () => {
   const paths = md.items.filter(f => f.on).flatMap(f => f.paths || [f.path]);
-  if (!paths.length || md.busy) return;
+  if ((!paths.length && !md.forget) || md.busy) return;
   mdBusy(true);
+  if (!paths.length) { // just the model: nothing of it is on the disk, or its files stay
+    try {
+      await forgetModel(md.forget);
+      toast(`🗑️ Deleted “${md.forget.name}”`);
+      mdBusy(false);
+      $('#modelDeleteDlg').close();
+    } catch (err) { mdBusy(false); $('#mdResult').hidden = false; $('#mdResult').className = 'test-result bad'; $('#mdResult').textContent = friendly(err); }
+    return;
+  }
   mdProgress({ state: 'running', done: 0, total: paths.length, current: '', wipe: false });
   try {
     const plain = Boolean(state.dodWipe) && !$('#mdWipe').checked;
     if (state.dodWipe && !plain) watchWipe({ show: true, exact: true });
     const job = md.brain ? await api('/api/brains/delete', { method: 'POST', body: { id: md.brain.id, paths, plain } })
       : await api('/api/models/files/delete', { method: 'POST', body: { paths, plain } });
+    // Its files are going (or gone): now the model. When not one could be deleted, the model stays too.
+    if (md.forget && (job.state !== 'done' || job.removed.length)) {
+      const gone = md.forget;
+      await forgetModel(gone).then(() => toast(`🗑️ Deleted “${gone.name}”`), err => toast(`Its files are going, but ${gone.name} is still in your list: ${friendly(err)}`, true));
+    }
     if (job.state === 'done') return modelDeleteDone(job);
     mdProgress(job);
     followModelDelete();
@@ -9637,7 +9741,7 @@ function renderFlowOptions(model, current, entry = state.entry) {
   const opt = f => {
     const lacks = renderInputNeed(f, entry);
     const note = lacks || (modelById(f.modelId)?.fixedPrompt ? 'uses its own prompt' : '');
-    return `<option value="${esc(f.id)}"${f.id === current ? ' selected' : ''}${lacks ? ' disabled' : ''}>${esc(f.name)}${note ? ` (${esc(note)})` : ''}</option>`;
+    return `<option value="${esc(f.id)}"${f.id === current ? ' selected' : ''}${lacks ? ' disabled' : ''}>${flowFace(f)}${esc(f.name)}${note ? ` (${esc(note)})` : ''}</option>`;
   };
   return groups.map(g => `<optgroup label="${esc(g.task.short)} · ${esc(g.model.name)}">${g.flows.length ? g.flows.map(opt).join('') : '<option value="" disabled>Add a workflow in Models & workflows</option>'}</optgroup>`).join('');
 }
@@ -10457,9 +10561,11 @@ function loraFolderFor(m) {
   const folders = [...new Set((state.loraList || []).map(loraFolderOf).filter(Boolean))];
   const chosen = state.settings?.loraFolders?.[m.id];
   if (chosen !== undefined && (chosen === '' || folders.includes(chosen))) return { folder: chosen, folders, auto: false };
+  return { folder: folderNamedAfter(m, folders) ?? '', folders, auto: true };
+}
+function folderNamedAfter(m, folders) {
   const keys = [squash(m.id), squash(m.name)];
-  const hit = folders.find(f => { const n = squash(f.split('/').pop()); return n.length > 1 && keys.some(k => k === n || k.startsWith(n) || n.startsWith(k)); });
-  return { folder: hit ?? '', folders, auto: true };
+  return folders.find(f => { const n = squash(f.split('/').pop()); return n.length > 1 && keys.some(k => k === n || k.startsWith(n) || n.startsWith(k)); });
 }
 
 async function loadLoraList() {
@@ -10687,9 +10793,12 @@ function renderWorkflowPicker() {
   if (flows.length) {
     const id = activeWorkflowId(m.id);
     const sel = $('#wfpSelect');
-    sel.innerHTML = flows.map(f => `<option value="${esc(f.id)}">${flowTrouble(f.id) ? '⚠ ' : ''}${esc(f.name)}</option>`).join('');
+    sel.innerHTML = flows.map(f => `<option value="${esc(f.id)}">${flowTrouble(f.id) ? '⚠ ' : ''}${flowFace(f)}${esc(f.name)}</option>`).join('');
     sel.value = id;
     sel.title = flows.find(f => f.id === id)?.name || '';
+    const note = flows.find(f => f.id === id)?.note || '';
+    $('#wfpNote').hidden = !note;
+    $('#wfpNote').textContent = note ? `📝 ${note}` : '';
     $('#wfpSettings').innerHTML = settingsHtml(flows.find(f => f.id === id));
     renderSeedRow();
     renderDenoise();
@@ -11000,7 +11109,19 @@ const TESTS = {
 };
 const isTestPick = v => typeof v === 'string' && v.startsWith('test:') && Object.hasOwn(TESTS, v.slice(5));
 const testKind = () => (isTestPick(state.batchPick) && batchAvailable() ? state.batchPick.slice(5) : null);
-const testPrefs = () => ({ brainsOff: [], models: [], ...(state.settings?.tests || {}) });
+const testPrefs = () => ({ brainsOff: [], models: [], flows: {}, pickedFlows: {}, ...(state.settings?.tests || {}) });
+// The workflows a model runs with in a model test: the ones ticked under it on that test's card, else the one picked
+// on Create. [] = every one unticked: the model sits the test out.
+const testFlowsKey = kind => (kind === 'picked' ? 'pickedFlows' : 'flows');
+function testFlowIds(kind, modelId) {
+  const have = workflowsFor(modelId).map(f => f.id);
+  const ticked = testPrefs()[testFlowsKey(kind)]?.[modelId];
+  const kept = Array.isArray(ticked) ? have.filter(id => ticked.includes(id)) : [];
+  if (Array.isArray(ticked) && (kept.length || !ticked.length)) return kept; // (ticked ones that are all deleted: back to the usual)
+  return [activeWorkflowId(modelId)].filter(Boolean);
+}
+// A workflow's name under its model's: "V3 8-bit", without the model's name in front.
+const flowShort = (f, model) => flowTag(f.name, model.name) || (f.name.toLowerCase().startsWith(model.name.toLowerCase()) ? f.name.slice(model.name.length).replace(/^[\s·:–-]+/, '') : '') || f.name;
 const cloudTrusted = b => Boolean(state.providers?.find(p => p.id === b.providerId)?.trusted);
 // A chain built on the Chains page runs on Generate, except with ✍️ your own prompt: its Then steps are written by the Brain.
 const chainOn = () => state.chain.steps.length > 0 && !state.manual;
@@ -11028,6 +11149,7 @@ function renderBatch() {
   const on = picked.length > 0;
   const test = testKind();
   $('#batchBox').hidden = !batchAvailable();
+  $('#manualTestHint').hidden = state.manual || !test || test === 'brains';
   $('#wfpAutoRow').hidden = chainOn() || on || Boolean(test) || state.manual; // a batch, a test (and your own prompt) always renders
   // How many renders each take gets: on Auto-render and as each take's Render bar starts, or step 1 of a chain.
   // A batch counts its own, and with your own prompt (a model test sends it so) Takes is the count.
@@ -11324,11 +11446,20 @@ function testPlan(kind = testKind()) {
     }));
     return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
   }
-  const rows = state.models.filter(x => x.kind === m.kind).map(x => {
-    const flow = state.workflows.find(f => f.id === activeWorkflowId(x.id)) || null;
-    return { id: x.id, label: x.name, model: x, flow, on: kind === 'models' || prefs.models.includes(x.id), why: testModelNeed(x, flow) };
+  // One row per workflow in the test, so a model with several ticked runs once with each.
+  const rows = state.models.filter(x => x.kind === m.kind).flatMap(x => {
+    const on = kind === 'models' || prefs.models.includes(x.id);
+    const ids = testFlowIds(kind, x.id);
+    if (!ids.length && workflowsFor(x.id).length) return [{ id: x.id, label: x.name, model: x, flow: null, on: kind === 'picked' && on, why: 'no workflow ticked' }];
+    const named = ids.length > 1 || (ids[0] && ids[0] !== activeWorkflowId(x.id));
+    return (ids.length ? ids : [null]).map(id => {
+      const flow = state.workflows.find(f => f.id === id) || null;
+      return { id: flow ? `${x.id}/${flow.id}` : x.id, label: named ? `${x.name} · ${flowShort(flow, x)}` : x.name, model: x, flow, on, why: testModelNeed(x, flow) };
+    });
   });
-  return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
+  const items = rows.filter(r => r.on && !r.why);
+  const models = new Set(items.map(r => r.model.id)).size;
+  return { kind, ...t, word: models < items.length ? 'workflow' : t.word, models, rows, items };
 }
 // How many pictures or videos a test makes in all.
 function testTotal(plan) {
@@ -11347,7 +11478,7 @@ function testHint(plan) {
     return `${n} Brain${n === 1 ? '' : 's'} each write${n === 1 ? 's' : ''} your idea, then ${total} ${media} ${total === 1 ? 'is' : 'are'} made with the same settings and seed.${left}`;
   }
   if (!n) return plan.kind === 'picked' && !plan.rows.some(r => r.on) ? 'No model ticked yet. Tick the models to test on the Batches page.' : `No model to test.${left}`;
-  return `Your exact words go to ${n} model${n === 1 ? '' : 's'}, each with its own workflow: ${total} ${media} in all.${left}`;
+  return `Your exact words go to ${plan.models} model${plan.models === 1 ? '' : 's'}, ${plan.models < n ? `with ${n} workflows between them` : 'each with its own workflow'}: ${total} ${media} in all.${left}`;
 }
 
 let testsSaving = Promise.resolve();
@@ -11388,17 +11519,31 @@ function renderTests() {
   };
   // Every model, images first, so the ticks can be set for both kinds whatever Create is on.
   const prefs = testPrefs();
-  const group = kind => { const list = state.models.filter(x => x.kind === kind); return list.length ? `<p class="t-group">${kind === 'video' ? 'Video models' : 'Image models'}</p>${checks(list.map(x => ({ id: x.id, label: x.name, on: prefs.models.includes(x.id), why: workflowsFor(x.id).length ? (x.fixedPrompt ? 'uses its own prompt' : '') : 'no workflow yet' })), 'model')}` : ''; };
+  // A model and, under it, its workflows to tick (when it has more than one to choose from).
+  const flowTicks = (test, x) => {
+    const flows = workflowsFor(x.id);
+    const on = testFlowIds(test, x.id);
+    return flows.length < 2 ? '' : `<div class="t-flows" role="group" aria-label="Workflows of ${esc(x.name)}">${flows.map(f => `<label class="check-row"><input type="checkbox" data-kind="flow" data-id="${esc(f.id)}" data-model="${esc(x.id)}" ${on.includes(f.id) ? 'checked' : ''}><span title="${esc([f.name, f.note].filter(Boolean).join('\n'))}">${flowFace(f)}${esc(flowShort(f, x))}</span></label>`).join('')}</div>`;
+  };
+  const every = m ? state.models.filter(x => x.kind === m.kind && workflowsFor(x.id).length) : [];
+  const everyTicks = every.map(x => {
+    const flows = workflowsFor(x.id);
+    const on = testFlowIds('models', x.id);
+    const why = x.fixedPrompt ? 'uses its own prompt' : models.rows.find(r => r.model === x && r.flow)?.why || '';
+    return `<div class="t-model"><label class="check-row${why ? ' off' : ''}"><input type="checkbox" data-kind="every" data-id="${esc(x.id)}" ${on.length === flows.length ? 'checked' : on.length ? 'data-some' : ''}><span>${esc(x.name)}${why ? ` <small>${esc(why)}</small>` : ''}</span></label>${flowTicks('models', x)}</div>`;
+  }).join('');
+  const group = kind => { const list = state.models.filter(x => x.kind === kind); return list.length ? `<p class="t-group">${kind === 'video' ? 'Video models' : 'Image models'}</p>${list.map(x => `<div class="t-model">${checks([{ id: x.id, label: x.name, on: prefs.models.includes(x.id), why: workflowsFor(x.id).length ? (x.fixedPrompt ? 'uses its own prompt' : '') : 'no workflow yet' }], 'model')}${prefs.models.includes(x.id) ? flowTicks('picked', x) : ''}</div>`).join('')}` : ''; };
   box.innerHTML = !m ? '' : [
     card('brains', '🧠 Every Brain, one idea', 'Each Brain writes a prompt from your idea, and every prompt is rendered with the same workflow, settings and seed. See which Brain writes best for this model.',
       `<details class="t-pick"><summary>Brains in the test · ${brains.rows.filter(r => r.on).length} of ${brains.rows.length}</summary><div class="t-checks">${checks(brains.rows, 'brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div></details>`),
-    card('models', `🎨 Every ${kindWord} model, your exact prompt`, `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape, size and seed on Create.`,
-      `<p class="t-runs">${runs(models)}${out(models)}</p>`),
-    card('picked', `☑ The models you choose, your exact prompt`, 'The same test, for the models you tick here.',
+    card('models', `🎨 Every ${kindWord} model, your exact prompt`, `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape, size and seed on Create. It makes no difference whether Use my own prompt is on.`,
+      `<details class="t-pick"><summary>Choose models and workflows · ${models?.items.length ?? 0} in the test</summary><div class="t-checks">${everyTicks || '<p class="hint">No model has a workflow yet. Add one in Models &amp; workflows.</p>'}</div></details><p class="t-runs">${runs(models)}${out(models)}</p>`),
+    card('picked', `☑ The models you choose, your exact prompt`, 'The same test, for the models you tick here. A model with several workflows lists them under its name: tick each one to compare.',
       `<div class="t-checks">${group('image')}${group('video')}</div><p class="t-runs">${picked.rows.some(r => r.on) ? `${runs(picked)}${out(picked)}` : `Tick the ${kindWord} models to test.`}</p>`),
   ].join('');
   $('#testsNote').textContent = !m ? '' : can ? `Create is on ${m.name}. A test uses what Create shows when you start it.` : chainOn() ? 'A chain is set up on Create, and a chain runs by itself. Clear it in Chains to use a test.' : `${m.name} has no workflow yet, so nothing can be rendered. Add one in Models & workflows.`;
   for (const kind of open) { const d = $(`li[data-test="${kind}"] details`, box); if (d) d.open = true; }
+  $$('input[data-some]', box).forEach(i => { i.indeterminate = true; }); // some of its workflows, not all
   if (focus?.test) (focus.use ? $(`li[data-test="${focus.test}"] .t-use`, box) : $(`li[data-test="${focus.test}"] input[data-id="${CSS.escape(focus.id || '')}"]`, box))?.focus();
 }
 $('#testList').addEventListener('click', e => {
@@ -11414,7 +11559,15 @@ $('#testList').addEventListener('change', e => {
   if (!box) return;
   const prefs = testPrefs();
   const id = box.dataset.id;
-  if (box.dataset.kind === 'brain') saveTestPrefs({ brainsOff: box.checked ? prefs.brainsOff.filter(x => x !== id) : [...new Set([...prefs.brainsOff, id])] });
+  if (box.dataset.kind === 'flow' || box.dataset.kind === 'every') {
+    const test = box.closest('li').dataset.test;
+    const modelId = box.dataset.model || id;
+    const all = workflowsFor(modelId).map(f => f.id);
+    const now = testFlowIds(test, modelId);
+    const list = box.dataset.kind === 'every' ? (box.checked ? all : []) : all.filter(f => (f === id ? box.checked : now.includes(f)));
+    const key = testFlowsKey(test);
+    saveTestPrefs({ [key]: { ...prefs[key], [modelId]: list } });
+  } else if (box.dataset.kind === 'brain') saveTestPrefs({ brainsOff: box.checked ? prefs.brainsOff.filter(x => x !== id) : [...new Set([...prefs.brainsOff, id])] });
   else saveTestPrefs({ models: box.checked ? [...new Set([...prefs.models, id])] : prefs.models.filter(x => x !== id) });
 });
 
@@ -11505,7 +11658,7 @@ async function runTest(order) {
   const made = `${run.allDone} ${outputWord(run.allDone, test.items[0]?.model.kind)}`;
   if (run.stopped) toast(`■ Test stopped. ${made} finished, and they're kept${lineNote()}`);
   else if (ok && run.fails.length) showError(`🧪 ${test.name}: ${run.fails.length} of ${test.items.length} didn't finish. ${run.fails.join(' · ')}`);
-  else if (ok && run.allDone) toast(`🧪 ${test.name} done: ${made} from ${test.items.length} ${test.word}s. Compare them in Your renders`);
+  else if (ok && run.allDone) toast(`🧪 ${test.name} done: ${made} from ${test.items.length} ${test.word}${test.items.length === 1 ? '' : 's'}. Compare them in Your renders`);
   return ok && !run.fails.length;
 }
 async function renderTestTakes(run, setup, entry) {
@@ -13259,6 +13412,12 @@ function brainFactHtml(brain, model) {
   return `<span class="lb-brain"><a href="#brains" data-lb-brain="${esc(m.id)}" title="Open ${esc(m.name)} on the Brains page">${esc(brain.name)}</a><label><span class="sr-only">Your rating for ${esc(m.name)}</span><select class="lb-brain-rating" data-lb-brain-rating aria-label="Rating for ${esc(m.name)}">${brainRatingOptions(m)}</select></label>${keep}</span>`;
 }
 
+// The workflow a render was made with, and your face for it (when you still have that workflow).
+function flowFactHtml(render) {
+  const flow = state.workflows.find(f => f.id === render.workflowId);
+  return `<span class="lb-brain"><span>${esc(render.workflowName || '')}</span>${flow ? `<select class="lb-brain-rating" data-lb-flow-rating aria-label="Rating for the workflow ${esc(flow.name)}">${brainRatingOptions(flow)}</select>` : ''}</span>`;
+}
+
 function openBrainFromLightbox(m) {
   closeLightbox();
   // A saved search or filter must not turn a direct link into an empty Brains page.
@@ -13299,7 +13458,7 @@ function lbRender() {
     ['Model', renderModel.name],
     ['Brain', brainFactHtml(brain, modelById(entry.modelId)), true],
     entry.source ? ['From', takeLabel(entry.source)] : null,
-    ['Workflow', render.workflowName],
+    render.workflowName ? ['Workflow', flowFactHtml(render), true] : null,
     entry.line?.text ? ['Says', `“${entry.line.text}”${entry.line.voice?.name ? ` · 🎙 ${entry.line.voice.name}` : ''}`] : null,
     render.seed != null ? ['Seed', render.seed] : null,
     render.sampler ? ['Sampler', `${render.sampler}${render.steps ? ` · ${render.steps} steps` : ''}${render.cfg != null ? ` · CFG ${render.cfg}` : ''}`] : null,
@@ -13385,6 +13544,17 @@ function lbRender() {
     } catch (err) {
       select.disabled = false;
       select.value = String(Number(brain.model.rating || 0));
+      toast(err.message, true);
+    }
+  });
+  $('[data-lb-flow-rating]', $('#lbInfo'))?.addEventListener('change', async e => {
+    const select = e.currentTarget;
+    const flow = state.workflows.find(f => f.id === render.workflowId);
+    try {
+      await saveWorkflowAbout(flow, { rating: Number(select.value) });
+      toast(flow.rating ? `${brainRatingLabel(flow.rating)}: ${flow.name}` : 'Rating taken off');
+    } catch (err) {
+      select.value = String(Number(flow?.rating || 0));
       toast(err.message, true);
     }
   });
@@ -13554,7 +13724,7 @@ function renderWorkflowList() {
     list.innerHTML = '<li class="wf-empty">No workflows yet. Click <b>＋ Add workflow</b> to pick one you\'ve saved in ComfyUI. It\'s optional: prompts work fine without one.</li>';
     return;
   }
-  list.innerHTML = flows.map(f => `
+  keepingNote(list, () => { list.innerHTML = flows.map(f => `
     <li class="wf-row" data-id="${esc(f.id)}">
       <span aria-hidden="true">🎨</span>
       <div><div class="wf-name">${esc(f.name)}${state.wfStale.has(f.id) ? ' <span class="tag warn">↻ changed in ComfyUI</span>' : ''}</div><div class="wf-src">${sourceLabel(f.source)} · ${f.nodes} nodes</div></div>
@@ -13566,8 +13736,22 @@ function renderWorkflowList() {
         <button type="button" class="btn small" data-act="export">Export</button>
         <button type="button" class="btn small danger" data-act="delete">Delete</button>
       </div>
-    </li>`).join('');
+      <div class="wf-about"><select data-act="rating" aria-label="Your rating for ${esc(f.name)}" title="How do you like it?">${brainRatingOptions(f)}</select>${noteBox(f.note, f.name, 'Your note: what is it good at?')}</div>
+    </li>`).join(''); });
 }
+$('#wfList').addEventListener('change', async e => {
+  const f = state.workflows.find(x => x.id === e.target.closest('.wf-row')?.dataset.id);
+  if (!f) return;
+  const note = e.target.matches('[data-note]');
+  if (!note && !e.target.matches('[data-act="rating"]')) return;
+  try {
+    await saveWorkflowAbout(f, note ? { note: e.target.value } : { rating: Number(e.target.value) });
+    toast(note ? '📝 Note saved' : f.rating ? `${brainRatingLabel(f.rating)}: ${f.name}` : 'Rating taken off');
+  } catch (err) {
+    if (!note) e.target.value = String(f.rating || 0);
+    toast(err.message, true);
+  }
+});
 
 $('#wfList').addEventListener('click', async e => {
   const btn = e.target.closest('button[data-act]');
@@ -17106,6 +17290,14 @@ holdFloor($('.director-steps'), $('.director-steps'));
 holdFloor($('.stage'), $('.stage'));
 
 // On wide screens Create fills the window under the top bar, and under the LM Studio banner while it shows.
+// The bar over the takes stays in sight as you scroll them: it sits under the tabs, and what scrolls into view stops
+// under both.
+const stageBars = new ResizeObserver(() => {
+  $('#stage').style.setProperty('--stage-tabs-h', `${$('.stage-tabs').offsetHeight}px`);
+  $('#stage').style.setProperty('--stage-head-h', `${$('#stageHead').offsetHeight}px`);
+});
+stageBars.observe($('.stage-tabs'));
+stageBars.observe($('#stageHead'));
 const barsObserver = new ResizeObserver(() => {
   const root = document.documentElement.style;
   root.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`);

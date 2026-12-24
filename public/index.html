@@ -176,6 +176,7 @@
             <div class="manual-row">
               <label class="switch mini" title="Off: your Brain writes the prompt from your idea. On: what you type here is the prompt, sent as it is"><input type="checkbox" id="manualMode"><span class="track" aria-hidden="true"></span><span>Use my own prompt, word for word</span></label>
               <span id="manualHint" class="hint" hidden>No Brain: your text, image and model go straight to the render.</span>
+              <span id="manualTestHint" class="hint" hidden>No need to switch this on for your model test: it always sends your words exactly as typed.</span>
             </div>
             <div id="promptSetChoices" class="prompt-set-choices"></div>
             <button type="button" id="managePromptSets" class="btn small" data-manage-prompt-sets>Manage prompt sets</button>
@@ -437,6 +438,7 @@
                 <button type="button" id="wfpEdit" class="btn small" title="Change this workflow's name, inputs and sampler settings">⚙ Edit</button>
                 <button type="button" id="wfpAdd" class="btn small" title="Add another workflow" aria-label="Add another workflow">＋</button>
               </div>
+              <p id="wfpNote" class="hint wfp-note" hidden></p>
               <div class="wfp-adv" data-panel="create-render-adv" data-fixed>
                 <div class="panel-head"><b>Sampler &amp; seed</b></div>
                 <button type="button" id="wfpSettings" class="wfp-settings" title="What this workflow renders with. Click to change" aria-label="Sampler settings, click to change"></button>
@@ -536,7 +538,7 @@
                   <button type="button" class="chip-btn" data-kind="image" aria-pressed="false">Images</button>
                   <button type="button" class="chip-btn" data-kind="video" aria-pressed="false">Videos</button>
                 </div>
-                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select>
+                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="model">By model</option><option value="workflow">By workflow</option></select>
                 <button type="button" id="reelFilterToggle" class="btn small" aria-expanded="false" aria-controls="reelFilterOptions">Filters</button>
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
                 <div id="reelFilterOptions" class="reel-filter-options">
