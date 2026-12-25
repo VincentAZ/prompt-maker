@@ -1825,8 +1825,21 @@ dialog.jobs-dlg { width: min(860px, calc(100vw - 32px)); }
 /* Hidden from Your renders, still in the Gallery: marked, with 👁 Show to bring it back. */
 .reel.in-gallery .reel-cell.is-hidden .rt-hide { display: block; opacity: 1; }
 .reel.in-gallery .reel-cell.is-hidden .rtile > img, .reel.in-gallery .reel-cell.is-hidden .rtile > video { opacity: 0.45; }
-/* The render you looked at last in the viewer: a ring with a glow, so it stands out among many small tiles. */
-.reel-cell.seen > .rtile, .take .rtile.seen { box-shadow: 0 0 0 2px var(--panel, var(--white)), 0 0 0 5px var(--m), 0 0 18px 4px color-mix(in srgb, var(--m) 55%, transparent); }
+/* Keep the marker inside the picture so the grid edges and selection ring never hide it. */
+.take .rtile.seen { box-shadow: 0 0 0 2px var(--panel, var(--white)), 0 0 0 5px var(--m), 0 0 18px 4px color-mix(in srgb, var(--m) 55%, transparent); }
+.reel-cell.seen > .rtile { --marker: #ffdb64; --marker-ink: #251e0a; border-color: var(--marker-ink); }
+.reel-cell.seen > .rtile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 4px var(--marker), inset 0 0 0 5px var(--marker-ink); pointer-events: none; }
+.reel-cell.seen > .rtile::before { content: 'Last viewed'; position: absolute; z-index: 1; top: 0; left: 0; padding: 4px 9px 5px; border-bottom-right-radius: 7px; font-size: 11px; font-weight: 750; line-height: 1.2; background: var(--marker); color: var(--marker-ink); pointer-events: none; }
+.reel-cell.seen .rt-kind { top: 28px; }
+.reel-cell.seen .rt-hide-long { display: none; }
+.reel-grid.selecting .seen > .rtile::before, .reel-cell.seen.picked > .rtile::before { left: 34px; border-bottom-left-radius: 7px; }
+@container (max-width: 145px) {
+  .reel-cell.seen > .rtile::before { content: 'Last'; padding-inline: 6px; }
+}
+@container (max-width: 85px) {
+  .reel-cell.seen > .rtile::before { display: none; }
+  .reel-cell.seen .rt-kind { top: 8px; }
+}
 .reel-ghost { rotate: 0deg; transition: none; }
 .reel-cell[hidden] { display: none; }
 /* Several picked (Ctrl-click, Shift-click, or a box dragged across them): Your renders, the Gallery, History */

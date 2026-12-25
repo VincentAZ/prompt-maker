@@ -50,6 +50,7 @@
     <div class="studio-breadcrumb"><span id="studioGroup">Workspace</span><span aria-hidden="true">›</span><b id="studioPage">Create</b></div>
     <span class="spacer"></span>
     <div class="rp-wrap">
+      <button type="button" id="writingBtn" class="renders-btn" title="See the prompt being written on Create" aria-label="Writing prompt, show takes on Create" hidden><span class="rp-spin" aria-hidden="true">✍️</span><span class="rp-label">Writing</span><em id="writingCount"></em></button>
       <button type="button" id="rendersBtn" class="renders-btn" aria-expanded="false" aria-controls="rendersPanel" title="Renders in progress: see them, open them, cancel them" hidden><span class="rp-spin" aria-hidden="true">🎨</span><span class="rp-label">Rendering</span><em id="rendersCount">0</em></button>
       <div id="rendersPanel" class="renders-panel" role="dialog" aria-label="Renders in progress" hidden>
         <div class="rp-head"><b>Rendering now</b><span class="spacer"></span><button type="button" id="rendersCancelAll" class="btn small danger">✕ Cancel all</button></div>
@@ -538,7 +539,8 @@
                   <button type="button" class="chip-btn" data-kind="image" aria-pressed="false">Images</button>
                   <button type="button" class="chip-btn" data-kind="video" aria-pressed="false">Videos</button>
                 </div>
-                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="model">By model</option><option value="workflow">By workflow</option></select>
+                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="model">By model</option><option value="brain">By Brain</option><option value="workflow">By workflow</option></select>
+                <button type="button" class="chip-btn" id="reelSortModel" aria-pressed="false" title="Group renders by model, A to Z. Click again to restore the previous order.">Sort by model</button>
                 <button type="button" id="reelFilterToggle" class="btn small" aria-expanded="false" aria-controls="reelFilterOptions">Filters</button>
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
                 <div id="reelFilterOptions" class="reel-filter-options">
@@ -602,9 +604,16 @@
 
     <!-- ================= GALLERY ================= -->
     <section id="view-gallery" class="view" aria-label="Library">
-      <div class="page-head">
-        <h1>Your library <span id="galleryCount" class="count-pill"></span></h1>
-        <p>Your pictures and videos, saved automatically. Rate your best work, select two to compare, or open one to use it again.</p>
+      <div class="page-head gallery-head">
+        <div class="gallery-title">
+          <h1>Your library <span id="galleryCount" class="count-pill"></span></h1>
+          <button type="button" id="galleryIdea" title="Edit on Create"></button>
+        </div>
+        <div class="gallery-create">
+          <label class="gallery-model">Model <select id="galleryModel" aria-label="Model for Create"></select></label>
+          <button type="button" id="galleryCreate" class="btn primary" aria-describedby="galleryIdea">✦ Create</button>
+          <label class="gallery-return"><input type="checkbox" id="galleryReturn"> Take me back to Create</label>
+        </div>
       </div>
       <div id="galleryHome"></div><!-- (Your renders moves here while the Library shows) -->
     </section>

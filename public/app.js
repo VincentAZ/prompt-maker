@@ -881,7 +881,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   if (name === 'history') loadHistory();
   if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
-  if (name === 'gallery') loadGallery();
+  if (name === 'gallery') { updateGenerateLabel(); loadGallery(); }
   if (name === 'voices') loadVoices();
   if (name === 'brains') renderBrains();
   if (name === 'chains') renderChainEditor();
@@ -2378,7 +2378,13 @@ function renderCreativeTask() {
   if (!m) $('#modelChoice').open = true;
   // The menu under the task buttons holds the models for the task picked (all of them before one is).
   syncStudioSelect($('#targetSelect'), task ? state.models.filter(x => modelTask(x) === task) : state.models, m?.id);
-
+  const picker = $('#galleryModel');
+  const options = CREATIVE_TASKS.map(t => {
+    const models = state.models.filter(x => modelTask(x) === t.id);
+    return models.length ? `<optgroup label="${esc(t.short)}">${models.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  if (picker.innerHTML !== options) picker.innerHTML = options;
+  picker.value = m?.id || '';
 }
 function chooseTask(id) {
   const task = CREATIVE_TASKS.find(t => t.id === id);
@@ -2394,6 +2400,7 @@ function chooseTask(id) {
 }
 $('#taskChoices').addEventListener('click', e => chooseTask(e.target.closest('[data-task]')?.dataset.task));
 $('#targetSelect').addEventListener('change', e => selectModel(e.target.value));
+$('#galleryModel').addEventListener('change', e => selectModel(e.target.value));
 // The Model fold under the task buttons stays open or folded as you left it.
 $('#quickModelChoice').open = saved.get('quickModelOpen', false);
 $('#quickModelChoice').addEventListener('toggle', e => saved.set('quickModelOpen', e.target.open));
@@ -4055,6 +4062,10 @@ function showError(msg) {
     startComfyUi().finally(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = '▶ Start ComfyUI'; } }); // still here: it didn't come up
   });
   announce(`${title}. ${msg}`);
+  if (isView('gallery')) {
+    toast(`${ico} ${cut(msg, 150)}`, true, { label: 'Open Create', run: openCreateTakes });
+    return;
+  }
   if (!isView('create')) { toast(`${ico} ${title}`, true); return; }
   const r = card.getBoundingClientRect();
   if (r.top < 160 || r.bottom > innerHeight) card.scrollIntoView({ block: 'start', behavior: scrollMode() });
@@ -4161,7 +4172,21 @@ function renderSharedBar(entry, running) {
   } else renderTakePanel(card);
 }
 
-// ---------- rendering now (top bar) ----------
+// ---------- writing and rendering now (top bar) ----------
+// Keep the render controls available when an earlier take is still rendering.
+let writingTake = '';
+function drawWriting() {
+  $('#writingBtn').hidden = !writingTake || Boolean(rendersNow.length);
+  $('#writingCount').textContent = writingTake;
+  $('#writingBtn').setAttribute('aria-label', `Writing prompt ${writingTake.replace('/', ' of ')}, show takes on Create`);
+}
+function openCreateTakes() {
+  showView('create', { byUser: true });
+  showStageTab('takes');
+  setCreateWorkspace('results', { focus: true });
+}
+$('#writingBtn').addEventListener('click', openCreateTakes);
+
 // Every render still going, from any take (also ones that left the stage, another tab, or before a reload): its
 // progress, Open to bring its take back with live tiles, and ✕ Cancel. The pill shows only while something renders.
 
@@ -4191,6 +4216,7 @@ function drawRenders() {
   renderCreationProgress();
   const btn = $('#rendersBtn');
   btn.hidden = !rendersNow.length;
+  drawWriting();
   if (!rendersNow.length) showRendersPanel(false);
   $('#rendersCount').textContent = rendersLeft();
   btn.setAttribute('aria-label', `${rendersLeft()} rendering: show them`);
@@ -4394,9 +4420,14 @@ function setReelOrder(order) {
   reelPlace = new Map(order.map((k, i) => [k, i]));
 }
 function inReelOrder(items) {
-  const sort = saved.get('reelSort', 'custom');
-  if (sort === 'model' || sort === 'workflow') { // A to Z, then newest first within each (items come newest first)
-    const keyOf = it => { const flow = it.render.workflowName || ''; const model = renderModelOf(it).name || ''; return sort === 'model' ? [model, flow] : [flow || '\uffff', model]; };
+  const sort = $('#reelSort').value;
+  if (['model', 'workflow', 'brain'].includes(sort)) { // A to Z, then newest first within each group
+    const keyOf = it => {
+      if (sort === 'brain') return [brainLine(it) || '\uffff', ''];
+      const flow = it.render.workflowName || '';
+      const model = renderModelOf(it).name || '';
+      return sort === 'model' ? [model, flow] : [flow || '\uffff', model];
+    };
     const by = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     return items.map(it => ({ it, key: keyOf(it) })).sort((a, b) => by.compare(a.key[0], b.key[0]) || by.compare(a.key[1], b.key[1])).map(x => x.it);
   }
@@ -4421,7 +4452,7 @@ function moveReelCard(key, to, after) {
   const at = keys.indexOf(to);
   if (at < 0) return;
   keys.splice(at + (after ? 1 : 0), 0, key);
-  saved.set('reelSort', 'custom'); $('#reelSort').value = 'custom';
+  setReelSort('custom');
   setReelOrder(keys);
   renderReel();
 }
@@ -4723,7 +4754,7 @@ function reelTile(it) {
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
   const flowName = it.render.workflowName || '';
-  const made = saved.get('reelSort', 'custom') === 'workflow' && flowName ? flowName : [model.name, flowTag(flowName, model.name)].filter(Boolean).join(' · ');
+  const made = $('#reelSort').value === 'workflow' && flowName ? flowName : [model.name, flowTag(flowName, model.name)].filter(Boolean).join(' · ');
   const who = brainLine(it);
   $('.rt-model', cell).textContent = $('.rt-model', cell).title = made;
   $('.rt-brain', cell).textContent = $('.rt-brain', cell).title = who;
@@ -4951,6 +4982,7 @@ $('#reelGrid').addEventListener('keydown', e => {
 
 $('#reelNewest').addEventListener('click', e => confirmClick(e.currentTarget, 'Sure? Your order goes', () => {
   setReelOrder([]);
+  setReelSort('newest');
   renderReel();
   saveReelOrder();
   toast('Newest first again');
@@ -5094,8 +5126,25 @@ $('#reelSelect').addEventListener('click', () => {
 });
 $('#reelSelectAll').addEventListener('click', () => { reelPick.all(); announce(`${reelPickedRenders().length} selected`); });
 $('#reelSelectNone').addEventListener('click', clearReelPicked);
-$('#reelSort').value = saved.get('reelSort', 'custom');
-$('#reelSort').addEventListener('change', e => { saved.set('reelSort', e.target.value); reelShown = REEL_PAGE; renderReel(); });
+function setReelSort(sort, persist = true) {
+  const menu = $('#reelSort');
+  menu.value = sort;
+  if (!menu.value) menu.value = 'custom';
+  $('#reelSortModel').setAttribute('aria-pressed', menu.value === 'model');
+  if (persist) {
+    saved.set('reelSort', menu.value);
+    if (menu.value !== 'model') saved.set('beforeModelSort', menu.value);
+  }
+}
+function changeReelSort(sort) {
+  setReelSort(sort);
+  reelShown = REEL_PAGE;
+  renderReel();
+  $('#reelBody').scrollTop = 0;
+}
+setReelSort(saved.get('reelSort', 'custom'), false);
+$('#reelSort').addEventListener('change', e => changeReelSort(e.target.value));
+$('#reelSortModel').addEventListener('click', () => changeReelSort($('#reelSort').value === 'model' ? saved.get('beforeModelSort', 'custom') : 'model'));
 $('#reelCompare').addEventListener('click', () => {
   const items = reelItems.filter(it => reelPicked.has(reelKey(it)));
   if (items.length !== 2) return;
@@ -5186,6 +5235,7 @@ function sizeReel() {
   if (over > 0) set(h - over);
   const body = $('#reelBody');
   if (body.hidden || box.classList.contains('empty')) return;
+  body.style.scrollPaddingTop = `${$('#reelFilters').offsetHeight}px`;
   const room = Math.max(80, body.clientHeight - $('#reelFilters').offsetHeight - 28);
   const slider = $('#reelSize');
   // (One range everywhere, so the knob stands in the same place for the same size; pictures stop growing at what fits.)
@@ -5610,8 +5660,11 @@ function adoptEntry(entry, totalSecs) {
   setBusy(state.busy);
 }
 
-function setBusy(busy) {
+function setBusy(busy, { prompts = 1 } = {}) {
+  if (!busy) writingTake = '';
+  else if (!state.busy && prompts) writingTake = prompts > 1 ? `1/${prompts}` : '1';
   state.busy = busy;
+  drawWriting();
   // Cooking? The button lines the next one up instead of waiting (a chain can't wait in line: it may stop and ask).
   $('#generateBtn').disabled = running() && chainOn();
   $('#generateBtn').classList.toggle('cooking', running());
@@ -5721,10 +5774,10 @@ $('#newBtn').addEventListener('click', newSession);
 // Clicks are taken in the order they were made: each reads the form at its own click, and goes in line in that order
 // even when one of them had to wait longer (for an edit to save, say).
 let taking = Promise.resolve();
-async function generate() {
+async function generate(onAccepted) {
   if (chainOn()) {
     if (lineBusy()) return toast('A chain can\'t wait in line: it may stop and ask you to pick. Run it once this is done.', true);
-    return runChain();
+    return runChain(onAccepted);
   }
   // Reads the form now, before anything is waited for. A picture dropped a moment ago and still being read belongs
   // to this click: the order waits for it and takes it (and the shape it brings), and nothing else changed meanwhile.
@@ -5734,7 +5787,10 @@ async function generate() {
   const turn = taking.then(() => ready, () => ready);
   taking = turn.catch(() => {});
   const order = await turn;
-  if (order) return enqueue(order);
+  if (order) {
+    onAccepted?.();
+    return enqueue(order);
+  }
 }
 
 // ---------- create: the line ----------
@@ -5832,7 +5888,10 @@ async function runOrder(order) {
   const entry = await runGeneration(order.body, order.model, { rendersNext: Boolean(order.render) });
   try {
     if (!entry) return false;
-    if (!order.render) return true;
+    if (!order.render) {
+      if (isView('gallery') && !line.orders.length && !order.stopped && !state.lastError) toast('Prompt ready', false, { label: 'See takes', run: openCreateTakes });
+      return true;
+    }
     if (!state.comfy?.ok) await loadComfyStatus();
     if (!state.comfy?.ok) {
       showError(state.comfy?.error || 'ComfyUI is not reachable.');
@@ -6012,7 +6071,7 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
   state.cards.forEach((c, i) => setStatus(c, i === 0 ? 'Warming up…' : 'Queued', i === 0));
   renderStageHead(state.entry, { running: true });
   state.controller = new AbortController();
-  setBusy(true);
+  setBusy(true, { prompts: body.manual ? 0 : count });
   setTitle(count > 1 ? `✍️ Take 1/${count}` : '✍️ Writing');
   announce(`Generating ${count > 1 ? `${count} takes` : 'a prompt'} for ${m.name}`);
   const stage = $('.stage');
@@ -6050,6 +6109,8 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
         announce(`${count > 1 ? `Take ${ev.index + 1}` : 'Prompt'} done`);
         current = ev.index + 1;
         if (state.cards[current]) {
+          writingTake = `${current + 1}/${count}`;
+          drawWriting();
           setStatus(state.cards[current], 'Up next…');
           setTitle(`✍️ Take ${current + 1}/${count}`);
         }
@@ -6307,6 +6368,19 @@ async function saveEdit(card, { quiet = false } = {}) {
 }
 
 $('#createForm').addEventListener('submit', e => { e.preventDefault(); if ($('#createOptions').open) return; showStageTab('takes'); generate(); });
+$('#galleryIdea').addEventListener('click', () => {
+  showView('create', { byUser: true });
+  setCreateWorkspace('create', { focus: true });
+});
+$('#galleryReturn').checked = saved.get('galleryReturn', false);
+$('#galleryReturn').addEventListener('change', e => saved.set('galleryReturn', e.target.checked));
+$('#galleryCreate').addEventListener('click', () => {
+  const back = $('#galleryReturn').checked;
+  generate(() => {
+    if (back && isView('gallery')) openCreateTakes();
+    else showStageTab('takes');
+  });
+});
 $('#stopBtn').addEventListener('click', stop);
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isView('create') && !e.target.closest?.('.take, #assistant, dialog')) {
@@ -12652,6 +12726,10 @@ function updateGenerateLabel() {
   if (cooking) $('#outcomeHint').innerHTML = `<span class="live-spark" aria-hidden="true">✦</span> ${esc(status)}`;
   $('#genLabel').textContent = cooking ? 'Line up another' : status
     || (chained ? 'Run all steps' : plan ? `Test ${plan.items.length} ${plan.word}${plan.items.length === 1 ? '' : 's'}` : list.length ? `Make ${list.reduce((n, b) => n + b.count, 0)} ${media}s` : action);
+  const idea = model?.fixedPrompt ? 'Model’s own prompt' : $('#theme').value.trim() || (state.image ? 'From your picture' : state.video ? 'From your video' : '');
+  $('#galleryIdea').textContent = idea ? `${$('#genLabel').textContent} · ${cut(idea, 120)}` : 'Add an idea on Create';
+  $('#galleryCreate').textContent = cooking ? '＋ Line up another' : '✦ Create';
+  $('#galleryCreate').disabled = !model || (running() && chained);
   $('#generateBtn .gen-spark').textContent = cooking ? '＋' : '✦';
   $('#generateBtn').title = cooking ? `Puts the form, as it is now, in line (Ctrl+Enter). It starts when what's running is done, and changing the form afterwards won't change it.` : '';
   // The Ctrl ↵ hint only fits beside the short label; a longer one gets the room.
@@ -12969,7 +13047,7 @@ const runSteps = snapshot => snapshot.map((s, i) => (i === 0
   ? { modelId: s.modelId, workflowId: chainWorkflow(s.modelId, s.workflow) || activeWorkflowId(s.modelId), takes: s.takes, renders: s.renders }
   : thenStep({ ...s, open: false })));
 
-async function runChain() {
+async function runChain(onAccepted) {
   const { all, steps: per } = chainProblems();
   const stepProblem = per.find(Boolean);
   if (all || stepProblem) {
@@ -12983,6 +13061,7 @@ async function runChain() {
   if (llm?.vision === false) return showError(`${llm.name} is text-only, and each Then step shows the image to the Brain. Pick a vision model (👁) in the top bar.`);
   const m0 = currentModel();
   const recipe = chainRecipe();
+  onAccepted?.();
   const run = { id: crypto.randomUUID(), theme: body.theme, steps: runSteps(recipe.steps), entries: [], picks: new Map(), rendering: new Set(), status: 'running', stopped: false };
   state.run = run;
   body.chain = { runId: run.id, step: 0, steps: recipe.steps };
@@ -13295,6 +13374,12 @@ function closeLightbox() {
   if ((lb.fromGallery || lb.fromReel) && seen) {
     // Your renders and the Library mark the render you looked at last (you may have browsed on from the one you opened).
     state.gallerySeen = galleryKey(seen);
+    // Arrow keys in the viewer can go beyond the pages drawn so far.
+    const index = reelItems.findIndex(it => reelKey(it) === state.gallerySeen);
+    if (index >= reelShown) {
+      reelShown = Math.ceil((index + 1) / REEL_PAGE) * REEL_PAGE;
+      renderReel();
+    }
     const tile = markSeen();
     if (tile) {
       tile.focus({ preventScroll: true });
@@ -13309,7 +13394,14 @@ function closeLightbox() {
 const galleryKey = it => `${it.render.id}/${it.file.file}`;
 function markSeen() {
   let hit = null;
-  $$('#reelGrid > .reel-cell').forEach(t => { const on = t.dataset.key === state.gallerySeen; t.classList.toggle('seen', on); if (on) hit = $('.rtile', t); });
+  for (const cell of $$('#reelGrid > .reel-cell')) {
+    const on = cell.dataset.key === state.gallerySeen;
+    if (on) hit = $('.rtile', cell);
+    if (cell.classList.contains('seen') === on) continue;
+    cell.classList.toggle('seen', on);
+    if (on) hit.setAttribute('aria-description', 'Last viewed');
+    else $('.rtile', cell).removeAttribute('aria-description');
+  }
   return hit;
 }
 

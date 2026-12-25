@@ -61,6 +61,16 @@ body.as-open:not(.as-over) main { margin-left: var(--sidebar-w); }
 .page-head { margin: 6px 0 30px; }
 .page-head h1 { font-size: 30px; font-weight: 550; letter-spacing: -.8px; }
 .page-head p { font-size: 14px; color: var(--muted); max-width: 850px; }
+.gallery-head, .gallery-create, .gallery-model, .gallery-return { display: flex; align-items: center; gap: 10px; }
+.gallery-head, .gallery-create { flex-wrap: wrap; gap: 12px 18px; }
+.gallery-title { flex: 1 1 260px; min-width: 0; }
+#galleryIdea { display: block; background: none; border: 0; cursor: pointer; max-width: 100%; margin-top: 5px; padding: 0; color: var(--muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#galleryIdea:hover { text-decoration: underline; color: var(--hot); }
+.gallery-create { max-width: 100%; font-size: 13px; }
+.gallery-model { min-width: 0; flex: 1 1 260px; }
+#galleryModel { min-width: 0; width: 100%; font-size: 13px; }
+.gallery-return { gap: 7px; cursor: pointer; white-space: nowrap; }
+.gallery-return input { accent-color: var(--hot); width: 16px; height: 16px; }
 .eyebrow, .page-head .eyebrow { text-transform: uppercase; letter-spacing: 1.8px; font-size: 10px; font-weight: 500; color: var(--muted); margin: 0 0 12px; }
 .banner { margin: 0 0 0 var(--sidebar-w); width: calc(100% - var(--sidebar-w)); top: var(--topbar-h, 68px); border: 0; border-bottom: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); border-radius: 0; background: color-mix(in srgb, var(--warn) 8%, var(--surface)); color: var(--warn); padding: 8px 24px; font-size: 12px; min-height: 44px; } /* opaque: it stays at the top while the page scrolls under it */
 .banner .long { font-size: 12px; }
