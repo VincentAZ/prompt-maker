@@ -9015,13 +9015,20 @@ esac
     const lmsLog = path.join(lmsHome, 'server-logs', '2026-10', '2026-10-01.1.log');
     await fs.writeFile(lmsLog, 'Received request: POST /v1/chat/completions {"messages":[{"content":"an idea typed in Create"}]}\n');
     const profile = path.join(dataDir, 'browser', 'Default');
-    for (const d of ['Sessions', 'Local Storage/leveldb']) await fs.mkdir(path.join(profile, d), { recursive: true });
+    for (const d of ['Sessions', 'Sessions_Encrypted', 'Local Storage/leveldb']) await fs.mkdir(path.join(profile, d), { recursive: true });
+    await fs.writeFile(path.join(profile, 'Sessions_Encrypted', 'Tabs_1'), 'an idea typed in Create');
     await fs.writeFile(path.join(profile, 'Sessions', 'Apps_1'), Buffer.from('an idea typed in Create', 'utf16le'));
     await fs.writeFile(path.join(profile, 'Local Storage/leveldb', '000003.log'), 'pm.theme "an idea typed in Create"');
     await fs.writeFile(path.join(profile, 'Preferences'), '{}');
     // Copies of the saved prompts the app itself leaves about: the one from before the last save, and one set aside as unreadable.
     if (!(await fileExists(path.join(dataDir, 'history.json.bak')))) await fs.writeFile(path.join(dataDir, 'history.json.bak'), '[{"theme":"as it was before the last save"}]');
     await fs.writeFile(path.join(dataDir, 'history.json.damaged-1700000000000'), '[{"theme":"set aside after a power cut"');
+
+    // Copies of the renders beside the app's own folders, a folder inside renders, and what its own ComfyUI made by itself.
+    const extras = ['renders-by-rating/5 stars/best.png', 'renders-by-rating.zip', 'renders/kept/one.png', 'ComfyUI/output/unknown_00001_.png', 'ComfyUI/temp/preview.png'];
+    for (const f of extras) { await fs.mkdir(path.dirname(path.join(dataDir, f)), { recursive: true }); await fs.writeFile(path.join(dataDir, f), makePng(32, 32)); }
+    await fs.mkdir(path.join(dataDir, 'ComfyUI', 'models'), { recursive: true });
+    await fs.writeFile(path.join(dataDir, 'ComfyUI', 'models', 'stays.safetensors'), 'a model');
 
     // The 🛡 DoD wipe: one switch, in plain sight, saved when flipped, and shown again where you confirm.
     await goto(`${APP}/#settings`);
@@ -9067,6 +9074,8 @@ esac
     await waitFor('document.querySelector("#wipeDlg").open', 'the "Delete everything?" dialog');
     assert((await text('#wipeWhat')).includes(`${before} saved prompt`), 'it says how many saved prompts go');
     assert((await text('#wipeDlg')).includes('LM Studio\'s log'), 'and what else on the computer goes');
+    assert(/renders-by-rating \(1 file\).*renders-by-rating\.zip \(1 file\)|renders-by-rating\.zip \(1 file\).*renders-by-rating \(1 file\)/.test(await text('#wipeOthers')), `it names what else is in the data folder: ${await text('#wipeOthers')}`);
+    await shot('80-wipe-everything-dialog');
     eq(`${await text('#wipeDodState')}|${(await text('#wipeDodHint')).includes('written over three times')}`, 'On|true', 'the dialog shows the DoD wipe is on');
     await choosePasses('#wipeDodBox', 7);
     assert((await text('#wipeDodHint')).includes('written over seven times'), 'confirmation reflects seven passes');
@@ -9105,6 +9114,10 @@ esac
     const copies = (await fs.readdir(dataDir)).filter(n => /^(history|assistant|jobs|render-order|rendering|holds)\.json\./.test(n) && n !== 'holds.json.bak');
     eq(copies.join(', '), '', 'no copy of the work from before a save is left in the data folder');
     eq((await fs.readFile(path.join(dataDir, 'holds.json.bak'), 'utf8').catch(() => '{}')).replace(/\s/g, ''), '{}', 'and what the page held before is in no copy either');
+    for (const f of [...extras, 'renders-by-rating', 'renders/kept']) assert(!(await fileExists(path.join(dataDir, f))), `${f} is gone too`);
+    assert(await fileExists(path.join(dataDir, 'ComfyUI', 'models', 'stays.safetensors')), 'ComfyUI\'s models stay');
+    await fs.rm(path.join(dataDir, 'ComfyUI'), { recursive: true, force: true });
+    assert(!(await fileExists(path.join(profile, 'Sessions_Encrypted'))), 'the window\'s session, under Chrome\'s newer name');
     assert(!(await fileExists(lmsLog)), 'LM Studio\'s log of what the Brain was asked is gone');
     eq(`${await fileExists(path.join(profile, 'Sessions'))}|${await fileExists(path.join(profile, 'Local Storage'))}|${await fileExists(path.join(profile, 'Preferences'))}`, 'false|false|true', 'what the (closed) window remembered is gone, the rest of its profile stays');
     const kept = await (await fetch(`${APP}/api/window-prefs`)).json();

@@ -391,3 +391,85 @@ test('pass choice survives disabling and reloading, and older settings use three
   assert.equal(wipe.dodWipePasses(), 7);
   await store.updateSettings({ dodWipe: false, dodPasses: 3 });
 });
+
+// ---------- 🗑 Delete everything: nothing of the work stays in the data folder ----------
+
+test('delete everything: every file the app keeps in the data folder is known as work or as setup', async () => {
+  const { knownInDataFolder } = await import('../lib/store.js');
+  const root = path.join(import.meta.dirname, '..');
+  const files = ['server.js', ...(await fs.readdir(path.join(root, 'lib'))).filter(n => n.endsWith('.js')).map(n => `lib/${n}`)];
+  const names = new Set();
+  for (const f of files) for (const m of (await fs.readFile(path.join(root, f), 'utf8')).matchAll(/path\.join\((?:store\.)?DATA_DIR, '([^']+)'/g)) names.add(m[1]);
+  assert(names.size > 20, `found them: ${[...names].join(', ')}`);
+  assert.deepEqual([...names].filter(n => !knownInDataFolder(n)), [], 'add a new one to SETUP or WORK_FILES in lib/store.js, or Delete everything takes it');
+  assert(knownInDataFolder('settings.json.bak') && knownInDataFolder('brains.json.damaged-1'), 'copies of the setup count as setup');
+  for (const n of ['renders-by-rating', 'renders-by-rating.zip', 'renders.old', 'Prompts', 'models.zip']) assert(!knownInDataFolder(n), `${n} is not`);
+});
+
+test('delete everything: sorted copies, zips and folders inside renders go; setup and ComfyUI in use stay', async () => {
+  const store = await import('../lib/store.js');
+  const at = (...p) => path.join(store.DATA_DIR, ...p);
+  const put = async (...p) => { await fs.mkdir(path.dirname(at(...p)), { recursive: true }); await fs.writeFile(at(...p), body); };
+  const outside = path.join(tmp, 'elsewhere');
+  await fs.mkdir(outside, { recursive: true });
+  await fs.writeFile(path.join(outside, 'mine.png'), body);
+  await put('renders-by-rating', '5 stars', 'a.png');
+  await put('renders-by-rating', 'b.png');
+  await put('renders-by-rating.zip');
+  await put('Prompts', 'all.html');
+  await put('renders', 'best', 'c.png');
+  await put('renders', 'd.png');
+  await put('images', 'uploading.tmp');
+  await put('settings.json.bak');
+  await put('ComfyUI', 'models', 'big.safetensors');
+  await put('my-comfy', 'models', 'big.safetensors');
+  await fs.symlink(outside, at('renders', 'link'));
+  const protect = [at('my-comfy')];
+  assert.deepEqual((await store.otherWork({ protect, picked: false })).sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'Prompts', files: 1 }, { name: 'renders-by-rating', files: 2 }, { name: 'renders-by-rating.zip', files: 1 }], 'named, with how many files');
+  await put('other-project', 'e.txt');
+  assert(!(await store.otherWork({ protect, picked: true })).some(o => o.name === 'other-project'), 'in a folder you picked yourself, only what is named after the work counts');
+  for (const wipeOn of [false, true]) {
+    wipe.setDodWipe(wipeOn);
+    await put('renders-by-rating', 'again.png');
+    assert.deepEqual(await store.deleteOtherWork({ protect, picked: false }), [], 'nothing stayed');
+  }
+  const left = await fs.readdir(store.DATA_DIR);
+  assert.deepEqual(left.filter(n => !store.knownInDataFolder(n)), ['my-comfy'], 'only the ComfyUI in use, of all that is not known');
+  assert(left.includes('settings.json.bak') && (await fs.stat(at('ComfyUI', 'models', 'big.safetensors'))).size === body.length, 'the setup and the models stay');
+  assert.deepEqual([await fs.readdir(at('renders')), await fs.readdir(at('images'))], [[], ['uploading.tmp']]);
+  assert((await fs.readFile(path.join(outside, 'mine.png'))).equals(body), 'what a link points to is not touched');
+});
+
+test('delete everything: what cannot be deleted is named, and does not keep the rest', async t => {
+  if (process.platform === 'win32' || process.getuid() === 0) return t.skip('needs a folder this user cannot change');
+  const store = await import('../lib/store.js');
+  const dir = path.join(store.DATA_DIR, 'renders-old');
+  await fs.mkdir(path.join(dir, 'locked'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'locked', 'a.png'), body);
+  await fs.writeFile(path.join(dir, 'z.png'), body);
+  await fs.chmod(path.join(dir, 'locked'), 0o500);
+  try {
+    assert.deepEqual(await store.deleteOtherWork({ picked: false, protect: [path.join(store.DATA_DIR, 'my-comfy')] }), ['renders-old']);
+    assert.deepEqual(await fs.readdir(dir), ['locked'], 'the others went');
+  } finally { await fs.chmod(path.join(dir, 'locked'), 0o700); }
+  assert.deepEqual(await store.deleteOtherWork({ picked: false, protect: [path.join(store.DATA_DIR, 'my-comfy')] }), [], 'the next try takes it');
+});
+
+test("the window: Chrome's renamed session folder goes each time; pages opened and downloads after Delete everything", async () => {
+  const { scrubWindow } = await import('../lib/browser-profile.js');
+  const profile = path.join(tmp, 'profile');
+  const def = path.join(profile, 'Default');
+  const make = async () => { for (const f of ['Sessions_Encrypted/Tabs_1', 'Sessions/Apps_1', 'Local Storage/leveldb/1.log', 'History', 'History-journal', 'Cookies', 'Preferences']) { await fs.mkdir(path.dirname(path.join(def, f)), { recursive: true }); await fs.writeFile(path.join(def, f), 'x'); } };
+  await make();
+  assert.deepEqual(await scrubWindow(profile), { scrubbed: true, storage: false });
+  assert.deepEqual((await fs.readdir(def)).sort(), ['Cookies', 'History', 'History-journal', 'Local Storage', 'Preferences']);
+  await make();
+  assert.deepEqual(await scrubWindow(profile, { storage: true }), { scrubbed: true, storage: true });
+  assert.deepEqual((await fs.readdir(def)).sort(), ['Cookies', 'Preferences'], 'sign-ins and settings stay');
+});
+
+test('a folder is not taken for another whose name merely sits inside the words asked for', async () => {
+  const { nameFit } = await import('../lib/folders.js');
+  assert.deepEqual([nameFit('Fold', 'NoSuchFolderAnywhere'), nameFit('Rend', 'my renders')], [0, 0]);
+  assert.deepEqual([nameFit('renders', 'my renderings'), nameFit('Hermes ImgVid Agents', 'Hermes'), nameFit('Client A', 'the client a folder'), nameFit('Renders', 'renders')], [1, 1, 1, 3]);
+});

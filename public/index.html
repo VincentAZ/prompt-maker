@@ -1327,6 +1327,7 @@
     <form method="dialog" class="modal-body">
       <h2 id="wipeDlgTitle">🗑 Delete everything?</h2>
       <p id="wipeWhat"></p>
+      <p id="wipeOthers" class="warn-line" hidden></p>
       <p>Also the pictures and videos you dropped in, the spoken lines, the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped.</p>
       <p>And what else on this computer kept a copy: Prompt Maker's own backups, LM Studio's log of what the Brain was asked, the small previews your desktop made of the pictures, and what this window remembers of your ideas. To clear that last one, Prompt Maker's window closes once at the end.</p>
       <div class="dod-box" id="wipeDodBox">
@@ -1338,7 +1339,7 @@
         </div>
         <p class="hint" id="wipeDodHint"></p>
       </div>
-      <p class="muted small">Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. Out of reach: files you saved or shared somewhere else, and what was sent to a Cloud Brain.</p>
+      <p class="muted small">Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. Out of reach: files you saved or shared somewhere else, pictures you made straight in a ComfyUI you installed yourself, and what was sent to a Cloud Brain.</p>
       <label class="check-row"><input type="checkbox" id="wipeSure"> <span>Yes, delete all of it</span></label>
       <div class="row cloud-dialog-acts">
         <button value="no" class="btn">Keep it all</button>

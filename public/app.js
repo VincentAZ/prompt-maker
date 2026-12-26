@@ -6731,6 +6731,9 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
+  const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
+  $('#wipeOthers').hidden = !others.length;
+  $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';
   $('#wipeSure').checked = false;
   $('#wipeGo').disabled = true;
   showDodWipe(live?.dodWipe ?? state.dodWipe, live?.dodPasses ?? state.dodPasses);

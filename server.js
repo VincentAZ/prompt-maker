@@ -1391,6 +1391,11 @@ async function deleteTake(id) {
   return { ok: true, ...(left ? { left } : {}) };
 }
 
+// Folders of ComfyUI's that may sit in the data folder under a name of your own: never taken for leftovers.
+const comfyPlaces = settings => [settings.comfyDir, settings.comfyLaunch?.dir, settings.comfyOutputDir];
+// What ComfyUI ships in its input and output folders.
+const COMFY_OWN = /^(\.|_.*_will_be_put_here$|example\.png$)/;
+
 // 🗑 Delete everything (Settings): every Saved prompts card with all it made, in one pass, the way deleteTake deletes
 // one: renders in the making are stopped first, then the cards, their files, the assistant's chats and jobs and every
 // backup of them (store.deleteAllHistory), the spoken lines' clips, ComfyUI's copies and jobs. Then what other
@@ -1408,11 +1413,18 @@ async function deleteEverything({ keep = null } = {}) {
   const all = await store.deleteAllHistory();
   const gone = all.flatMap(e => e.variations.flatMap(v => v.renders || []));
   for (const e of all) await voice.forgetLine(e.line?.file, []).catch(err => console.warn(`Couldn't remove a line's clip: ${err.message}`));
-  await voice.sweepClips([], { all: true }).catch(err => console.warn(`Couldn't remove the spoken lines' clips: ${err.message}`));
+  const lost = []; // what went wrong on the way: said at the end, never only logged
+  const missed = what => err => { console.warn(`Couldn't remove ${what}: ${err.message}`); lost.push(what); };
+  await voice.sweepClips([], { all: true }).catch(missed('the spoken lines\' clips'));
+  // Whatever else of your work is in the data folder, and all the ComfyUI that Prompt Maker set up ever made.
+  const stayed = await store.deleteOtherWork({ protect: comfyPlaces(settings) }).catch(err => (missed('other files in the data folder')(err), []));
+  // (A link to a ComfyUI somewhere else is that one's: only its copies of Prompt Maker's renders go, below.)
+  const ownComfy = (await fs.lstat(comfySetup.DEFAULT_DIR).catch(() => null))?.isDirectory();
+  if (ownComfy) for (const kind of ['output', 'temp', 'input']) await store.emptyFolder(path.join(comfySetup.DEFAULT_DIR, kind), name => COMFY_OWN.test(name));
   const texts = [...new Set(all.flatMap(e => e.variations.flatMap(v => v.versions.map(x => x.text))))];
   const inputs = [...new Set([...all.flatMap(uploadNames), ...renderUploads(gone)])];
   const notes = [await forgetInComfy(settings, { promptIds: gone.map(r => r.promptId), texts, copies, inputs, rest: [] })];
-  await sweepComfyLeftovers({ all: true }).catch(err => console.warn(`Couldn't sweep ComfyUI's input folder: ${err.message}`));
+  await sweepComfyLeftovers({ all: true }).catch(missed('the pictures in ComfyUI\'s input folder'));
   for (const [id, job] of renderJobs) if (job.done) renderJobs.delete(id);
 
   // LM Studio's log holds every idea and prompt, word for word.
@@ -1423,7 +1435,9 @@ async function deleteEverything({ keep = null } = {}) {
 
   // The small previews the desktop made of the pictures and videos, here and in ComfyUI's folders.
   const comfyDirs = (await comfyFolders(settings).catch(() => [])).flatMap(d => [d.output, d.input, d.temp]);
-  await store.sweepThumbnails([store.RENDERS_DIR, store.IMAGES_DIR, store.VIDEOS_DIR, voice.CLIPS_DIR, ...comfyDirs]).catch(err => console.warn(`Couldn't remove the desktop's previews: ${err.message}`));
+  await store.sweepThumbnails([store.DATA_DIR, ...comfyDirs]).catch(missed('the desktop\'s previews'));
+  if (stayed.length) notes.push(`Still in your data folder: ${stayed.slice(0, 5).join(', ')}${stayed.length > 5 ? ` and ${stayed.length - 5} more` : ''}. Close what uses them and delete everything again.`);
+  if (lost.length) notes.push(`Couldn't delete ${lost.join(', ')}. Delete everything again to retry.`);
 
   // What the window itself remembered: at once when it's closed, else the moment it closes.
   await store.keepWindowPrefs(keep || (await store.getWindowPrefs())?.prefs || {}, { scrub: true });
@@ -2814,6 +2828,8 @@ async function route(req, res) {
   }
 
   if (p === '/api/history' && m === 'GET') return sendJson(res, 200, await store.withPresentFiles(await store.listHistory()));
+  // What else 🗑 Delete everything takes from the data folder, for its dialog to name first.
+  if (p === '/api/wipe/others' && m === 'GET') return sendJson(res, 200, { others: await store.otherWork({ protect: comfyPlaces(await store.getSettings()) }) });
   if (p === '/api/history' && m === 'DELETE') {
     const body = await readBody(req);
     if (body?.confirm !== 'everything') return sendJson(res, 400, { error: 'Deleting everything needs { "confirm": "everything" }.' });
