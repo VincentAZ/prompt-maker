@@ -6439,6 +6439,29 @@ esac
     await click('#imageClear');
   });
 
+  await test('step 3: a tiny or very wide picture still gets a full-size box, its buttons whole', async () => {
+    await click('.tabs button[data-view="create"]');
+    if (await visible('.dz-preview')) await click('#imageClear');
+    for (const [name, w, h] of [['tiny', 40, 42], ['wide', 1500, 60], ['tall', 60, 1500], ['usual', 640, 400]]) {
+      const file = path.join(tmp, `box-${name}.png`);
+      await fs.writeFile(file, makePng(w, h));
+      await setFiles('#imageInput', [file]);
+      await waitFor(`!document.querySelector(".dz-preview").hidden && document.querySelector("#imagePreview").naturalWidth === ${w}`, `${name} picture in`);
+      await js('document.querySelector("#dropzone").scrollIntoView({ block: "center" })');
+      await shot(`45b-picture-${name}`);
+      const box = await js(`(() => {
+        const r = s => document.querySelector(s).getBoundingClientRect();
+        const zone = r('#dropzone'), img = r('#imagePreview');
+        const inside = b => b.top >= zone.top && b.bottom <= zone.bottom && b.left >= zone.left && b.right <= zone.right;
+        return { height: zone.height, img: inside(img), buttons: ['#imageGallery', '#imageReplace', '#imageClear'].every(s => inside(r(s))) };
+      })()`);
+      assert(box.height >= 160 && box.height <= 290, `${name}: the box is ${box.height}px high`);
+      assert(box.img, `${name}: the whole picture is inside the box`);
+      assert(box.buttons, `${name}: no button is cut off`);
+      await click('#imageClear');
+    }
+  });
+
   await test('Wan Animate 2: a character performs a motion video; ComfyUI\'s template is fixed and the prompt split', async () => {
     const history = async () => (await fetch(`${APP}/api/history`)).json();
     const textOf = c => (typeof c === 'string' ? c : c.filter(p => p.type === 'text').map(p => p.text).join('\n'));

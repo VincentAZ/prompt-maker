@@ -440,7 +440,7 @@ body.narrow .create .scroll-floor { display: none; }
 .dz-title u { text-decoration-color: var(--m); text-underline-offset: 3px; }
 .dz-sub { color: var(--muted); font-size: 12.5px; }
 .dz-preview { position: relative; display: flex; justify-content: center; background: var(--black); }
-.dz-preview img { display: block; max-width: 100%; max-height: 280px; object-fit: contain; }
+.dz-preview img { display: block; max-width: 100%; min-height: 180px; max-height: 280px; object-fit: contain; } /* min: a tiny or very wide picture is shown larger, and the buttons over it always fit */
 .mz-preview video { display: block; max-width: 100%; max-height: 280px; object-fit: contain; }
 .zone-label { margin: 0 0 6px; font-size: 13px; }
 /* The other picture slots of a workflow that takes more than one (a person and a place, more pictures to combine). */
