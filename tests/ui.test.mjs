@@ -8945,7 +8945,7 @@ esac
     const file = path.join(dataDir, 'history.json');
     const all = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]')); // (run alone, there is no work yet)
     await fs.mkdir(path.join(dataDir, 'renders'), { recursive: true });
-    const when = '2026-01-04T10:00:00.000Z';
+    const when = new Date().toISOString(); // (the newest, so they're on the Library's first page)
     const names = ['bar-one', 'bar-two', 'bar-three'];
     for (const n of names) await fs.writeFile(path.join(dataDir, 'renders', `${n}.png`), makePng(48, 48));
     all.push({ id: 'bar-test', createdAt: when, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: 'a bar of soap', aspectRatio: '1:1',
@@ -8999,7 +8999,15 @@ esac
   await test('settings: 🗑 Delete everything leaves no trace of the work (backups, LM Studio\'s log, the window\'s storage), with the 🛡 DoD wipe; the setup stays', async () => {
     const no = await fetch(`${APP}/api/history`, { method: 'DELETE' });
     eq(no.status, 400, 'a delete without { confirm: "everything" } is refused');
-    const before = (await (await fetch(`${APP}/api/history`)).json()).length;
+    const work = async () => (await (await fetch(`${APP}/api/history`)).json()).length;
+    if (!(await work())) { // (run alone, there is no work yet)
+      const when = new Date().toISOString();
+      await fs.mkdir(path.join(dataDir, 'renders'), { recursive: true });
+      await fs.writeFile(path.join(dataDir, 'renders', 'alone.png'), makePng(48, 48));
+      await fs.writeFile(path.join(dataDir, 'history.json'), JSON.stringify([{ id: 'alone-test', createdAt: when, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: 'a bar of soap', aspectRatio: '1:1',
+        variations: [{ versions: [{ text: 'a bar of soap', createdAt: when }], renders: [{ id: 'alone-r', versionIndex: 0, text: 'a bar of soap', workflowName: 'Mock', files: [{ file: 'alone.png', kind: 'image', name: 'alone.png' }], createdAt: when }] }] }]));
+    }
+    const before = await work();
     assert(before > 0, 'there is work to delete');
     const models = (await (await fetch(`${APP}/api/models`)).json()).length;
     await fetch(`${APP}/api/jobs/wipe-test`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'a test job', log: [] }) });
@@ -9046,11 +9054,15 @@ esac
       assert(failure.includes('history.json.bak'), 'the warning identifies the failed file');
       assert(!(await js('document.querySelector("#wipeBtn").disabled')), 'the delete can be retried');
       assert((await fs.stat(backup)).isDirectory(), 'the failed target stays in place');
+      await sleep(700); // (longer than a look at how far the wipe is)
+      assert(await js('document.querySelector("#wipeBar").hidden'), 'the message says it: the progress bar does not come back in the corner');
     } finally {
       await fs.rmdir(backup);
       await fs.rename(backup + '.saved', backup);
     }
 
+    // One file big enough to be seen while it is written over (the bar looks every 0.3 s; the test's pictures take less).
+    await fs.writeFile(path.join(dataDir, 'renders', 'wipe-big.mp4'), Buffer.alloc(96 << 20, 7));
     await click('#wipeBtn');
     await waitFor('document.querySelector("#wipeDlg").open', 'the "Delete everything?" dialog');
     assert((await text('#wipeWhat')).includes(`${before} saved prompt`), 'it says how many saved prompts go');
@@ -9074,6 +9086,8 @@ esac
     await shot('80a-wipe-everything-bar');
     const done = await toastText('Deleted everything', 60000);
     const said = JSON.parse(await js('window.name') || '[]');
+    const end = await (await fetch(`${APP}/api/wipe`)).json();
+    eq(`${end.state}|${end.passes}|${end.failed}|${end.files === end.filesDone}`, 'done|7|0|true', 'the retry wrote over every file: none failed, none left out');
     await js('window.name = ""');
     assert(said.length && said.every(x => x.startsWith('wipeRunDlg | 🛡 DoD wipe in progress')), `the bar was up in its own dialog all along: ${said.slice(0, 4).join(' // ')}`);
     assert(said.some(x => / \| Writing over .+ · pass \d of 7$/.test(x)), `and said which file and pass: ${[...new Set(said)].slice(0, 6).join(' // ')}`);

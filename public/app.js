@@ -178,7 +178,7 @@ function friendly(err) {
 }
 
 // 🛡 The DoD wipe's progress bar (see watchWipe): what it follows right now.
-const wipeWatch = { timer: null, hide: null, id: null, frac: 0, asked: 0, pending: 0, shownDone: null, batch: null, exact: false, modals: 0, old: false };
+const wipeWatch = { timer: null, hide: null, id: null, frac: 0, asked: 0, pending: 0, shownDone: null, watch: 0, batch: null, exact: false, modals: 0, old: false };
 
 async function api(path, { method = 'GET', body } = {}) {
   // Deleting your work with the DoD wipe on takes a while: its progress bar follows it.
@@ -6541,12 +6541,16 @@ function watchWipe({ show = false, exact = false } = {}) {
   if (w.old) return; // the app that's running is from before this bar (updated, not restarted yet)
   w.asked = Date.now();
   if (exact) w.exact = true;
+  // (How an earlier delete ended may still be on screen: this one starts afresh.)
+  if (show && $('#wipeBar').classList.contains('done')) hideWipe();
   if (show && $('#wipeBar').hidden) drawWipe({ state: 'running', passes: state.dodPasses, files: 0, filesDone: 0, failed: 0, total: 0, done: 0, file: '', step: '', ms: 0 });
   if (!w.timer) w.timer = setTimeout(wipeTick, 120);
 }
 async function wipeTick() {
   const w = wipeWatch;
+  const watch = w.watch;
   const p = await api('/api/wipe').catch(err => { w.old = err.status === 404; return null; });
+  if (watch !== w.watch) return; // stopped meanwhile (stopWipeWatch)
   w.timer = null;
   if (w.old) return hideWipe();
   // One that ended before this delete was asked for, or whose end was shown already, is old news.
@@ -6568,6 +6572,14 @@ function hideWipe() {
   if ($('#wipeBar').matches(':popover-open')) $('#wipeBar').hidePopover();
   $('#wipeBar').hidden = true;
   Object.assign(w, { id: null, frac: 0, exact: false });
+}
+// The delete is over and its end is told elsewhere: a look at the server still on its way doesn't bring the bar back.
+function stopWipeWatch() {
+  const w = wipeWatch;
+  clearTimeout(w.timer);
+  w.timer = null;
+  w.watch++;
+  hideWipe();
 }
 // Several deletes in a row (a selection) are one bar: "deleting 2 of 5".
 function wipeBatchStart(total) {
@@ -6735,7 +6747,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   } else toast('🗑 Deleting everything…');
   const ran = () => {
     if (run.open) run.close();
-    hideWipe();
+    stopWipeWatch();
   };
   try {
     const work = new Set(WORK_KEYS.map(k => `pm.${k}`));
@@ -17422,7 +17434,8 @@ async function loadModels() {
   try {
     [state.settings, state.models, state.looks, state.ownSizes, state.dials] = await Promise.all([api('/api/settings'), api('/api/models'), api('/api/looks').catch(() => []), api('/api/sizes').catch(() => ({})), api('/api/dials').catch(() => ({}))]);
     showDodWipe(state.settings.dodWipe, state.settings.dodPasses); // Model deletion can open before Settings.
-    if (state.dodWipe) watchWipe(); // a wipe that was going when the page opened shows its bar again
+    // A wipe still going when the page opens shows its bar again (one that just ended, as after Delete everything, doesn't).
+    if (state.dodWipe) api('/api/wipe').then(p => { if (p.state === 'running') watchWipe(); }).catch(() => {});
     checkFirstSetup(); // Windows, first start: the set-up screen over everything until ComfyUI, LM Studio and a Brain are in
     adoptBrowserSizes();
     adoptBrowserDials();
