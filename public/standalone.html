@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prompt Maker · Standalone preview</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/standalone.css">
+  <script type="module" src="/standalone.js"></script>
+</head>
+<body>
+<header>
+  <a href="#create" class="home"><img src="/icon.svg" width="34" height="34" alt="">prompt maker</a>
+  <nav aria-label="Studio" hidden><a href="#create">Create</a><a href="#library">Library <span id="count"></span></a></nav>
+  <a class="device" id="device" href="#setup">Standalone preview</a>
+</header>
+<main>
+  <div id="notice" role="alert" hidden></div>
+  <section id="setup" hidden>
+    <div class="eyebrow" id="version">Standalone preview</div>
+    <h1>Make pictures on this computer</h1>
+    <p>Download two local models. After setup you can work offline, and your pictures and ideas stay here.</p>
+    <div class="spec"><b>Qwen3-VL</b><span>Your Brain turns an idea into a detailed prompt.</span></div>
+    <div class="spec"><b>Z-Image Turbo</b><span>Draws the picture and saves it in your Library.</span></div>
+    <p id="hardware"></p>
+    <label id="gpuChoice" hidden><input type="checkbox" id="gpu"> Use my NVIDIA graphics card</label>
+    <p class="hint" id="requirements"></p>
+    <button class="btn primary block" id="install">Download and set up</button>
+    <details><summary>Where do the files come from?</summary>
+      <p>Prompt Maker downloads the Brain and renderer from the llama.cpp and stable-diffusion.cpp projects on GitHub. The five model files come from ggml-org and Comfy-Org on Hugging Face. It checks each download before use.</p>
+    </details>
+  </section>
+  <section id="create" hidden>
+    <div class="compose">
+      <div class="eyebrow">Create a picture</div>
+      <h1><label for="idea" id="heading">What would you like to see?</label></h1>
+      <form>
+        <fieldset>
+          <textarea id="idea" rows="6" required maxlength="4000" placeholder="Describe your idea…" aria-labelledby="heading"></textarea>
+          <label class="check"><input type="checkbox" id="exact"> Use my words exactly</label>
+          <p id="writing" class="hint">Prompt Maker will turn your idea into a detailed prompt.</p>
+          <label class="field"><span>Picture size</span><select id="size"></select></label>
+          <label class="field" id="seedField" hidden><span>Seed <small>Keep this number to repeat the recipe.</small></span>
+            <input type="number" id="seed" min="0" max="2147483647" step="1" required disabled>
+          </label>
+          <button class="btn primary block" id="make">Make picture</button>
+          <div class="row">
+            <button type="button" class="plain" id="open">Open a saved recipe</button>
+            <input type="file" accept=".json,.png" id="import" hidden>
+            <button type="button" class="plain" id="startFresh" hidden>Start fresh</button>
+          </div>
+        </fieldset>
+      </form>
+      <div id="progressMount"></div>
+      <details id="promptBox" hidden><summary>Picture prompt</summary><p id="prompt"></p></details>
+    </div>
+    <div class="stage">
+      <div id="blank">
+        <svg viewBox="0 0 280 172" width="254" aria-hidden="true">
+          <defs><clipPath id="frame"><rect x="22" y="12" width="236" height="145" rx="11"/></clipPath></defs>
+          <g clip-path="url(#frame)">
+            <rect width="280" height="172" fill="#e2eadc"/>
+            <circle cx="182" cy="62" r="24" fill="#efb270"/>
+            <path d="M0 135 88 53 161 118 208 83 280 136V172H0Z" fill="#9cb99c"/>
+            <path d="m40 98 48-45 35 31-30-14-11 9-5-6Z" fill="#fcfcf9"/>
+            <path d="M0 114Q60 92 144 126T280 103V172H0Z" fill="#508069"/>
+            <path d="M43 172Q160 142 203 117T280 105V172Z" fill="#244c39"/>
+          </g>
+          <path d="M125 40q7 0 9 5 3-5 10-5m-32 13q5 0 7 4 2-4 7-4" stroke="#446950" stroke-width="2" fill="none"/>
+        </svg>
+        <h2>Your picture will appear here</h2>
+        <p>Your Library saves each picture with its recipe<br>so you can reuse the prompt and settings.</p>
+      </div>
+      <figure id="result" hidden>
+        <img id="picture" alt="Your new picture">
+        <figcaption>
+          <span id="saved"></span>
+          <a class="btn small" id="save" download="picture.png" title="The PNG includes your prompt and settings">Save PNG</a>
+          <button class="btn small" id="edit">Edit recipe</button>
+          <button class="btn small" id="again">Render again</button>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+  <section id="library" hidden>
+    <h1>Library</h1>
+    <div id="empty">
+      <img src="/icon.svg" alt="" width="52" height="52">
+      <h2>Keep your pictures here</h2>
+      <p>Each picture is saved with its prompt and settings, ready to use again.</p>
+      <a class="btn primary" href="#create">Make a picture</a>
+    </div>
+    <div id="grid"></div>
+  </section>
+  <dialog id="viewer" aria-labelledby="viewerTitle">
+    <div class="row"><h2 id="viewerTitle">Saved picture</h2><button class="btn small" id="close">Close</button></div>
+    <img id="large" alt="Saved picture">
+    <div id="details"></div>
+    <p id="words"></p>
+    <div class="row">
+      <button id="replay" class="btn primary">Render again</button>
+      <button id="change" class="btn">Edit recipe</button>
+      <a class="btn" id="export" download="recipe.json">Save recipe</a>
+      <a class="btn" id="png" download="picture.png">Save PNG</a>
+      <button class="btn danger" id="remove">Delete</button>
+    </div>
+    <p class="hint">Render again uses the saved prompt, size and seed. Shared PNGs and recipes include the prompt.</p>
+  </dialog>
+  <div id="progress" hidden>
+    <div class="row"><span role="status" id="status">Starting…</span><button class="btn small" id="stop">Stop</button></div>
+    <progress aria-label="Progress" max="1"></progress>
+  </div>
+</main>
+</body>
+</html>

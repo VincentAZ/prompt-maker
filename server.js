@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
+import { MAX_BODY, CSP, PRIVATE, LOOPBACK_ADDRESS, readBody, sendJson, serveFile, isTrustedRequest, openStream, runs } from './lib/http.js';
 import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, autoRoom, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
@@ -38,127 +39,7 @@ const PORT = Number(process.env.PORT) || 5317;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const HELP_SHOTS = path.join(import.meta.dirname, 'docs', 'screenshots'); // the guide's pictures, for the Help page
-const MAX_BODY = 30 * 1024 * 1024;
 const BATCH_MAX = store.BATCH_MAX; // takes per request and renders per take (a batch is either)
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.gif': 'image/gif',
-  '.jpeg': 'image/jpeg',
-  '.avif': 'image/avif',
-  '.bmp': 'image/bmp',
-  '.woff2': 'font/woff2',
-  '.mp4': 'video/mp4',
-  '.m4v': 'video/mp4',
-  '.webm': 'video/webm',
-  '.mov': 'video/quicktime',
-  '.mkv': 'video/x-matroska',
-  '.wav': 'audio/wav',
-  '.mp3': 'audio/mpeg',
-  '.flac': 'audio/flac',
-  '.ogg': 'audio/ogg',
-  '.m4a': 'audio/mp4',
-  '.opus': 'audio/ogg',
-};
-
-// The browser may only talk to this server: nothing external can load, even by accident.
-// media-src blob: lets a motion video play in the page while it's read and uploaded.
-const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'";
-
-// ---------- helpers ----------
-
-async function readBody(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) {
-    size += c.length;
-    if (size > MAX_BODY) throw store.httpError(413, 'Request too large.');
-    chunks.push(c);
-  }
-  const text = Buffer.concat(chunks).toString('utf8');
-  if (!text) return {};
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw store.httpError(400, 'Invalid JSON body.');
-  }
-}
-
-function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(data));
-}
-
-// Live runs, so Stop can cancel the LLM call while the stream stays open to deliver finished takes.
-const runs = new Map();
-
-// Newline-delimited JSON stream for live token output.
-function openStream(res) {
-  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-  const controller = new AbortController();
-  const runId = crypto.randomUUID();
-  runs.set(runId, controller);
-  res.on('close', () => {
-    if (!res.writableFinished) controller.abort();
-    runs.delete(runId);
-  });
-  const send = obj => { if (!res.writableEnded) res.write(JSON.stringify(obj) + '\n'); };
-  return { send, runId, signal: controller.signal, end: () => { runs.delete(runId); res.end(); } };
-}
-
-// Renders and images aren't stored in the browser's cache, so a deleted one doesn't live on there.
-const PRIVATE = { 'Cache-Control': 'no-store' };
-
-// Serves a file, with byte ranges so videos can seek. Read from disk piece by piece as it's sent: a player asks for
-// many small ranges of a big video, and loading the whole file for each would fill the memory.
-async function serveFile(req, res, file, extraHeaders = {}) {
-  const st = await fs.stat(file).catch(() => null);
-  if (!st?.isFile()) return sendJson(res, 404, { error: 'Not found' });
-  const size = st.size;
-  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const headers = { 'Content-Type': type, 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ...extraHeaders };
-  const send = (status, head, start, end) => {
-    res.writeHead(status, { ...headers, ...head, 'Content-Length': end - start + 1 });
-    if (req.method === 'HEAD' || end < start) return res.end();
-    const stream = createReadStream(file, { start, end });
-    stream.on('error', () => res.destroy()); // deleted or unreadable meanwhile: the headers are already out
-    res.on('close', () => stream.destroy());
-    stream.pipe(res);
-  };
-  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-  if (range && (range[1] || range[2])) {
-    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-    if (start >= size || start > end) {
-      res.writeHead(416, { 'Content-Range': `bytes */${size}` });
-      return res.end();
-    }
-    return send(206, { 'Content-Range': `bytes ${start}-${end}/${size}` }, start, end);
-  }
-  send(200, {}, 0, size - 1);
-}
-
-// Blocks other websites (cross-site requests) and DNS-rebinding tricks from using this local API.
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-const LOOPBACK_ADDRESS = /^(127\.|::1$|::ffff:127\.)/;
-function isTrustedRequest(req) {
-  const host = String(req.headers.host || '');
-  const hostname = host.replace(/:\d+$/, '');
-  const openToNetwork = !['127.0.0.1', 'localhost', '::1'].includes(HOST);
-  if (!openToNetwork && !LOOPBACK_HOSTS.has(hostname)) return false;
-  const origin = req.headers.origin;
-  if (origin && origin !== 'null' && origin !== `http://${host}`) return false;
-  if (origin === 'null' && req.method !== 'GET') return false;
-  return true;
-}
 
 function within(dir, rel) {
   const full = path.join(dir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
@@ -2364,7 +2245,7 @@ async function route(req, res) {
   const m = req.method;
   let match;
   // Your renders, pictures and videos are as private as the API: another website can't fetch them either.
-  if (/^\/(api|renders|videos|images)\//.test(p) && !isTrustedRequest(req)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (/^\/(api|renders|videos|images)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
 
   if (p === '/api/models' && m === 'GET') return sendJson(res, 200, (await store.listModels()).map(x => ({ ...x, family: loras.familyOf(x) })));
   if (p === '/api/models' && m === 'POST') {

@@ -54,6 +54,21 @@ const pictures = async size => {
 };
 
 const steps = {
+  // Set CLEAN to a fresh standalone preview and DEMO to a preview with
+  // setup complete and an empty Library. Never photograph a working profile.
+  async standalone() {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    for (const [url, state] of [[CLEAN, 'setup'], [DEMO, 'create']]) {
+      await cdp.send('Page.navigate', { url });
+      await sleep(1400);
+      if (!await js(`(async () => {
+        await document.fonts.ready;
+        return !!document.querySelector('#${state}:not([hidden])') && !document.querySelector('#idea').value &&
+          (await (await fetch('/api/history')).json()).length === 0;
+      })()`)) throw new Error('Use clean standalone profiles for preview screenshots.');
+      await shot('standalone-' + state);
+    }
+  },
   async create() {
     await open(`${DEMO}/#create`);
     await js(`document.querySelector('.model-card[data-id="dirty-moss"]').click(); const shape = document.querySelector('#aspect'); shape.value = '1:1'; shape.dispatchEvent(new Event('change', { bubbles: true })); 1`);

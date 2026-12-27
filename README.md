@@ -65,6 +65,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.105.0 — Try the standalone picture preview.** Write an idea, watch the local Brain turn it into a prompt, and see Z-Image Turbo draw it. Open the result in **Library** to repeat the recipe or change its prompt, size or seed. The preview has its own Library and runs without LM Studio or ComfyUI. The regular studio and its launchers keep working as before. [See setup](docs/screenshots/standalone-setup.png) · [See Create](docs/screenshots/standalone-create.png).
+
 **1.104.0 — Start a run from the Library.** Choose a model and click **Create** to run the idea or exact prompt already loaded on Create. Keep browsing, or tick **Take me back to Create**. The top bar shows **✍️ Writing** with the current take when nothing is rendering. Click it to see the prompt as it comes in.
 
 In **Library** and **Your renders**, a gold outline and **Last viewed** mark the picture or video you just closed. **Sort by model** groups the results in one click. Click again to restore your order, or choose **By Brain** in the order menu to group them by the model that wrote each prompt. [See the Library](docs/screenshots/gallery.jpg).
@@ -247,6 +249,16 @@ One click on **🪪 Turnaround** gives you the same person from every side, so l
 </table>
 
 These are short previews without sound; click one to watch the video (the first two have sound). Wan Animate 2 makes your character perform the moves of any video you give it; the clip above follows a ten-second silhouette video from start to end.
+
+## Try the standalone preview
+
+In the source folder, open **standalone.sh** on Linux or **standalone.bat** on Windows. With Node.js 20.11 or newer you can also run `npm run standalone` and open [the preview](http://127.0.0.1:5327). This is an opt-in source preview. The regular installers below still set up the full studio.
+
+1. Choose **Download and set up**. Allow about 24 GB of free disk space for CPU setup or 30 GB for the experimental NVIDIA build. You can stop and resume. Linux needs `tar` and `unzip`. The preview needs no Python installation.
+2. On **Create**, type an idea or select **Use my words exactly**. Click **Make picture** and leave the tab open while it works. CPU rendering can take several minutes. **Stop** cancels the current job.
+3. Open **Library** and choose a picture. **Render again** uses the saved prompt, size and seed without rewriting. **Edit recipe** lets you change them. **Save PNG** and **Save recipe** both include your prompt. Use **Open a saved recipe** to read either file back.
+
+The preview supports the built-in Z-Image Turbo model and its three `.safetensors` components. Other checkpoints, LoRAs, imported workflows, editing source images, video and speech still need the regular studio. Linux x64 CPU has a real offline render and replay test. NVIDIA and Windows still need hardware verification. [Test results and workflow checklist](docs/standalone.md)
 
 ## Get it
 

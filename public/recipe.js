@@ -1,9 +1,9 @@
 // Reads how a picture or video was made from the file itself, before anything is uploaded:
-//   PNG:  ComfyUI's "prompt" and "workflow" text chunks, A1111's / Forge's "parameters" (tEXt, iTXt or zTXt).
+//   PNG:  Prompt Maker native recipe (native), ComfyUI's "prompt" and "workflow" text chunks, A1111's / Forge's "parameters" (tEXt, iTXt or zTXt).
 //   JPEG, WebP: EXIF (A1111 and Civitai's UserComment; ComfyUI's WebP "prompt:" and "workflow:" tags).
 //   MP4, MOV: the movie's metadata (ComfyUI's "prompt" / "workflow" keys, a "comment" holding both).
 //   Anything else (WebM, MKV…), or when those come up empty: the JSON found near the start or the end of the file.
-// Returns { prompt, workflow, parameters } (a ComfyUI API graph, an editor workflow, A1111's text: each or null), or
+// Returns { prompt, workflow, parameters, native? } (a ComfyUI API graph, an editor workflow, A1111's text: each or null), or
 // null when the file carries none of them. The server makes sense of it (POST /api/recipe).
 
 const utf8 = new TextDecoder('utf-8');
@@ -29,6 +29,10 @@ const isEditor = o => o && typeof o === 'object' && Array.isArray(o.nodes) && 'l
 function collect(found, name, text) {
   const key = String(name || '').toLowerCase().replace(/^©/, '');
   const value = json(text);
+  if (key === 'promptmaker' && value?.format === 'prompt-maker-recipe') {
+    found.native = value;
+    return;
+  }
   if (key === 'parameters' || (!value && /^usercomment|description|comment$/.test(key) && /\bSteps:\s*\d+/.test(text || ''))) {
     found.parameters ||= String(text).trim();
     return;
@@ -255,10 +259,11 @@ export async function readRecipe(file) {
     else if (head[0] === 0xff && head[1] === 0xd8) found = readJpeg(await whole());
     else if (sig.startsWith('RIFF') && sig.slice(8, 12) === 'WEBP') found = readWebp(await whole());
     else if (/^(ftyp|moov|mdat|wide|free|skip)$/.test(sig.slice(4, 8))) found = await readMp4(file);
-    if (!found.prompt && !found.workflow && !found.parameters) found = await scanEnds(file);
+    if (!found.native && !found.prompt && !found.workflow && !found.parameters) found = await scanEnds(file);
   } catch {
     return null;
   }
   const out = { prompt: found.prompt || null, workflow: found.workflow || null, parameters: found.parameters || null };
+  if (found.native) return { ...out, native: found.native };
   return out.prompt || out.workflow || out.parameters ? out : null;
 }
