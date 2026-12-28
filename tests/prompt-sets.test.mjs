@@ -41,4 +41,12 @@ test('every model receives only checked sets, and context fitting can trim examp
     assert(!JSON.stringify(fitted.messages).includes('A blue box.'));
   }
 });
+test('a prompt that waited in line is written with what was ticked and set at its click', () => {
+  const settings = { thinking: 'high', topP: 0.5, checkTheme: true, promptSets: [{ id: 'a', name: 'A', examples: ['A box.'], enabled: false }, { id: 'b', name: 'B', examples: ['B box.'], enabled: true }] };
+  const kept = store.withKept(settings, { thinking: 'off', topP: 0.9, checkTheme: false, promptSets: ['a', 'gone'], masterPrompt: 'not taken', lmStudioUrl: 'http://elsewhere' });
+  assert.deepEqual([kept.thinking, kept.topP, kept.checkTheme, kept.masterPrompt, kept.lmStudioUrl], ['off', 0.9, false, undefined, undefined]);
+  assert.deepEqual(kept.promptSets.map(s => s.enabled), [true, false]);
+  assert.equal(settings.promptSets[0].enabled, false, 'the settings themselves are left alone');
+  assert.equal(store.withKept(settings, undefined), settings);
+});
 test.after(async () => fs.rm(scratch, {recursive:true,force:true}));

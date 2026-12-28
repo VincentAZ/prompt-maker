@@ -297,7 +297,10 @@
               <label class="review-choice" id="reviewChoice"><input type="checkbox" id="reviewFirst" checked> Review prompt first</label>
               <p id="outcomeHint" class="outcome-hint"></p>
             </div>
-            <p id="genCost" class="gen-cost" hidden></p>
+            <div class="gen-note">
+              <p id="genCost" class="gen-cost" hidden></p>
+              <button type="button" id="batchOff" class="btn small" hidden>✕ Turn off the batch</button>
+            </div>
             <button type="submit" id="generateBtn" class="btn-generate">
               <span class="gen-spark" aria-hidden="true">✦</span><span id="genLabel">Write prompt</span><kbd>Ctrl ↵</kbd>
             </button>
@@ -543,10 +546,10 @@
                 <button type="button" class="chip-btn" id="reelSortModel" aria-pressed="false" title="Group renders by model, A to Z. Click again to restore the previous order.">Sort by model</button>
                 <button type="button" id="reelFilterToggle" class="btn small" aria-expanded="false" aria-controls="reelFilterOptions">Filters</button>
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
+                <div id="reelModels" class="filter-chips reel-models" role="group" aria-label="Models to show: pick one or more" hidden></div>
                 <div id="reelFilterOptions" class="reel-filter-options">
                 <button type="button" id="reelSession" class="chip-btn" aria-pressed="false" title="Only renders made since Prompt Maker last started">This session</button>
                 <div id="reelRated" class="filter-chips" role="group" aria-label="Filter by rating"></div>
-                <select id="reelModel" class="reel-model" aria-label="Filter by model"></select>
                 <div id="reelFine" class="reel-fine">
                 <div id="reelWhen" class="filter-chips" role="group" aria-label="When it was made">
                   <button type="button" class="chip-btn" data-when="today" aria-pressed="false" title="Made today">Today</button>

@@ -1290,7 +1290,9 @@ dialog.modal[open] { animation: pop 0.2s ease both; }
 
 /* =================== chains =================== */
 .generate-bar { flex-wrap: wrap; }
-.gen-cost { flex-basis: 100%; margin: 0 0 -2px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+.gen-note { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; }
+.gen-note:not(:has(> :not([hidden]))) { display: none; }
+.gen-cost { margin: 0 0 -2px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
 .wfp-renders { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: var(--text-2); }
 .wfp-renders .seg { padding: 2px; }
 .wfp-renders .seg button { padding: 4px 10px; font-size: 13px; }
@@ -2054,6 +2056,7 @@ b + small .ld-link, small .ld-link { color: var(--ice); }
 .catalog-model .btn.primary:hover { border-color: var(--hot); }
 #backToModels { margin-bottom: 16px; }
 .reel-filter-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.reel-models { flex-basis: 100%; }
 .reel-filters .reel-find { min-width: 140px; flex: 1 1 180px; }
 /* The finer filters (when, shape, not rated, spoken line, workflow, LoRA, look) fold under Filters, so the bar stays
    one row until you ask; they open on their own while one of them is on. */

@@ -9635,6 +9635,219 @@ esac
     assert(await js('document.activeElement.matches(".seen .rtile") && document.activeElement.getBoundingClientRect().bottom <= innerHeight'), 'the last viewed file is in sight and focused');
   });
 
+  await test('add an image: drop a file or a dragged picture on the box itself, anywhere on Create, or on a folded step 3', async () => {
+    await goto(`${APP}/#create`);
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    if (await visible('#imageClear')) await click('#imageClear');
+    await openPanel('create-image');
+    const file = path.join(tmp, 'dropped.png');
+    await fs.writeFile(file, makePng(96, 64));
+    // Like a hand: it holds the picture over the place until the page shows it (the browser keeps saying where it is),
+    // finding the place again if the page moved, then lets go.
+    const at = sel => js(`(() => { const el = document.querySelector(${q(sel)}); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const drag = (type, p, data) => cdp.send('Input.dispatchDragEvent', { type, x: p.x, y: p.y, data: { items: [], dragOperationsMask: 1, ...data } });
+    const hold = async (sel, data, expr, label) => {
+      await drag('dragEnter', await at(sel), data);
+      for (let i = 0; ; i++) {
+        if (i && i % 15 === 0) await drag('dragEnter', await at(sel), data); // (an enter right after the last drop can get lost)
+        await drag('dragOver', await at(sel), data);
+        if (await js(expr)) return;
+        if (i > 60) throw new Error(`held over ${sel}: ${label}`);
+        await sleep(50);
+      }
+    };
+    const letGo = async (sel, data) => { const p = await at(sel); await drag('dragOver', p, data); await drag('drop', p, data); };
+    const lit = 'document.querySelector("#dropzone").classList.contains("drag") && document.querySelector("#dropOverlay").hidden';
+    // Over the box: the box lights up and nothing covers it. Beside it: the big sign.
+    const files = { files: [file] };
+    await hold('#dropzone', files, lit, 'the box says it takes it');
+    await shot('drop-on-box');
+    await letGo('#dropzone', files);
+    await waitFor('!document.querySelector("#dropzone .dz-preview").hidden', 'the picture is in the box');
+    assert(!(await js('document.querySelector("#dropzone").classList.contains("drag")')), 'and the light is off');
+    await click('#imageClear');
+    await hold('#theme', files, '!document.querySelector("#dropOverlay").hidden', 'elsewhere on Create the big sign shows');
+    await letGo('#theme', files);
+    await waitFor('!document.querySelector("#dropzone .dz-preview").hidden && document.querySelector("#dropOverlay").hidden', 'dropped elsewhere: same box');
+    await click('#imageClear');
+    // A folded step opens as the picture comes over it.
+    await js('(() => { const el = document.querySelector(\'[data-panel="create-image"]\'); if (!el.classList.contains("collapsed")) el._btn.click(); })()');
+    await hold('[data-panel="create-image"] .panel-toggle', files, '!document.querySelector(\'[data-panel="create-image"]\').classList.contains("collapsed")', 'step 3 opens');
+    await letGo('[data-panel="create-image"] .panel-toggle', files);
+    await waitFor('!document.querySelector("#dropzone .dz-preview").hidden', 'and took it');
+    await click('#imageClear');
+    // A picture dragged from another Prompt Maker window comes as its address; one from a website can't be fetched.
+    await fs.writeFile(path.join(dataDir, 'renders', 'drag-me.png'), makePng(128, 128));
+    const link = url => ({ items: [{ mimeType: 'text/uri-list', data: url }] });
+    await hold('#dropzone', link(`${APP}/renders/drag-me.png`), lit, 'a picture by its address');
+    await letGo('#dropzone', link(`${APP}/renders/drag-me.png`));
+    await waitFor('!document.querySelector("#dropzone .dz-preview").hidden', 'a render dragged by its address lands in the box');
+    await click('#imageClear');
+    await hold('#dropzone', link('https://example.com/cat.png'), lit, 'a website\'s picture');
+    await letGo('#dropzone', link('https://example.com/cat.png'));
+    await toastText('Copy image');
+    assert(await js('document.querySelector("#dropzone .dz-preview").hidden'), 'a website\'s picture isn\'t fetched');
+  });
+
+  await test('Library: pick one or more models to show', async () => {
+    const file = path.join(dataDir, 'history.json');
+    const all = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
+    const when = '2026-02-02T10:00:00.000Z';
+    for (const [modelId, modelName] of [['krea2-raw', 'Krea 2 RAW'], ['ltx-2-3', 'LTX 2.3'], ['z-image-turbo', 'Z-Image Turbo']]) {
+      await fs.writeFile(path.join(dataDir, 'renders', `pick-${modelId}.png`), makePng(96, 96));
+      all.push({ id: `pick-${modelId}`, createdAt: when, modelId, modelName, modelKind: 'image', theme: 'Example picking', variations: [{ versions: [{ text: '', createdAt: when }], renders: [{ id: `pick-${modelId}`, modelId, modelName, files: [{ file: `pick-${modelId}.png`, kind: 'image' }], createdAt: when }] }] });
+    }
+    await fs.writeFile(file, JSON.stringify(all));
+    await goto(`${APP}/#gallery`);
+    await type('#reelFind', 'Example picking');
+    await choose('#reelSort', 'newest');
+    const shown = () => js('[...document.querySelectorAll("#reelGrid .reel-cell")].map(c => c.dataset.file.slice(5, -4)).sort().join()');
+    const chip = id => `#reelModels button[data-model="${id}"]`;
+    await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 3', 'three models\' renders');
+    assert(!(await visible('#reelModels')), 'no row of models until it is asked for');
+    await click('#reelSortModel');
+    assert(await visible(chip('ltx-2-3')), 'Sort by model brings the models');
+    eq(await js(`document.querySelector('${chip('')}').getAttribute('aria-pressed')`), 'true', 'all of them at first');
+    await click(chip('ltx-2-3'));
+    eq(await shown(), 'ltx-2-3', 'one model');
+    await click(chip('krea2-raw'));
+    eq(await shown(), 'krea2-raw,ltx-2-3', 'and a second one');
+    await shot('library-models');
+    await click(chip('ltx-2-3'));
+    eq(await shown(), 'krea2-raw', 'each is its own switch');
+    await click(chip('z-image-turbo'));
+    await click('#reelSortModel');
+    assert(await visible(chip('z-image-turbo')), 'the row stays while a model is picked');
+    eq(await shown(), 'krea2-raw,z-image-turbo', 'in any order');
+    await click(chip(''));
+    eq(await shown(), 'krea2-raw,ltx-2-3,z-image-turbo', 'All models lets go');
+  });
+
+  await test('Create: a batch is turned off beside the Create button, and back on', async () => {
+    await fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batches: [{ id: 'off-test', name: 'Off test', count: 4, mode: 'same' }] }) });
+    const post = (url, body) => fetch(APP + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const prep = await post('/api/workflows/prepare', { json: withLora, name: 'Batch example' });
+    const flow = await post('/api/workflows', { ...prep, modelId: 'krea2-raw', name: 'Batch example' });
+    await js(`localStorage.setItem('pm.wf.krea2-raw', ${q(JSON.stringify(flow.id))})`);
+    await goto(`${APP}/#create`);
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    await waitFor('!document.querySelector("#batchBox").hidden && !!document.querySelector(\'#batchPick option[value="off-test"]\')', 'the workflow and the batch are there');
+    await choose('#batchPick', 'off-test');
+    await waitFor('!document.querySelector("#batchOff").hidden', 'the batch is on');
+    const label = await text('#genLabel');
+    eq(await text('#batchOff'), '✕ Turn off the batch', 'the way out is by the button');
+    await shot('batch-off');
+    await click('#batchOff');
+    eq(await value('#batchPick'), '', 'no batch any more');
+    assert(!(await visible('#batchOff')) && (await text('#genLabel')) !== label, 'the button makes the takes again');
+    await click('#toast button');
+    eq(await value('#batchPick'), 'off-test', 'the toast turns it back on');
+    await click('#batchOff');
+    eq((await (await fetch(`${APP}/api/settings`)).json()).batches.length, 1, 'the batch stays saved');
+  });
+
+  await test('the model you used last is there next time, also in a window that forgot everything', async () => {
+    await js('document.querySelector(\'.model-card[data-id="ltx-2-3"]\').click()');
+    await waitFor('fetch("/api/settings").then(r => r.json()).then(s => s.lastModel?.modelId === "ltx-2-3")', 'kept in the data folder');
+    await js('localStorage.clear(); sessionStorage.clear()');
+    await goto(`${APP}/#create`);
+    eq(await js('document.querySelector(".model-card.active")?.dataset.id'), 'ltx-2-3', 'the same model after the window lost its storage');
+    // Storage put back from before the last pick (🗑 Delete everything does that) doesn't bring the older model back.
+    await js('localStorage.setItem("pm.modelId", JSON.stringify("krea2-raw")); localStorage.setItem("pm.lastModel", JSON.stringify({ modelId: "krea2-raw", workflowId: "", at: 1 }))');
+    await goto(`${APP}/#create`);
+    eq(await js('document.querySelector(".model-card.active")?.dataset.id'), 'ltx-2-3', 'the newer pick wins');
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    await waitFor('fetch("/api/settings").then(r => r.json()).then(s => s.lastModel?.modelId === "krea2-raw")', 'a new pick is kept');
+  });
+
+  await test('queue: a tweak and a prompt in line keep their Brain and prompt sets, whatever is picked meanwhile', async () => {
+    const history = async () => JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'));
+    const put = body => js(`fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: ${q(JSON.stringify(body))} }).then(r => r.json())`);
+    const set = { id: 'kept-set', name: 'Kept set', examples: ['KEPTEXAMPLE a blue box.'] };
+    await put({ promptSets: [{ ...set, enabled: true }], llmModel: 'mock/vision-8b' });
+    await goto(`${APP}/#create`);
+    await js('document.querySelector(\'.model-card[data-id="krea2-raw"]\').click()');
+    if (await visible('#batchOff')) await click('#batchOff');
+    await click('#varSeg button[data-value="1"]');
+    await type('#theme', 'a first take to tweak');
+    await click('#generateBtn');
+    await genDone();
+    await type('#theme', 'SLOWTEST keeps it busy');
+    await click('#generateBtn');
+    await waitFor('document.querySelector("#generateBtn").classList.contains("cooking")', 'cooking');
+    await choose('#llmSelect', 'mock/fresh');
+    await type('#theme', 'lined up with the set');
+    await click('#generateBtn');
+    await waitFor('document.querySelectorAll("#lineList li").length === 1', 'in line');
+    // Then the set goes and another Brain comes, for whatever is made next.
+    await put({ promptSets: [{ ...set, enabled: false }] });
+    await choose('#llmSelect', 'mock/fable');
+    await waitFor('document.querySelector("#lineBox").hidden', 'the line runs dry', 60000);
+    await genDone();
+    const asked = mock.log.filter(c => JSON.stringify(c.messages).includes('lined up with the set'));
+    assert(asked.length && asked.every(c => c.model === 'mock/fresh'), `the Brain at the click wrote it: ${asked.map(c => c.model)}`);
+    assert(JSON.stringify(asked[0].messages).includes('KEPTEXAMPLE'), 'with the prompt set ticked at the click');
+    // A tweak lined up under one Brain is written by it, though another is picked before it runs.
+    await choose('#llmSelect', 'mock/vision-8b');
+    await type('#theme', 'SLOWTEST once more');
+    await click('#generateBtn');
+    await waitFor('document.querySelector("#generateBtn").classList.contains("cooking") && !!document.querySelector("#resultsList .take .refine input")', 'cooking again');
+    await choose('#llmSelect', 'mock/fresh');
+    await js(`(() => { const f = document.querySelector('#resultsList .take .refine'); f.querySelector('input').value = 'QUEUEDTWEAK warmer light'; f.requestSubmit(); })()`);
+    await toastText('Mock Fresh 3B');
+    await choose('#llmSelect', 'mock/fable');
+    await waitFor('!document.querySelector("#resultsList .lined-up")', 'the tweak runs', 60000);
+    await genDone();
+    const tweak = mock.log.filter(c => JSON.stringify(c.messages).includes('QUEUEDTWEAK'));
+    assert(tweak.length && tweak.every(c => c.model === 'mock/fresh'), `the tweak kept its Brain: ${tweak.map(c => c.model)}`);
+    assert((await history())[0].theme === 'SLOWTEST once more', 'on its own take');
+    await put({ promptSets: [] });
+    await choose('#llmSelect', 'mock/vision-8b');
+  });
+
+  await test('assistant: loads the picked Brain with enough room, says why when it can\'t, and goes on after a picture', async () => {
+    const idle = () => waitFor('document.querySelector("#asStop").hidden', 'assistant done', 40000);
+    const last = () => js('[...document.querySelectorAll("#asLog .as-msg, #asLog .as-act")].at(-1)?.textContent || ""');
+    const ask = async words => { await type('#asInput', words); await press('Enter'); await idle(); };
+    if (await js('document.querySelector("#assistant").hidden')) await click('#askBtn');
+    await click('#asClear');
+    await click('#asClear');
+    // Another Brain is in memory, and the picked one was loaded with too little before.
+    await fetch(`${APP}/api/lmstudio/room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'mock/tiny-room', contextLength: 7000 }) });
+    await fetch(`${APP}/api/brains`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'mock/tiny-room', contextLength: null }) });
+    await choose('#llmSelect', 'mock/tiny-room');
+    await ask('hello there');
+    eq(mock.log.at(-1).model, 'mock/tiny-room', 'the picked Brain answers');
+    eq(mock.loadedKeys().join(), 'mock/tiny-room', 'alone in memory');
+    assert(mock.roomOf('mock/tiny-room') >= 32768, `with room for the assistant: ${mock.roomOf('mock/tiny-room')}`);
+    // It doesn't load: no silence, and no answer from the Brain that was there.
+    mock.failLoad('mock/fresh');
+    await choose('#llmSelect', 'mock/fresh');
+    const calls = mock.log.length;
+    await ask('are you there?');
+    assert((await last()).includes("couldn't load Mock Fresh 3B"), `the chat says so: ${await last()}`);
+    eq(mock.log.length, calls, 'and nothing else answered');
+    mock.failLoad('mock/fresh', false);
+    // A picture earlier in the chat doesn't stop a Brain that can't see.
+    await choose('#llmSelect', 'mock/vision-8b');
+    await js(`(async () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64);
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'pasted.png', { type: 'image/png' }));
+      document.querySelector('#asInput').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('document.querySelectorAll("#asAttach img").length === 1', 'the picture is attached');
+    await ask('what is this?');
+    await choose('#llmSelect', 'mock/fresh');
+    await ask('and now?');
+    eq(mock.log.at(-1).model, 'mock/fresh', 'the text-only Brain answers');
+    assert(!JSON.stringify(mock.log.at(-1).messages).includes('image_url'), 'without being sent the picture');
+    await click('#asClear');
+    await click('#asClear');
+    await click('#asClose').catch(() => {});
+    await choose('#llmSelect', 'mock/vision-8b');
+  });
+
   await test('no console errors', async () => {
     assert(!problems.length, `console problems:\n      ${problems.join('\n      ')}`);
   });

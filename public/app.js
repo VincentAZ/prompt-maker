@@ -2124,6 +2124,13 @@ function brainForOrder(needsVision) {
   const pool = loaded.length ? loaded : state.llms.filter(m => m.memoryReleasedAt).sort((a, b) => b.memoryReleasedAt.localeCompare(a.memoryReleasedAt));
   return ((needsVision && pool.find(m => m.vision)) || pool[0])?.id || '';
 }
+// How the Brain writes, as it is at this click: kept by a prompt or a tweak that waits in line, so what you change
+// for the next one (the Thinking level, the prompt sets ticked, the sampling in Settings) leaves it alone.
+function writingNow(brainId) {
+  const { topP, maxTokens, brainSampling, checkTheme, thinking, promptSets = [] } = state.settings || {};
+  const brain = brainId ? llmById(brainId) : null;
+  return { topP, maxTokens, brainSampling, checkTheme, thinking, promptSets: promptSets.filter(s => s.enabled).map(s => s.id), ...(brain ? { brain: { id: brain.id, thinking: brainThinking(brain) } } : {}) };
+}
 $('#llmSelect').addEventListener('change', e => setBrain(e.target.value));
 $('#llmRefresh').addEventListener('click', async () => {
   await loadLlms();
@@ -2501,6 +2508,38 @@ function renderModelGuide(m) {
 }
 $('#modelGuide').addEventListener('toggle', e => saved.set('modelGuideOpen', e.target.open));
 
+// The model picked last and its workflow, kept in the data folder too: the window's own storage doesn't always last to
+// the next session (🗑 Delete everything clears it, and another browser has its own).
+let modelTimer = 0;
+let lastModel = null; // the pick still to be sent, or the last one sent
+function rememberModel() {
+  if (!state.booted || !state.modelId) return;
+  const workflowId = saved.get(`wf.${state.modelId}`, '') || '';
+  const last = lastModel || state.settings?.lastModel; // (settings another save brought back may be older than this)
+  if (last?.modelId === state.modelId && last.workflowId === workflowId) return;
+  lastModel = { modelId: state.modelId, workflowId, at: Date.now() };
+  saved.set('lastModel', lastModel);
+  clearTimeout(modelTimer);
+  modelTimer = setTimeout(sendLastModel, 300);
+}
+function sendLastModel() {
+  modelTimer = 0;
+  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lastModel }), keepalive: true }).catch(() => {});
+}
+window.addEventListener('pagehide', () => { if (modelTimer) { clearTimeout(modelTimer); sendLastModel(); } });
+// As the page opens: the newer of what the window and the data folder remember.
+function lastModelId() {
+  const here = saved.get('lastModel', null);
+  const kept = state.settings?.lastModel;
+  if (kept?.modelId && (kept.at || 0) > (here?.at || 0) && modelById(kept.modelId)) {
+    // (a window that has a workflow for it, but never noted when it was picked, keeps its own)
+    if (kept.workflowId && (here || !saved.get(`wf.${kept.modelId}`, ''))) saved.set(`wf.${kept.modelId}`, kept.workflowId);
+    saved.set('lastModel', kept);
+    return kept.modelId;
+  }
+  return saved.get('modelId', null);
+}
+
 function selectModel(id, { values } = {}) {
   const m = modelById(id) || modelById('krea2-raw') || state.models[0] || null;
   if (m?.id !== state.modelId && state.sheet) {
@@ -2509,6 +2548,7 @@ function selectModel(id, { values } = {}) {
   }
   state.modelId = m?.id || null;
   saved.set('modelId', state.modelId);
+  rememberModel();
   renderModelChips();
   renderCreativeTask();
   if (m) saved.set(`taskModel.${modelTask(m)}`, m.id);
@@ -3220,46 +3260,93 @@ $('#extraSlots').addEventListener('change', e => {
   loadExtraFiles(Number(slot.dataset.slot), e.target.files);
   e.target.value = '';
 });
-// A picture dropped on a slot lands in that slot (anywhere else on the page: the first).
-$('#extraSlots').addEventListener('dragover', e => { const slot = e.target.closest('.xslot'); if (slot && hasFiles(e)) { e.preventDefault(); slot.classList.add('drag'); } });
-$('#extraSlots').addEventListener('dragleave', e => e.target.closest('.xslot')?.classList.remove('drag'));
-$('#extraSlots').addEventListener('drop', e => {
-  const slot = e.target.closest('.xslot');
-  if (!slot || !hasFiles(e)) return;
-  e.preventDefault();
-  e.stopPropagation();
-  slot.classList.remove('drag');
-  dragDepth = 0;
-  $('#dropOverlay').hidden = true;
-  loadExtraFiles(Number(slot.dataset.slot), e.dataTransfer.files);
-});
-
-// Drop an image anywhere on the Create page; never let the browser navigate to a dropped file.
-let dragDepth = 0;
+// ---------- create: pictures dragged in ----------
+// Drop a picture on the box in step 3 (the whole step counts, folded too), on another picture slot, or anywhere else
+// on Create: it lands in the slot under it, else in the first. It can be a file from a folder or a picture dragged off
+// a page: one of your renders, or one in another window, which on Linux hands over its address instead of a file.
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
-document.addEventListener('dragenter', e => {
-  if (!hasFiles(e) || !isView('create')) return;
-  dragDepth++;
-  $('#dropOverlay').hidden = false;
-});
-document.addEventListener('dragleave', e => {
-  if (!hasFiles(e)) return;
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (!dragDepth) $('#dropOverlay').hidden = true;
-});
-document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-document.addEventListener('drop', e => {
-  if (!hasFiles(e)) return;
-  e.preventDefault();
-  dragDepth = 0;
+let dragFrom = null; // what is being dragged, when the drag began on this page
+document.addEventListener('dragstart', e => { dragFrom = e.defaultPrevented ? null : e.target; });
+document.addEventListener('dragend', () => { dragFrom = null; endDrag(); });
+// (the mouse moves on the page only when nothing is being dragged: a drag whose end was never told is over too)
+for (const type of ['pointerdown', 'pointermove']) document.addEventListener(type, () => { dragFrom = null; }, { capture: true, passive: true });
+const ownDrag = () => (dragFrom?.isConnected ? dragFrom : null);
+function dragsPicture(e) {
+  const own = ownDrag();
+  if (own) return own.nodeName === 'IMG' && !own.closest('#dropzone, #extraSlots'); // (not the box's own picture, a link or a clip)
+  if (hasFiles(e)) return true;
+  // An address dropped in a text box is text, as everywhere.
+  return [...(e.dataTransfer?.types || [])].includes('text/uri-list') && !e.target.closest?.('input, textarea, [contenteditable]');
+}
+// The box or slot under the pointer.
+const dropSpot = e => e.target.closest?.('.xslot') || (e.target.closest?.('[data-panel="create-image"]') ? $('#dropzone') : null);
+let dragTimer = 0;
+function showDrag(spot) {
+  clearTimeout(dragTimer);
+  dragTimer = setTimeout(endDrag, 1500); // (dragover keeps coming while something is held over the page)
+  const step = $('[data-panel="create-image"]');
+  if (spot && step._btn && step.classList.contains('collapsed')) setPanel(step, false, false);
+  $('#dropOverlay').hidden = Boolean(spot); // over the box itself the box lights up instead
+  for (const el of $$('#dropzone, #extraSlots .xslot')) el.classList.toggle('drag', el === spot);
+}
+function endDrag() {
+  clearTimeout(dragTimer);
   $('#dropOverlay').hidden = true;
+  $$('#dropzone.drag, #extraSlots .xslot.drag').forEach(el => el.classList.remove('drag'));
+}
+for (const type of ['dragenter', 'dragover']) document.addEventListener(type, e => {
+  if (hasFiles(e)) e.preventDefault(); // never let the browser open a dropped file
+  if (!isView('create') || !dragsPicture(e)) return;
+  e.preventDefault();
+  if (/copy|all|uninitialized/i.test(e.dataTransfer.effectAllowed)) e.dataTransfer.dropEffect = 'copy';
+  showDrag(dropSpot(e));
+});
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) endDrag(); }); // out of the window
+document.addEventListener('drop', e => {
+  const picture = dragsPicture(e);
+  if (!hasFiles(e) && !(picture && isView('create'))) return;
+  e.preventDefault();
+  const spot = dropSpot(e);
+  const own = Boolean(ownDrag());
+  dragFrom = null;
+  endDrag();
+  if (!picture) return;
   if (!isView('create')) return toast('Go to Create to use an image.', true);
+  const slot = spot?.dataset.slot === undefined ? 0 : Number(spot.dataset.slot) + 1;
   const files = [...e.dataTransfer.files];
+  const link = own || !files.length ? pictureLink(e.dataTransfer) : ''; // (read now: a drop's data is gone a moment later)
+  if (link) return takeLink(link, slot);
+  if (!files.length) return toast('Nothing arrived from that drag. Copy the picture and paste it here (Ctrl+V), or browse for it.', true);
+  if (slot) return loadExtraFiles(slot - 1, files);
   const file = files.find(f => f.type.startsWith('image/'));
   const video = files.find(isVideoFile);
   if (video) takeVideo(video, { alone: !file });
   if (file) loadImageFile(file); else if (!video) toast('🤔 That file isn\'t an image.', true);
 });
+// The address of a picture dragged off a page: the picture's own, before the link around it.
+function pictureLink(data) {
+  const html = data.getData('text/html');
+  const src = html && new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]')?.getAttribute('src');
+  return src || data.getData('text/uri-list').split(/\r?\n/).find(line => line && !line.startsWith('#')) || '';
+}
+async function takeLink(link, slot) {
+  let blob = null;
+  try {
+    const url = new URL(link, location.href);
+    if (/^data:image\/[\w.+-]+;base64,/i.test(link)) {
+      const [head, body] = link.split(',');
+      blob = new Blob([Uint8Array.from(atob(body), c => c.charCodeAt(0))], { type: head.slice(5).split(';')[0] });
+    } else if (url.origin === location.origin && /^\/(renders|images)\//.test(url.pathname)) {
+      const name = decodeURIComponent(url.pathname.split('/').slice(2).join('/'));
+      const render = allRenders().find(it => it.file.file === name && it.file.kind === 'image');
+      if (render) return useRenderAsImage(render, slot); // (it keeps the link to the take it came from)
+      blob = await arrives(fetch(url).then(r => (r.ok ? r.blob() : null)));
+    } else return toast('That picture is on a website, and Prompt Maker doesn\'t go online for it. Right-click it, choose Copy image, then paste it here (Ctrl+V).', true);
+  } catch { /* said below */ }
+  if (!blob?.type.startsWith('image/')) return toast('🤔 That isn\'t a picture Prompt Maker can read.', true);
+  const file = new File([blob], 'dropped-picture', { type: blob.type });
+  if (slot) loadExtraFile(slot - 1, file); else loadImageFile(file);
+}
 // A dropped video: a motion video (character animation), unless it keeps its recipe and comes alone: then you choose.
 async function takeVideo(video, { alone }) {
   const recipe = alone && await recipeOf(video);
@@ -4098,7 +4185,8 @@ function renderStageHead(entry, { running = false, totalSecs } = {}) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineAll(text)));
+    const by = tweakBrain();
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineAll(text, by)), by);
   });
   $('#addTakeBtn')?.addEventListener('click', addTake);
   $('#deleteAllTakesBtn')?.addEventListener('click', e => deleteAllTakes(entry, e.currentTarget));
@@ -4404,6 +4492,8 @@ function allRenders() {
 const REEL_FILTER_NONE = { kind: '', session: false, stars: '', model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '' };
 const reelFilter = { ...REEL_FILTER_NONE, ...saved.get('reelFilter', {}), q: '', hidden: false };
 if ('min' in reelFilter) { if (!reelFilter.stars && reelFilter.min > 0) reelFilter.stars = '1234'.slice(reelFilter.min - 1); delete reelFilter.min; } // (saved by an older version, as "★★ & up")
+// (model: the ids of the models picked, with | between them.)
+const reelModels = () => reelFilter.model.split('|').filter(Boolean);
 const REEL_PAGE = 60; // pictures drawn at a time; more as you scroll down
 let reelShown = REEL_PAGE;
 let reelItems = []; // what the box shows, in order (for the lightbox)
@@ -4485,7 +4575,7 @@ function reelMatch(it) {
   if (!inGallery() && Boolean(it.render.hidden) !== f.hidden) return false;
   if (f.kind && it.file.kind !== f.kind) return false;
   if (f.session && (it.render.createdAt || '') < sinceStart()) return false;
-  if (f.model && renderModelOf(it).id !== f.model) return false;
+  if (f.model && !reelModels().includes(renderModelOf(it).id)) return false; // any of the models picked
   if (f.stars || f.unrated) { const r = ratingOf(it.render); if (r !== null ? !f.stars.includes(r) : !f.unrated) return false; } // any of the ratings picked
   if (f.when && !whenIn(madeWhen(it.render.createdAt), f.when)) return false;
   if (f.shape && shapeOf(reelRatioOf(it)) !== f.shape) return false;
@@ -4502,7 +4592,7 @@ function reelJobMatch(j) {
   const f = reelFilter;
   if (f.hidden && !inGallery()) return false;
   const kind = modelById(j.modelId)?.kind === 'video' ? 'video' : 'image';
-  if ((f.stars && !f.unrated) || (f.kind && kind !== f.kind) || (f.model && j.modelId !== f.model)) return false;
+  if ((f.stars && !f.unrated) || (f.kind && kind !== f.kind) || (f.model && !reelModels().includes(j.modelId))) return false;
   if ((f.when && f.when !== 'today') || f.line || f.lora || f.look || (f.workflow && j.workflowName !== f.workflow)) return false;
   if (f.shape) { const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(j.aspectRatio || ''); if (!m || shapeOf(m[1] / m[2]) !== f.shape) return false; }
   const text = `${j.theme || ''} ${j.modelName || ''} ${j.workflowName || ''}`.toLowerCase();
@@ -4594,17 +4684,19 @@ function renderReel() {
 // The filter chips, and a model menu with the models that have renders.
 function renderReelFilters(all) {
   const f = reelFilter;
-  const models = [...new Map(all.map(renderModelOf).map(m => [m.id, m.name])).entries()];
-  if (f.model && !models.some(([id]) => id === f.model)) f.model = '';
-  const menu = $('#reelModel');
-  const options = [['', 'All models'], ...models];
-  const key = JSON.stringify(options);
-  if (menu.dataset.key !== key) {
-    menu.dataset.key = key;
-    menu.innerHTML = options.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('');
+  const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const models = [...new Map(all.map(renderModelOf).map(m => [m.id, modelById(m.id)?.name || m.name || 'Unknown model'])).entries()].sort((a, b) => byName.compare(a[1], b[1]));
+  if (f.model && models.length) f.model = reelModels().filter(id => models.some(([x]) => x === id)).join('|'); // (a model whose last render is gone)
+  // A chip per model, each its own switch: they come with Sort by model and with the filters, and stay while one is on.
+  const row = $('#reelModels');
+  const picked = reelModels();
+  row.hidden = (models.length < 2 && !picked.length) || !(picked.length || $('#reelSort').value === 'model' || $('#reelFilterToggle').getAttribute('aria-expanded') === 'true');
+  const key = JSON.stringify(models);
+  if (row.dataset.key !== key) {
+    row.dataset.key = key;
+    row.innerHTML = [['', 'All models'], ...models].map(([id, name]) => `<button type="button" class="chip-btn" data-model="${esc(id)}">${esc(name)}</button>`).join('');
   }
-  menu.value = f.model;
-  menu.hidden = models.length < 2 && !f.model;
+  $$('button', row).forEach(b => b.setAttribute('aria-pressed', b.dataset.model ? picked.includes(b.dataset.model) : !picked.length));
   // Menus of what the renders were made with: a workflow, a LoRA, a look. Each shows once there's a choice.
   const menuOf = (id, field, label, pairs) => {
     const items = [...new Map(pairs.filter(([v]) => v).map(([v, name]) => [v, name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -4642,6 +4734,7 @@ $('#reelFilterToggle').addEventListener('click', () => {
   const open = $('#reelFilterToggle').getAttribute('aria-expanded') !== 'true';
   $('#reelFilterToggle').setAttribute('aria-expanded', String(open));
   $('#reelFilters').classList.toggle('filters-open', open);
+  renderReel(); // (the models' row comes and goes with it)
 });
 $('#reelFilterClear').addEventListener('click', () => setReelFilter({ ...REEL_FILTER_NONE, hidden: false, q: '' }));
 $('#reelWhen').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ when: b.dataset.when === reelFilter.when ? '' : b.dataset.when }); });
@@ -5314,7 +5407,12 @@ $('#reelRated').innerHTML = RATINGS.map((name, n) => `<button type="button" clas
 $('#reelRated').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ stars: RATINGS.map((_, n) => String(n)).filter(n => reelFilter.stars.includes(n) !== (n === b.dataset.stars)).join('') }); }); // each star chip is its own switch: any of them, together
 $('#reelSession').addEventListener('click', () => setReelFilter({ session: !reelFilter.session }));
 $('#reelHidden').addEventListener('click', () => setReelFilter({ hidden: !reelFilter.hidden }));
-$('#reelModel').addEventListener('change', e => setReelFilter({ model: e.target.value }));
+$('#reelModels').addEventListener('click', e => {
+  const id = e.target.closest('button')?.dataset.model;
+  if (id === undefined) return;
+  const picked = reelModels();
+  setReelFilter({ model: !id ? '' : (picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id]).join('|') });
+});
 $('#reelFind').addEventListener('input', e => setReelFilter({ q: e.target.value }));
 $('#reelEmpty').addEventListener('click', e => {
   if (!e.target.closest('[data-reel="all"]')) return;
@@ -5381,7 +5479,8 @@ function createTake(index, count, model) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineCard(card, text)));
+    const by = tweakBrain();
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineCard(card, text, by)), by);
   });
   // 🕘 Changes: the list opens over the take (nothing moves), and closes on a pick, a click elsewhere or Esc.
   $('.changes-list', el).addEventListener('click', e => {
@@ -6002,7 +6101,7 @@ async function formRequest({ exact = false, anyBrain = false, coming = null } = 
   // The form and the Brain as they are at this click; the checks that have to wait come after.
   const sees = Boolean((state.image || coming) && !m.noImage);
   const brain = brainForOrder(sees);
-  const read = formRead({ ...formBody(m, theme, motion), ...(brain ? { llmModel: brain } : {}) }, m, coming);
+  const read = formRead({ ...formBody(m, theme, motion), ...(brain ? { llmModel: brain } : {}), kept: structuredClone(writingNow(brain)) }, m, coming);
   if (state.llmOk === false) await loadLlms();
   if (state.llmOk === false) return showError(`Can't reach LM Studio at ${state.settings.lmStudioUrl}. Its local server is off (quitting the LM Studio app turns it off too).`);
   const llm = llmById(brain) || (brain ? null : selectedLlm());
@@ -6224,7 +6323,13 @@ async function addTake() {
 // and runs as soon as that's done, before the next prompt in line.
 const tweaks = [];
 
-function tweakWhenFree(form, run) {
+// The Brain a tweak is written by, and how it writes: those at the moment it's sent, also when it has to wait.
+function tweakBrain() {
+  const id = brainForOrder(Boolean(state.entry?.imageFile));
+  return structuredClone({ ...(id ? { llmModel: id } : {}), kept: writingNow(id) });
+}
+
+function tweakWhenFree(form, run, by = {}) {
   if (!running() && !tweaks.length) return run();
   if (form.classList.contains('lined-up')) return;
   const t = { form, run };
@@ -6232,7 +6337,8 @@ function tweakWhenFree(form, run) {
   form.classList.add('lined-up');
   $('input', form).readOnly = true;
   $('button', form).title = 'Lined up: it runs when what\'s cooking is done';
-  toast('⏳ Tweak lined up: it runs as soon as what\'s cooking is done', false, { label: '✕ Take it out', run: () => dropTweak(t) });
+  const brain = by.llmModel && llmById(by.llmModel);
+  toast(`⏳ Tweak lined up${brain ? ` for 🧠 ${brainDisplayName(brain)}` : ''}: it runs as soon as what's cooking is done`, false, { label: '✕ Take it out', run: () => dropTweak(t) });
   if (!running()) pumpTweaks();
 }
 
@@ -6264,11 +6370,11 @@ async function pumpTweaks() {
   }
 }
 
-async function refineCard(card, instruction) {
+async function refineCard(card, instruction, by = tweakBrain()) {
   if (state.busy || !state.entry?.id || !card.model) return false;
   if (!state.cards.includes(card) || card.interrupted || !versionsOf(card).length) return false; // a lined-up tweak whose take is gone or never finished
   showError('');
-  const llm = selectedLlm();
+  const llm = llmById(by.llmModel) || selectedLlm();
   if (state.entry.imageFile && llm?.vision === false) {
     showError(`${llm.name} is text-only and can't see this take's image. Pick a vision model (👁) in the top bar.`);
     return false;
@@ -6297,6 +6403,7 @@ async function refineCard(card, instruction) {
       instruction,
       currentText: ta.value,
       temperature: Number(state.entry.temperature),
+      ...by,
     }, ev => {
       if (ev.type === 'start') state.runId = ev.runId;
       else if (ev.type === 'status') setStatus(card, `⏳ ${ev.text}`);
@@ -6338,13 +6445,13 @@ async function refineCard(card, instruction) {
 
 // Tweak all takes: the same change for every take on the stage, one after the other (each its own refine, so each
 // gets a new version and its own auto-render). ■ Stop or a failure ends it; takes already refined keep it.
-async function refineAll(instruction) {
+async function refineAll(instruction, by = tweakBrain()) {
   const cards = state.cards.filter(c => c.model && !c.interrupted && versionsOf(c).length);
   if (!cards.length) return false;
   await flushEdits();
   let done = 0;
   for (const card of cards) {
-    if (!(await refineCard(card, instruction))) break;
+    if (!(await refineCard(card, instruction, by))) break;
     done++;
   }
   if (done === cards.length) announce(`All ${done} takes refined: ${instruction}`);
@@ -9861,6 +9968,7 @@ function pickWorkflow(modelId, id, { syncTakes = true } = {}) {
   const previous = flows.find(f => f.id === activeWorkflowId(modelId));
   if (modelId === state.modelId && picked && usesPlaceAndPerson(currentModel(), previous?.imageSlots) !== usesPlaceAndPerson(currentModel(), picked.imageSlots)) setSheet('');
   if (picked) saved.set(`wf.${modelId}`, id); // another model's workflow applies to these takes only
+  if (picked && modelId === state.modelId) rememberModel();
   if (syncTakes) state.cards.forEach(c => { if (c.model?.id === modelId && c.rb) setTakeWorkflow(c, id); });
   if (modelId === state.modelId) renderWorkflowPicker();
   if (state.entry) renderSharedBar(state.entry, !state.entry.id);
@@ -11386,6 +11494,14 @@ function setBatchPick(value) {
   renderBatch();
 }
 $('#batchPick').addEventListener('change', e => setBatchPick(e.target.value));
+// Beside Create's button: one click and the next Create makes just the takes above. The batch itself stays saved.
+$('#batchOff').addEventListener('click', () => {
+  const was = state.batchPick;
+  const name = $('#batchOff').dataset.name;
+  setBatchPick('');
+  $('#generateBtn').focus();
+  toast(`${name} is off${running() ? ' for what you make next' : ''}`, false, { label: '↶ Turn it back on', run: () => setBatchPick(was) });
+});
 $('#batchAdd').addEventListener('click', () => {
   const list = batches();
   let n = list.length + 1;
@@ -12756,6 +12872,11 @@ function updateGenerateLabel() {
     : list.length && !state.busy && !run ? `🎞 ${list.length > 1 ? `${list.length} batches · ${total} ${outputWord(total)}` : batchLine(list[0])}` : '';
   $('#genCost').hidden = !cost;
   $('#genCost').textContent = cost;
+  const batchWord = plan ? plan.name : list.length > 1 ? `All ${list.length} batches` : list.length ? `“${cut(list[0].name, 24)}”` : '';
+  $('#batchOff').hidden = !batchWord;
+  $('#batchOff').dataset.name = batchWord;
+  $('#batchOff').textContent = `✕ Turn off ${plan ? 'the test' : list.length > 1 ? 'the batches' : 'the batch'}`;
+  $('#batchOff').title = `${batchWord} runs when you press the button below. Turn it off to make just the takes above; it stays saved on Batches`;
   renderCreationProgress();
 }
 
@@ -16054,18 +16175,19 @@ async function runTool(call) {
 
 // ---------- making room: a long chat folds into a progress note ----------
 // How much the Brain can take: the room it was loaded with (LM Studio), minus the answer it may write, minus what
-// the server adds every turn (instructions ≈ 1k, the state ≤ 2.3k, the tools ≈ 7k tokens). 4 characters ≈ 1 token.
-const SERVER_TOKENS = 10500;
+// the server adds every turn (instructions ≈ 3k, the state ≤ 2.3k, the tools ≈ 9k tokens). 4 characters ≈ 1 token.
+const SERVER_TOKENS = 14000;
 const IMAGE_TOKENS = 800;
 const FOLD_AT = 0.55; // of the room: fold before it's tight, not when it is
-const OVERFLOW = /context length|tokens to keep|context window|too many tokens|exceeds? the (?:model'?s? )?context/i; // LM Studio's "doesn't fit"
+const OVERFLOW = /context length|tokens to keep|context window|too many tokens|exceeds? the (?:model'?s? |available )?context/i; // LM Studio's "doesn't fit"
 function messageTokens(m) {
   if (!Array.isArray(m.content)) return Math.ceil(JSON.stringify(m).length / 4);
   return m.content.reduce((n, p) => n + (p.type === 'image_url' ? IMAGE_TOKENS : Math.ceil((p.text || '').length / 4)), 8);
 }
 function chatRoom() {
-  const llm = selectedLlm();
-  const ctx = llm?.cloud ? 120000 : llm?.contextLength || llm?.contextLoaded || Math.min(llm?.context || 8192, 16384); // loaded size unknown: LM Studio's usual default, no more
+  const llm = (as.busy && llmById(as.brainId)) || selectedLlm();
+  // (A Brain with no context length of its own saved is loaded with what the chat needs, so it counts as having that.)
+  const ctx = llm?.cloud ? 120000 : llm?.contextLength || Math.max(llm?.contextLoaded || 0, Math.min(llm?.context || 8192, 32768));
   const answer = Math.min(Math.max(Number(state.settings?.maxTokens) || 4096, 2048), Math.floor(ctx / 4)); // (a Max tokens above the context can't all be used)
   return Math.max(2000, ctx - answer - SERVER_TOKENS - 1000);
 }
@@ -16106,7 +16228,7 @@ async function foldChat({ force = false, brain = true } = {}) {
   const asked = first?.fold ? first.asked : first?.role === 'user' && !first.auto && typeof first.content === 'string' ? first.content.slice(0, 600) : '';
   as.live = { text: '', thinking: false, status: '🗜 Making room: folding earlier steps into a note…' };
   renderAssistantLog();
-  const r = await api('/api/assistant/fold', { method: 'POST', body: { messages: old.filter(m => !m.note).map(noPictures), plan: as.plan } }).catch(() => null);
+  const r = await api('/api/assistant/fold', { method: 'POST', body: { messages: old.filter(m => !m.note).map(noPictures), plan: as.plan, ...(as.brainId ? { llmModel: as.brainId } : {}) } }).catch(() => null);
   as.live = null;
   const note = r?.note?.trim() || foldFallback(old);
   // The app's own record of what the tools reported goes with the note: a fact the Brain's note can't lose
@@ -16142,6 +16264,7 @@ function wireMessages() {
 
 async function askAssistant(text, pictures = []) {
   if (as.busy || (!text.trim() && !pictures.length)) return;
+  const brainId = as.brainId = brainForOrder(pictures.length > 0); // the one in the top bar now, whatever is loaded or picked while it answers
   const words = text.trim() || (pictures.length > 1 ? 'Here are some pictures.' : 'Here is a picture.');
   as.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text: words }, ...pictures.map(url => ({ type: 'image_url', image_url: { url } }))] : words });
   as.busy = true;
@@ -16160,7 +16283,7 @@ async function askAssistant(text, pictures = []) {
       as.live = { text: '', thinking: false, status: '' };
       renderAssistantLog();
       as.controller = new AbortController();
-      await streamApi('/api/assistant', { messages: wireMessages(), state: assistantState(), tools: assistantTools(), plan: as.plan }, ev => {
+      await streamApi('/api/assistant', { messages: wireMessages(), state: assistantState(), tools: assistantTools(), plan: as.plan, ...(brainId ? { llmModel: brainId } : {}) }, ev => {
         if (ev.type === 'delta') { as.live.text = ev.text; as.live.thinking = ev.thinking; updateLiveBubble(); }
         else if (ev.type === 'status') { as.live.status = ev.text; updateLiveBubble(); }
         else if (ev.type === 'done') done = ev;
@@ -16168,8 +16291,14 @@ async function askAssistant(text, pictures = []) {
       }, as.controller.signal);
       as.live = null;
       if (failed && !retried && OVERFLOW.test(failed) && !as.stopped && (await foldChat({ force: true }))) { retried = true; round--; continue; }
-      if (failed) throw new Error(failed);
-      if (!done) break;
+      if (failed) {
+        const name = llmById(brainId)?.name || 'This Brain';
+        throw new Error(OVERFLOW.test(failed) ? `${name} doesn't have enough room (context length) for the assistant, which needs about 20,000 tokens. On Brains, set its Context length to Automatic or 32,768, or pick another Brain in the top bar.` : failed);
+      }
+      if (!done) {
+        if (as.stopped) break;
+        throw new Error('The answer broke off before it was finished. Ask again; if it keeps happening, pick another Brain in the top bar.');
+      }
       const calls = done.toolCalls || [];
       as.messages.push({ role: 'assistant', content: done.text || '', ...(calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } })) } : {}) });
       renderAssistantLog();
@@ -16215,6 +16344,7 @@ async function askAssistant(text, pictures = []) {
   as.live = null;
   as.running = null;
   as.busy = false;
+  loadLlms(); // it may have loaded a Brain, or found LM Studio gone
   syncAssistantBusy();
   renderAssistantLog();
   saveChat();
@@ -16485,15 +16615,14 @@ $('#asAttach').addEventListener('click', e => {
   as.attach.splice(Number(b.dataset.drop), 1);
   renderAttachments();
 });
-for (const ev of ['dragenter', 'dragover']) $('.as-compose').addEventListener(ev, e => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); $('.as-compose').classList.add('drop'); } });
+for (const ev of ['dragenter', 'dragover']) $('.as-compose').addEventListener(ev, e => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); endDrag(); $('.as-compose').classList.add('drop'); } });
 $('.as-compose').addEventListener('dragleave', () => $('.as-compose').classList.remove('drop'));
 $('.as-compose').addEventListener('drop', e => {
   $('.as-compose').classList.remove('drop');
   if (!hasFiles(e)) return;
   e.preventDefault();
   e.stopPropagation();
-  dragDepth = 0;
-  $('#dropOverlay').hidden = true;
+  endDrag();
   attachPictures(e.dataTransfer.files);
 });
 
@@ -17448,7 +17577,7 @@ async function loadModels() {
     const chain = saved.get('chain', null);
     state.batchPick = String(saved.get('batchPick', '') || '');
     if (chain && Array.isArray(chain.steps)) state.chain = { steps: chain.steps.filter(x => x && typeof x === 'object'), renders: clampInt(chain.renders ?? 1, 1, 4), recipeId: chain.recipeId || null };
-    selectModel(saved.get('modelId', null));
+    selectModel(lastModelId());
     renderModelList();
     setVariations(saved.get('variations', 1));
     renderLooks();
@@ -17482,6 +17611,7 @@ async function loadModels() {
     history.replaceState(null, '', `#${VIEWS.find(v => isView(v))}`);
     requestAnimationFrame(sizeTheme);
     state.booted = true;
+    if (!state.settings.lastModel) rememberModel(); // (the first start with a version that keeps it)
     openFilesIfAsked(); // a set-up that just finished: the model files come next
   } catch (err) {
     showError(`Could not start: ${friendly(err)}`);

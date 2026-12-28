@@ -8,7 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
 import { MAX_BODY, CSP, PRIVATE, LOOPBACK_ADDRESS, readBody, sendJson, serveFile, isTrustedRequest, openStream, runs } from './lib/http.js';
-import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, autoRoom, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
+import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, MAX_AUTO_ROOM, autoRoom, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
@@ -71,6 +71,13 @@ async function prepareLlm(settings, requested, needsVision) {
   return { ...info, systemPrompt: notes.systemPrompt || '', thinking: notes.thinking || settings.thinking, thinkOff: notes.thinkOff || null };
 }
 
+// A prompt that waited in line keeps the Thinking level its Brain had at the click (kept.brain names that Brain: a
+// Brain test sends the same request to others, which keep their own).
+function keepThinking(llm, kept) {
+  if (kept?.brain?.id === llm.id && store.THINKING_LEVELS.includes(kept.brain.thinking)) llm.thinking = kept.brain.thinking;
+  return llm;
+}
+
 // Opens the event stream and tells the UI which LLM is working and whether it still has to load.
 async function startStream(res, settings, info, count, hasImage) {
   const stream = openStream(res);
@@ -90,12 +97,13 @@ async function startStream(res, settings, info, count, hasImage) {
 // said in the stream's status line. The Brain's facts are refreshed in place (its room, for the fit check), except
 // `loaded`, which the first call sets, so the run's record knows the Brain was cold. A failure here isn't the
 // end: the call itself says what's wrong with LM Studio. Returns the seconds the load took, or null.
-async function loadBrain(settings, llm, stream) {
+// need: about how many tokens the request takes, for one that needs more room than usual (the assistant's).
+async function loadBrain(settings, llm, stream, { need = 0 } = {}) {
   if (llm.cloud) return null;
   const t0 = Date.now();
   const status = text => stream.send({ type: 'status', text });
   if (llm.loaded === false) status(`Loading ${llm.name} into memory…`);
-  const out = await withGpu('brain', settings, { signal: stream.signal, onStatus: status }, () => ensureAlone(settings, llm, status));
+  const out = await withGpu('brain', settings, { signal: stream.signal, onStatus: status }, () => ensureAlone(settings, llm, status, need));
   if (out?.llm) Object.assign(llm, { ...out.llm, loaded: llm.loaded });
   return out?.loaded ? secondsSince(t0) : null;
 }
@@ -115,20 +123,33 @@ function sampling(settings, temperature, llm) {
   return opts;
 }
 
+// Brains that LM Studio couldn't load with a bigger room (not enough memory): id → the room that didn't fit. They
+// aren't loaded again and again in the hope that it does.
+const roomTooBig = new Map();
+
 // Does the loading for loadBrain, remembering rooms in the Brains' notes.
-async function ensureAlone(settings, llm, onStatus = () => {}) {
+async function ensureAlone(settings, llm, onStatus = () => {}, need = 0) {
   const note = (await store.getBrainNotes())[llm.id] || {};
   const remember = (id, room) => (room ? store.noteBrain(id, { room }).catch(() => {}) : null);
   llm.contextLength = note.contextLength || null;
+  // The room for a big request is asked for in the same load, so a cold Brain isn't loaded twice.
+  let floor = Math.max(MIN_ROOM, need > MIN_ROOM ? ROOM_SIZES.find(r => r >= need) || MAX_AUTO_ROOM : 0);
+  if (floor > MIN_ROOM && floor >= (roomTooBig.get(llm.id) || Infinity)) floor = MIN_ROOM;
   const out = await loadAlone(settings.lmStudioUrl, llm.id, {
-    contextLength: note.contextLength || autoRoom(note.room), floor: note.contextLength ? null : MIN_ROOM,
+    contextLength: note.contextLength || autoRoom(note.room), floor: note.contextLength ? null : floor,
     onUnload: remember, onStatus,
-  }).catch(err => {
+  }).catch(async err => {
     // Don't let a chat request silently load the default after a fixed size failed.
     if (note.contextLength) throw store.httpError(isOutOfMemory(err) ? 507 : 502, `Couldn't load ${llm.name} with ${note.contextLength.toLocaleString('en-US')} tokens. Try a smaller context length or Automatic on Brains. ${err.message}`);
     if (isOutOfMemory(err)) throw memoryError(err);
+    if (err.status === 404) throw store.httpError(404, `LM Studio doesn't have the Brain “${llm.name}” any more. Pick another one in the top bar.`);
+    // Not loaded: said here. A request sent anyway could be answered by whichever Brain is in memory, not the one picked.
+    const now = (await listLlms(settings.lmStudioUrl).catch(() => [])).find(m => m.id === llm.id);
+    if (now?.loaded === false) throw store.httpError(502, /couldn't load/.test(err.message) ? err.message : `LM Studio couldn't load ${llm.name}: ${err.message}`);
     return null;
   });
+  if (floor > MIN_ROOM && out && !out.loaded) await remember(llm.id, out.llm.contextLoaded); // (loaded with enough already: kept, not shrunk back to the room noted before)
+  if (floor > MIN_ROOM && out?.loaded && out.llm.contextLoaded < Math.min(floor, out.llm.context || floor)) roomTooBig.set(llm.id, floor);
   if (note.contextLength && out?.llm.contextLoaded && out.llm.contextLoaded !== note.contextLength) {
     throw store.httpError(502, `LM Studio loaded ${llm.name} with ${out.llm.contextLoaded} tokens instead of the saved ${note.contextLength}. Choose another context length or Automatic on Brains.`);
   }
@@ -158,7 +179,7 @@ async function complete(settings, llm, body, options) {
     } catch (err) {
       // The model process died mid-request (LM Studio says "terminated"): loaded again (with the step size a
       // picture needs) and asked once more, so a crash costs a few seconds, not the take.
-      if (options.signal?.aborted || !/terminated|crashed|exited unexpectedly|model.*(?:unloaded|not loaded)/i.test(err.message || '')) throw err;
+      if (options.signal?.aborted || !/terminated|crashed|exited unexpectedly|engine protocol.*fetch failed|model.*(?:unloaded|not loaded)/i.test(err.message || '')) throw err;
       console.warn(`[brain] ${llm.name} stopped (${err.message}): loading it again and asking once more`);
       options.onStatus?.(`${llm.name} stopped in LM Studio. Loading it again and asking once more…`);
       await ensureAlone(settings, llm, options.onStatus);
@@ -446,7 +467,7 @@ function chainRef(c) {
 
 async function generate(req, res) {
   let body = await readBody(req);
-  const settings = await store.getSettings();
+  const settings = store.withKept(await store.getSettings(), body.kept);
   // ＋ Add a take: one more take for a saved set, from everything that set was made with (its words, picture,
   // look, line, dials), different from the takes it has.
   const set = body.entryId ? await store.getHistory(String(body.entryId)) : null;
@@ -480,7 +501,7 @@ async function generate(req, res) {
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
   if (body.manual === true || model.fixedPrompt) return saveManual(res, { model, params, imageFile, images, video, source, chain, batch });
 
-  const llm = await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl));
+  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
   if (llm.vision === false && brainVideo) brainVideo.sheetDataUrl = null; // a text-only Brain goes by the theme alone
   const seesImages = Boolean(imageDataUrl || brainVideo?.sheetDataUrl);
   const llmModel = llm.id;
@@ -600,7 +621,7 @@ async function saveManual(res, { model, params, imageFile, images = [], video, s
 
 async function refine(req, res) {
   const body = await readBody(req);
-  const settings = await store.getSettings();
+  const settings = store.withKept(await store.getSettings(), body.kept);
   const entry = await store.getHistory(body.historyId || '');
   if (!entry) throw store.httpError(404, 'That result is no longer in history.');
   const variation = entry.variations[body.index];
@@ -618,7 +639,7 @@ async function refine(req, res) {
   const extraImages = [];
   for (const f of entry.images || []) extraImages.push(f ? await store.readImageDataUrl(f).catch(() => null) : null);
   const brainVideo = model.motionVideo ? await videoForBrain(entry.video) : null;
-  const llm = await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl));
+  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
   if (llm.vision === false && brainVideo) brainVideo.sheetDataUrl = null;
   const seesImages = Boolean(imageDataUrl || brainVideo?.sheetDataUrl);
   const llmModel = llm.id;
@@ -718,16 +739,22 @@ async function surprise(req, res) {
 async function assistantChat(req, res) {
   const body = await readBody(req);
   const settings = await store.getSettings();
-  const chat = assistant.cleanMessages(body.messages);
-  const llm = await prepareLlm(settings, body.llmModel, assistant.hasImages(chat)); // looking at images needs a 👁 Brain
+  let chat = assistant.cleanMessages(body.messages);
+  // Looking at images needs a 👁 Brain. Pictures from earlier in the chat don't stop one that can't see: it's told
+  // they were there.
+  const llm = await prepareLlm(settings, body.llmModel, assistant.hasImages(assistant.sinceRequest(chat)));
+  if (llm.vision === false) chat = assistant.withoutPictures(chat);
   const plan = assistant.cleanPlan(body.plan); // its to-do list for the task in hand, pinned into the instructions
   const system = assistant.systemPrompt(body.state, { rendersDir: folders.tidy(store.RENDERS_DIR), computer: settings.assistantComputer, plan });
   const tools = assistant.cleanTools(body.tools);
   const stream = openStream(res);
   stream.send({ type: 'start', runId: stream.runId, llmName: llm.name });
-  await loadBrain(settings, llm, stream);
   try {
     const maxTokens = Math.max(settings.maxTokens, 2048);
+    // Its instructions and tools alone are about 14,000 tokens: in the room a Brain usually gets (16,384) there is
+    // next to none left for the chat and the answer. So it's loaded with what this turn needs.
+    const need = estimateTokens([{ content: system }, { content: JSON.stringify(tools) }, ...chat, ...chat.filter(m => m.tool_calls).map(m => ({ content: JSON.stringify(m.tool_calls) }))]) + brainPromptTokens(llm) + Math.min(maxTokens, 4096);
+    await loadBrain(settings, llm, stream, { need });
     // inWriting: the tools described in the instructions (see assistant.toolsText) instead of sent as tools.
     const ask = inWriting => complete(settings, llm, {
       model: llm.id,

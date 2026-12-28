@@ -98,6 +98,7 @@ const steps = {
     await open(`${DEMO}/#gallery`);
     await pictures(210);
     await js(`document.querySelector('#reelFilterToggle[aria-expanded="false"]')?.click(); 1`);
+    for (const id of ['krea2-raw', 'ltx-2-3']) await js(`document.querySelector('#reelModels [data-model="${id}"]').click(); 1`); // two models picked
     await js(`document.querySelectorAll('#reelGrid .rtile')[2].click(); document.querySelector('#lbClose').click(); document.activeElement.blur(); 1`);
     await sleep(1800); await shot('gallery');
   },

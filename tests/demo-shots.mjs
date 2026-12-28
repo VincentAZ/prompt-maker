@@ -59,10 +59,10 @@ for (const [i, name] of pics.entries()) {
   history.unshift({ id, createdAt, favorite: false, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: titles[i], llmModel: 'mock/vision-8b', llmName: 'Mock Vision 8B', variations: [{ versions: [{ text: '', instruction: null, createdAt, llmModel: 'mock/vision-8b', llmName: 'Mock Vision 8B' }], renders: [{ id: randomUUID(), seed: 0, files: [{ file, kind: 'image', name: file }], rating: [3, 4, 0, 1, 2, 3, 2, 1, 4][i], count: 1, seedMode: 'random', overrides: {}, createdAt }] }] });
 }
 // Approved sample videos only: no source prompts or personal file names.
-for (const [name, title] of [['film-fisherman', 'Fisherman at the harbor'], ['wan-fisherman-moves', 'A moment on the dock'], ['ltx-woman-pier', 'An evening by the sea']]) {
+for (const [name, title, modelId, modelName] of [['film-fisherman', 'Fisherman at the harbor', 'joined', 'Sample video'], ['wan-fisherman-moves', 'A moment on the dock', 'wan-animate-2', 'Wan Animate 2'], ['ltx-woman-pier', 'An evening by the sea', 'ltx-2-3', 'LTX 2.3']]) {
   const id = randomUUID(), renderId = randomUUID(), file = `${renderId}_0.mp4`, createdAt = new Date(t += 3600e3).toISOString();
   await fs.copyFile(path.join(ROOT, 'docs/renders', `${name}.mp4`), path.join(demo, 'renders', file));
-  history.unshift({ id, createdAt, modelId: 'joined', modelName: 'Sample video', modelKind: 'video', theme: title, variations: [{ versions: [{ text: '', createdAt }], renders: [{ id: renderId, seed: 0, createdAt, files: [{ file, kind: 'video', name: file }] }] }] });
+  history.unshift({ id, createdAt, modelId, modelName, modelKind: 'video', theme: title, variations: [{ versions: [{ text: '', createdAt }], renders: [{ id: renderId, seed: 0, createdAt, files: [{ file, kind: 'video', name: file }] }] }] });
 }
 await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(history, null, 2));
 

@@ -10,6 +10,7 @@ button { font-weight: 500; }
 .btn, .chip-btn { border-radius: 7px; font-weight: 500; box-shadow: none; }
 .btn { background: var(--panel); }
 .btn:hover:not(:disabled), .chip-btn:hover:not(:disabled) { background: var(--panel-3); border-color: var(--line-2); transform: none; }
+.chip-btn[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--m) 30%, var(--panel-2)); border-color: var(--m); } /* one just picked still looks picked under the mouse */
 .btn.primary, .btn-generate { background: var(--hot); color: var(--on-media); border-color: var(--hot); }
 .btn.primary:hover:not(:disabled), .btn-generate:hover:not(:disabled) { background: var(--hot-hover); box-shadow: none; }
 .btn.danger { color: var(--danger); }

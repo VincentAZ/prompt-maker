@@ -65,6 +65,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.106.0 — Runs that keep what you picked, and an assistant that says what's wrong.** Every take and tweak in line keeps its own **Brain**, picture, prompt sets and settings from the moment you clicked, and a Brain that can't load is reported instead of another one writing in its place. The **Assistant** loads its Brain with the room it needs, and tells you when something fails instead of going quiet.
+
+Also: **drag a picture straight onto the Add an image box**, or anywhere on Create. In the **Library**, **Sort by model** now lets you pick one or more models to show ([see it](docs/screenshots/gallery.jpg)). **✕ Turn off the batch** sits right above the Create button. And Prompt Maker opens on the model you used last.
+
 **1.105.0 — Try the standalone picture preview.** Write an idea, watch the local Brain turn it into a prompt, and see Z-Image Turbo draw it. Open the result in **Library** to repeat the recipe or change its prompt, size or seed. The preview has its own Library and runs without LM Studio or ComfyUI. The regular studio and its launchers keep working as before. [See setup](docs/screenshots/standalone-setup.png) · [See Create](docs/screenshots/standalone-create.png).
 
 **1.104.0 — Start a run from the Library.** Choose a model and click **Create** to run the idea or exact prompt already loaded on Create. Keep browsing, or tick **Take me back to Create**. The top bar shows **✍️ Writing** with the current take when nothing is rendering. Click it to see the prompt as it comes in.

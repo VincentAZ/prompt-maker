@@ -205,6 +205,7 @@ export function startMock(port) {
   let server;
   let overflowed = false; // "overflow once": the chat doesn't fit, once
   const crashed = new Set(); // the CRASHTEST requests that already died once
+  const wontLoad = new Set(); // Brains whose load fails (set by a test)
   let lostTemp = null; // "TEMPTEST": LM Studio's scratch folder is gone, until the app puts it back (set by the test)
 
   const handler = async (req, res) => {
@@ -227,6 +228,7 @@ export function startMock(port) {
       }
       const m = MODELS.find(x => x.key === body.model);
       if (!m) return json(404, { error: { type: 'model_not_found', message: `Model ${body.model} not found in downloaded models` } });
+      if (wontLoad.has(body.model)) return json(500, { error: { message: 'Failed to load model: the engine stopped' } });
       if (body.model === 'mock/tiny-room' && body.context_length === 31000) return json(400, { error: { message: 'Not enough memory to load model' } });
       const id = `${m.key}${m.loaded_instances?.length ? `:${m.loaded_instances.length + 1}` : ''}`;
       (m.loaded_instances ||= []).push({ id, config: { context_length: body.context_length || DEFAULT_ROOM[m.key], physical_batch_size: body.physical_batch_size || 512 } });
@@ -390,6 +392,7 @@ export function startMock(port) {
   return {
     log,
     loseTemp: dir => { lostTemp = dir; },
+    failLoad: (key, on = true) => { if (on) wontLoad.add(key); else wontLoad.delete(key); },
     resetLoaded, loadedKeys, roomOf, batchOf, setBatch,
     start: listen,
     stop: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }),
