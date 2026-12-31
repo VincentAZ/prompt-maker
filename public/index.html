@@ -100,6 +100,7 @@
     </div>
   </header>
 
+  <div id="newVersion" class="new-version" role="status" data-not-assistant hidden><span><b></b> This window still shows the one before.</span><button type="button" class="btn small primary" id="newVersionGo">↻ Reload</button><button type="button" class="icon-btn" id="newVersionLater" aria-label="Later" title="Later">✕</button></div>
   <div id="banner" class="banner" role="alert" hidden>
     <span class="banner-ico">🔌</span>
     <span id="bannerText"><b id="bannerTitle">LM Studio's server is off.</b> <span class="long" id="bannerLong"></span></span>
@@ -978,6 +979,7 @@
           <div class="row">
             <button type="button" class="btn small" id="updCheck">Check for a newer version</button>
             <button type="button" class="btn small primary" id="updGo" hidden>⬆ Update now</button>
+            <button type="button" class="btn primary" id="updReload" hidden>↻ Reload</button>
             <button type="button" class="btn small primary" id="updRestart" hidden>↻ Restart Prompt Maker</button>
             <a class="btn small" id="updPage" href="#" target="_blank" rel="noopener" hidden>Open the downloads page</a>
           </div>

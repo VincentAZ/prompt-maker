@@ -8325,6 +8325,18 @@ esac
     eq(st.how, 'git', 'the server knows the kind of copy');
     eq(st.running, st.current, 'the running version is the one on disk');
     eq(st.stale, false, 'so nothing is stale');
+    // Updated while this window was open: it says so, and reloads on a click.
+    assert(!(await visible('#newVersion')) && !(await visible('#updReload')), 'nothing to reload for');
+    await js(`(() => { const real = window.fetch; window.fetch = async (...a) => { const r = await real(...a); if (String(a[0]).startsWith('/api/')) Object.defineProperty(r, 'headers', { value: new Headers({ 'X-Prompt-Maker': '99.1.0 (abcdef0)' }) }); return r; }; window.stillOld = true; window.dispatchEvent(new Event('focus')); })()`);
+    await waitFor('!document.querySelector("#newVersion").hidden', 'a newer one runs');
+    assert((await text('#newVersion')).includes('Prompt Maker 99.1.0 is in'), await text('#newVersion'));
+    assert((await text('#updNow')).includes('this window still shows') && await visible('#updReload'), `Updates says so too: ${await text('#updNow')}`);
+    await shot('new-version');
+    await click('#newVersionLater');
+    assert(!(await visible('#newVersion')) && (await text('#studioVersion')).includes('reload for 99.1.0'), 'later: it stays by the version');
+    await js('document.querySelector("#studioVersion button").click()');
+    await waitFor('!window.stillOld && document.readyState === "complete" && !!document.querySelector("#studioVersion").textContent', 'the page is loaded again', 15000);
+    assert(!(await visible('#newVersion')), 'and is the new one');
     await click('.tabs button[data-view="create"]');
   });
 

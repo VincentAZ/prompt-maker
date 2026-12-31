@@ -3456,6 +3456,7 @@ setInterval(purgeOld, 12 * 60 * 60 * 1000).unref(); // (Recently deleted: what h
 if ((await store.getWindowPrefs().catch(() => null))?.scrub) watchWindow(); // a 🗑 Delete everything whose window was still open when Prompt Maker stopped
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Prompt-Maker', VERSION); // (a window that was open before an update sees that it is an old one)
   try {
     await route(req, res);
   } catch (err) {

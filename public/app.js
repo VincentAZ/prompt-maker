@@ -223,10 +223,42 @@ async function api(path, { method = 'GET', body } = {}) {
   } finally {
     if (wipes) wipeWatch.pending--;
   }
+  noteVersion(res.headers.get('X-Prompt-Maker'));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `${res.status} ${res.statusText}`), { status: res.status }, data.missing ? { missing: data.missing } : {});
   return data;
 }
+
+// Prompt Maker was updated while this window was open: the new one runs, and the window still shows the old one until it
+// is loaded again. It says so, and does it on a click (never by itself: you may be in the middle of something).
+const runs = { first: '', now: '', later: '' };
+function noteVersion(version) {
+  if (!version) return;
+  runs.first ||= version;
+  if (version === runs.now) return;
+  runs.now = version;
+  showNewVersion();
+}
+const shortVersion = v => v.split(' ')[0];
+function showNewVersion() {
+  const old = runs.now !== runs.first, name = shortVersion(runs.now), changed = name !== shortVersion(runs.first);
+  $('#newVersion').hidden = !old || runs.later === runs.now;
+  $('#newVersion b').textContent = changed ? `Prompt Maker ${name} is in.` : 'Prompt Maker was updated.';
+  if (old) $('#studioVersion').replaceChildren(`Version ${shortVersion(runs.first)} · `, Object.assign(document.createElement('button'), { type: 'button', textContent: changed ? `reload for ${name}` : 'reload for the newest', onclick: reloadForNew }));
+  else $('#studioVersion').textContent = `Version ${runs.first}`;
+  renderUpdate();
+}
+async function reloadForNew() {
+  if (state.busy || line.orders.length || jobs.current) return toast(`${jobs.current ? 'A job is running' : 'A prompt is being written'}. Reload when it’s done.`, true);
+  if (!(await flushEdits())) return toast('An edit to a prompt isn’t saved yet. Save it first, then reload.', true);
+  location.reload();
+}
+$('#newVersionGo').addEventListener('click', reloadForNew);
+$('#newVersionLater').addEventListener('click', () => { runs.later = runs.now; $('#newVersion').hidden = true; });
+// (A window that only stands open asks nothing by itself: so it looks when you come back to it, and once a minute.)
+const lookForNew = () => { if (!document.hidden && runs.first && runs.now === runs.first && !state.appDown) api('/api/update').catch(() => {}); };
+window.addEventListener('focus', lookForNew);
+setInterval(lookForNew, 60_000);
 
 // POSTs and reads the server's newline-delimited JSON event stream.
 // Without a body it's a GET (following something already running).
@@ -9589,6 +9621,9 @@ function renderUpdate(info = upd.info) {
   // Services says so too: its rows come from the code that runs, which may not know the newer page's buttons.
   $('#svcStale').hidden = !info.stale;
   $('#svcStale span').textContent = info.stale ? `Prompt Maker ${info.current} is installed, but ${info.running} is still running, so what's below is what ${info.running} knows. Restart to use the new one.` : '';
+  const old = runs.now !== runs.first;
+  $('#updReload').hidden = !old || Boolean(info.stale);
+  if (old && !info.stale) now.textContent = `Prompt Maker ${shortVersion(runs.now)} is in, but this window still shows ${shortVersion(runs.first)}. Reload it to use the new one.`;
   const oneClick = info.how === 'git' || (packaged(info.how) && info.asset); // else the downloads page
   $('#updGo').hidden = !(info.newer && oneClick);
   $('#updGo').textContent = info.updated ? '✓ Updated' : `⬆ Update to ${info.latest || 'the newest'}`;
@@ -9609,6 +9644,7 @@ async function loadUpdateStatus() {
     toast(`↻ Prompt Maker ${st.current} is installed, but ${st.running} is still running. Restart it in Settings → Updates.`, true);
   }
 }
+$('#updReload').addEventListener('click', reloadForNew);
 $('#updCheck').addEventListener('click', async () => {
   const b = $('#updCheck');
   b.disabled = true;
@@ -10840,6 +10876,7 @@ function renderSettings() {
   $('#sDataDir').textContent = s.dataDir ? `📁 Your data lives in ${s.dataDir}` : '';
   $('#sVersion').textContent = s.version ? `Prompt Maker ${s.version}` : '';
   $('#studioVersion').textContent = s.version ? `Version ${s.version}` : '';
+  if (runs.now !== runs.first) showNewVersion();
   $('#sTestResult').hidden = true;
   setSettingsDirty(false);
 }

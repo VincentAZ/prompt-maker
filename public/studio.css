@@ -233,6 +233,10 @@ body.as-open:not(.as-over) main { margin-left: var(--sidebar-w); }
 .as-msg.user { background: var(--panel-3); }
 .as-msg, .as-bubble { color: var(--text); }
 .as-empty { color: var(--muted); }
+/* A newer Prompt Maker runs than the one this window shows. */
+.new-version { position: fixed; z-index: 60; bottom: 22px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 10px 10px 20px; border: 1px solid var(--hot); border-radius: 14px; background: var(--panel-solid, var(--panel)); color: var(--text); box-shadow: var(--shadow); font-size: 14.5px; }
+.new-version .btn { white-space: nowrap; }
+.studio-version button { padding: 0; border: 0; background: none; color: var(--hot); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .toast { background: var(--panel); color: var(--text); border-color: var(--line-2); box-shadow: var(--shadow); }
 @media (min-width: 901px) {
   body:not(.narrow) .create { height: calc(100dvh - var(--topbar-h, 68px) - var(--banner-h, 0px) - var(--create-chrome-h, 182px)); min-height: 360px; }

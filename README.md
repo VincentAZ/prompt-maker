@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.120.1 — An open window says when it's old.** After an update, a window that was still open went on showing the old version without a word. Now it says that the new one is in, with **↻ Reload**. (The first time: press **Ctrl+R** in the window yourself.)
+
 **1.120.0 — Voices & sound, with ElevenLabs.** Connect your ElevenLabs account and make **speech** in thousands of studio voices, **sound effects** from a description, and **music** as long as you need it. You see about what it costs before you click. Make a few takes, listen, and star the best; everything stays in **Your sounds**. The free voices on your own computer are still there, on the same page. [How it works](docs/guide.md#voices). Restart Prompt Maker once after updating.
 
 **1.119.0 — Deleted the wrong one? Bring it back.** Pictures, videos, prompts and folders you delete now wait in **🗑 Recently deleted** for 30 days, and come back to where they were. An **edit to a prompt** is kept too, when a save fails or the page reloads before you saved it. In the **Library** the pictures fill each row from side to side, whatever their shape. [How it works](docs/guide.md#recently-deleted). Restart Prompt Maker once after updating.
