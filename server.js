@@ -467,6 +467,7 @@ function chainRef(c) {
   if (!c || typeof c !== 'object' || !/^[\w-]{1,64}$/.test(c.runId || '')) return null;
   const step = Math.min(9, Math.max(0, Math.round(Number(c.step) || 0)));
   const ref = { runId: c.runId, step };
+  if (step === 0 && 'into' in c) ref.into = typeof c.into === 'string' && /^[\w-]{1,64}$/.test(c.into) ? c.into : null; // its Library folder
   if (step === 0 && Array.isArray(c.steps) && c.steps.length > 1) ref.steps = c.steps.slice(0, 10).map((s, i) => store.normalizeStep(s, i));
   return ref;
 }
@@ -2024,9 +2025,10 @@ async function renderTake(req, res) {
   const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true || body.seed?.mode === 'random' }); // 🎲 New each render (a take's own choice, or Render again) is new whatever the workflow's own seed is set to
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
   // 🎨 Render again (Library): the new render joins the folder of the one it was made again from.
-  // So does one made by changing the pose, sketch or scene behind a picture.
-  const like = fromRender || entry.changedFrom?.renderId;
-  const folder = like ? await libraryFolders.folderOf(like).catch(() => null) : null;
+  // So does one made by changing the pose, sketch or scene behind a picture (that asks for no folder at all).
+  // Any other goes into the folder that was open in the Library when it was asked for (body.folder; null: No folder).
+  const like = fromRender || (typeof body.beside === 'string' && body.beside) || (body.folder === undefined && entry.changedFrom?.renderId);
+  const folder = like ? await libraryFolders.folderOf(like).catch(() => null) : await libraryFolders.existing(body.folder);
   const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio, folder }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
@@ -2093,7 +2095,7 @@ async function renderTake(req, res) {
       stream.signal.removeEventListener('abort', onAbort);
       const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
       await store.doneRendering(promptId).catch(() => {});
-      stream.send({ type: 'render', i, render });
+      stream.send({ type: 'render', i, render, folder });
     } catch (err) {
       stream.signal.removeEventListener('abort', onAbort);
       if (promptId) await store.doneRendering(promptId).catch(() => {});
@@ -2256,7 +2258,7 @@ async function adoptRender(settings, promptId, rec) {
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
     const render = await keepRender({ settings, base, entry, index: at, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
-    stream.send({ type: 'render', i: 0, render });
+    stream.send({ type: 'render', i: 0, render, folder: rec.folder || null });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
     if (err.name !== 'AbortError' && !stream.signal.aborted) stream.send({ type: 'error', i: 0, message: err.message });
@@ -3035,7 +3037,9 @@ async function route(req, res) {
       createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
     };
     const entry = await store.addHistory({ modelId: 'joined', modelName: 'Joined video', modelKind: 'video', theme: title, joined: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] });
-    return sendJson(res, 200, { entry, render, seconds: info?.seconds || null });
+    let folder = await libraryFolders.existing(body.folder); // the one that was open when it was asked for
+    if (folder) await libraryFolders.move([render.id], folder).catch(err => { folder = null; console.warn(`Couldn't put a joined video in its folder: ${err.message}`); });
+    return sendJson(res, 200, { entry, render, folder, seconds: info?.seconds || null });
   }
 
   // 🎙 Voices
@@ -3189,7 +3193,8 @@ async function route(req, res) {
       return sendJson(res, 200, { ok: true });
     }
   }
-  if (p === '/api/library-folders' && m === 'GET') return sendJson(res, 200, await libraryFolders.list());
+  // into: new work goes into the open folder (a page newer than its server doesn't promise that).
+  if (p === '/api/library-folders' && m === 'GET') return sendJson(res, 200, { ...await libraryFolders.list(), into: true });
   if (p === '/api/library-folders' && m === 'POST') return sendJson(res, 200, await libraryFolders.create((await readBody(req)).name));
   if (p === '/api/library-folders/move' && m === 'POST') {
     const body = await readBody(req);

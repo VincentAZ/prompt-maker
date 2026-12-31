@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch pose change-pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder sketch pose change-pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -500,6 +500,23 @@ const steps = {
       for (let i = 0; i < 300 && !(await js(`/pass 2 of 3/.test(document.querySelector('#wipeBarNow')?.textContent || '')`)); i++) await sleep(100);
       await shot('wipe-progress');
     } finally { await configure({ dodWipe, dodPasses }); }
+  },
+  // The bottom of Create, with a folder chosen for new pictures.
+  async ['into-folder']() {
+    const post = (url, body) => fetch(DEMO + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const made = [];
+    for (const name of ['Perfume ad', 'Short film']) made.push(await post('/api/library-folders', { name }));
+    try {
+      await open(`${DEMO}/#create`);
+      await js(`(() => { const s = document.querySelector('#intoFolder'); s.value = ${JSON.stringify(made[0].id)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#toast')?.setAttribute('hidden', ''); })()`);
+      await sleep(500);
+      const r = await js(`(() => { const b = document.querySelector('.generate-bar').getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...r, scale: 2 } });
+      await fs.writeFile(`${OUT}/into-folder.png`, Buffer.from(data, 'base64'));
+      console.log('saved into-folder');
+    } finally {
+      for (const f of made) await fetch(`${DEMO}/api/library-folders/${f.id}`, { method: 'DELETE' });
+    }
   },
   async ['hugging-face']() {
     await open(`${DEMO}/#models`);

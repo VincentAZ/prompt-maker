@@ -8466,6 +8466,15 @@ esac
     const single = await request({ clips: [{ id: red.id, start: 0.25, end: 1 }], title: 'One moment' });
     eq(single.status, 200, 'one trimmed clip can be saved');
     const singleResult = await single.json();
+    // A joined video goes into the folder it was asked for with; one deleted meanwhile doesn't stop it.
+    const reel = await fetch(`${APP}/api/library-folders`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Reel' }) }).then(r => r.json());
+    const inReel = await request({ clips: [{ id: red.id, start: 0.25, end: 1 }], title: 'In a folder', folder: reel.id }).then(r => r.json());
+    eq(inReel.folder, reel.id, 'the joined video says its folder');
+    eq((await fetch(`${APP}/api/library-folders`).then(r => r.json())).items[inReel.render.id], reel.id, 'and is in it');
+    await fetch(`${APP}/api/library-folders/${reel.id}`, { method: 'DELETE' });
+    const noReel = await request({ clips: [{ id: red.id, start: 0.25, end: 1 }], title: 'In no folder', folder: reel.id }).then(r => r.json());
+    eq(noReel.folder, null, 'a deleted folder does not stop a join');
+    for (const x of [inReel, noReel]) await fetch(`${APP}/api/history/${x.entry.id}`, { method: 'DELETE' });
     await click('#veViewResult');
     await waitFor('!document.querySelector("#lightbox").hidden', 'saved film can be watched');
     await press('Escape');
@@ -11376,6 +11385,111 @@ esac
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
+  await test('new pictures go into the Library folder that is open, the one it was when they were asked for', async () => {
+    const before = problems.length;
+    const send = (url, method, body) => fetch(APP + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const out = await r.text(); assert(r.ok, `${url}: ${out.slice(0, 200)}`); return JSON.parse(out); });
+    const flowFile = JSON.parse(await fs.readFile(twoPicFile, 'utf8'));
+    for (const id of ['11', '12', '13']) delete flowFile[id];
+    const ready = await send('/api/workflows/prepare', 'POST', { json: flowFile });
+    const flow = await send('/api/workflows', 'POST', { modelId: 'krea2-raw', name: 'Mock folders', prompt: ready.prompt, mapping: ready.mapping });
+    const film = await send('/api/library-folders', 'POST', { name: 'Film' }), shop = await send('/api/library-folders', 'POST', { name: 'Shop' });
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#create`);
+    await waitFor('document.querySelector("#intoFolder").offsetWidth > 0', 'Create says where they go');
+    eq(await value('#intoFolder'), '', 'in no folder yet');
+    const into = id => js(`(() => { const s = document.querySelector('#intoFolder'); s.value = ${q('ID')}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`.replace('"ID"', JSON.stringify(id)));
+    await into(film.id);
+    await click('.model-card[data-id="krea2-raw"]');
+    await js(`(() => { const s = document.querySelector('#wfpSelect'); s.value = ${q(flow.id)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const items = () => fetch(APP + '/api/library-folders').then(r => r.json()).then(d => d.items);
+    const newest = theme => fetch(APP + '/api/history').then(r => r.json()).then(h => h.find(e => e.theme === theme)?.variations[0].renders?.[0]?.id);
+    const made = async theme => { for (const t = Date.now(); Date.now() - t < 20000; await sleep(100)) { const id = await newest(theme); if (id && (await items())[id] !== undefined) return (await items())[id]; } return (await items())[await newest(theme)] ?? null; };
+    // Your own prompt renders at once.
+    if (!(await js('document.querySelector("#manualMode").checked'))) await js('document.querySelector("#manualMode").click()');
+    await js('document.querySelector("#createOptions").open && document.querySelector("#closeCreateOptions").click()');
+    await sleep(300);
+    await shot('new-pictures-into-folder');
+    await type('#theme', 'a boat for the film');
+    await click('#generateBtn');
+    await waitFor('document.querySelector(".take .rtile")', 'it renders');
+    // Another folder is chosen while it is still being made: the first stays where it was asked for.
+    await into(shop.id);
+    eq(await made('a boat for the film'), film.id, 'in the folder that was open');
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    await type('#theme', 'a lamp for the shop');
+    await click('#generateBtn');
+    eq(await made('a lamp for the shop'), shop.id, 'and the next in the one chosen since');
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    await click('.tabs [data-view="gallery"]');
+    await waitFor(`document.querySelector('#reelFolders [data-folder="${shop.id}"]').classList.contains('active') && document.querySelectorAll('#reelGrid .reel-cell').length === 1`, 'the Library shows the same folder, with the picture in it');
+    assert((await text('#reelFolders')).includes('New work goes into this folder'), 'the open folder says so');
+    await shot('library-into-folder');
+    await click(`#reelFolders [data-folder="${film.id}"]`);
+    // No folder: as before.
+    await click('.tabs [data-view="create"]');
+    eq(await value('#intoFolder'), film.id, 'the folder opened in the Library is the one on Create');
+    await into('');
+    await type('#theme', 'a cloud for nobody');
+    await click('#generateBtn');
+    for (const t = Date.now(); !(await newest('a cloud for nobody')) && Date.now() - t < 20000;) await sleep(100);
+    await sleep(300);
+    eq((await items())[await newest('a cloud for nobody')], undefined, 'in no folder');
+    // Two in line: each lands in the folder that was open at its own click.
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    await into(film.id);
+    await type('#theme', 'first in line');
+    await click('#generateBtn');
+    await into(shop.id);
+    await type('#theme', 'second in line');
+    await click('#generateBtn');
+    await into('');
+    eq(await made('first in line'), film.id, 'the first of two in line');
+    eq(await made('second in line'), shop.id, 'the second of two in line');
+    // A folder deleted meanwhile, in another window: the picture is still made, in no folder.
+    const gone = await fetch(`${APP}/api/history`).then(r => r.json()).then(h => h.find(e => e.theme === 'a cloud for nobody'));
+    const again = await fetch(`${APP}/api/render`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ historyId: gone.id, index: 0, versionIndex: 0, workflowId: flow.id, count: 1, folder: 'deleted-meanwhile' }) });
+    assert(again.ok, `a deleted folder doesn't stop a render: ${again.status}`);
+    await again.text();
+    for (const t = Date.now(); Date.now() - t < 20000; await sleep(100)) if ((await fetch(`${APP}/api/history`).then(r => r.json())).find(e => e.id === gone.id).variations[0].renders.length === 2) break;
+    const two = (await fetch(`${APP}/api/history`).then(r => r.json())).find(e => e.id === gone.id).variations[0].renders;
+    eq(two.length, 2, 'made all the same');
+    const placed = await items();
+    assert(two.every(r => placed[r.id] === undefined), 'and in no folder');
+    // Render again, from the picture on Create: beside the one it is made again from, whatever is open.
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    await into(film.id);
+    await click('.take .rtile img');
+    await waitFor('!!document.querySelector(\'#lbInfo [data-lb="again"]\')', 'the picture is open');
+    const from = await newest('second in line');
+    await click('#lbInfo [data-lb="again"]');
+    let pair = [];
+    for (const t = Date.now(); pair.length < 2 && Date.now() - t < 20000; await sleep(100)) pair = (await fetch(`${APP}/api/history`).then(r => r.json())).find(e => e.theme === 'second in line').variations[0].renders;
+    eq(pair.length, 2, 'made again');
+    await sleep(300);
+    eq((await items())[pair.find(r => r.id !== from).id], shop.id, 'in the folder of the first');
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    // A job keeps the folder it was made with, to its end.
+    const units = ['a job, one', 'a job, two'].map((label, run) => ({ label, image: null, run, status: 'pending', log: [], entries: [] }));
+    await send('/api/jobs/folder-job', 'PUT', { id: 'folder-job', title: 'Folder job', request: '', createdAt: new Date().toISOString(), status: 'paused', why: 'Paused by you.', folder: null, into: film.id, seen: true, units,
+      runs: units.map(u => ({ label: u.label, steps: [{ tool: 'set_theme', args: { text: u.label } }, { tool: 'generate', args: {} }] })) });
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#jobs`);
+    await waitFor('!!document.querySelector(".job[data-id=\'folder-job\'] [data-job=\'resume\']")', 'the job can be resumed');
+    await into(shop.id);
+    await click('.job[data-id="folder-job"] [data-job="resume"]');
+    eq(await made('a job, one'), film.id, 'the job keeps its own folder');
+    eq(await made('a job, two'), film.id, 'for every step');
+    await waitFor('document.querySelector(".job[data-id=\'folder-job\'] .job-chip").textContent.includes("done")', 'the job is done', 30000);
+    await send('/api/jobs/folder-job', 'DELETE');
+    await click('.tabs [data-view="create"]');
+    await waitFor('!document.querySelector(".take .rtile.running")', 'done');
+    await js('document.querySelector("#manualMode").click()');
+    for (const f of [film, shop]) await fetch(`${APP}/api/library-folders/${f.id}`, { method: 'DELETE' });
+    await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE' });
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
   await test('the pose, sketch or scene behind a finished picture opens again, and makes a new picture beside the old one', async () => {
     const before = problems.length;
     const post = (url, body) => fetch(APP + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const out = await r.text(); assert(r.ok, `${url}: ${out.slice(0, 200)}`); return out; });

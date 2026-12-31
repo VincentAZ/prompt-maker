@@ -40,5 +40,10 @@ test('folder routes and permanent deletion', async () => {
   assert.equal((await request('/api/history/entry/renders/r2', 'DELETE')).status, 200);
   assert.deepEqual((await request('/api/library-folders')).data.items, {});
   assert.equal((await request('/api/history', 'DELETE', { confirm: 'everything' })).status, 200);
-  assert.deepEqual((await request('/api/library-folders')).data, { folders: [], items: {} });
+  assert.deepEqual((await request('/api/library-folders')).data, { folders: [], items: {}, into: true });
+  // A folders file of the wrong shape counts as no folders, and never stops anything.
+  for (const bad of ['{}', '[]', 'null', '{"folders":{},"items":[]}', '{"folders":[null,{"id":1}]}']) {
+    await fs.writeFile(path.join(data, 'library-folders.json'), bad);
+    assert.deepEqual((await request('/api/library-folders')).data, { folders: [], items: {}, into: true }, bad);
+  }
 });

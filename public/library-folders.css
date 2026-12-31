@@ -8,3 +8,8 @@
 /* The Library can have folders even before its first picture. */
 #galleryHome #reelFilters[hidden] { display: flex; }
 #galleryHome #reelFilters[hidden] > :not(#reelFolders) { display: none; }
+/* Where new pictures go: on Create, and beside the open folder. */
+.into-folder { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
+.into-folder[hidden] { display: none; }
+.into-folder select { width: auto; max-width: 160px; min-height: 28px; padding: 2px 26px 2px 8px; font-size: 12px; }
+.folder-into { align-self: center; color: var(--muted); font-size: 12px; }

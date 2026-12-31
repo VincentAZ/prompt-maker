@@ -967,8 +967,9 @@ function renderStudioStatus() {
 
 
 // 🎬 Join videos: whole renders, in order, as one new video that lands in 🎞 Your renders like any render.
-async function joinVideos(items, title) {
-  const r = await api('/api/renders/join', { method: 'POST', body: { ids: items.map(it => it.render.id), title: title || '' } });
+async function joinVideos(items, title, folder = askedFolder()) {
+  const r = await api('/api/renders/join', { method: 'POST', body: { ids: items.map(it => it.render.id), title: title || '', folder } });
+  libraryFolders.placed(r.render.id, r.folder);
   state.history = await api('/api/history').catch(() => state.history);
   noteSession(r.entry);
   if (isView('gallery')) loadGallery(); else renderReel();
@@ -1230,7 +1231,8 @@ const videoEditor = createVideoEditor({
   api, esc,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
   save: async (clips, title) => {
-    const r = await api('/api/renders/join', { method: 'POST', body: { clips, title } });
+    const r = await api('/api/renders/join', { method: 'POST', body: { clips, title, folder: askedFolder() } });
+    libraryFolders.placed(r.render.id, r.folder);
     state.history = await api('/api/history').catch(() => state.history);
     noteSession(r.entry); renderReel();
     toast(`🎬 Joined ${clips.length} clip${clips.length === 1 ? '' : 's'} into “${r.entry.theme}”`);
@@ -4499,8 +4501,8 @@ function renderStageHead(entry, { running = false, totalSecs } = {}) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    const by = tweakBrain();
-    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineAll(text, by)), by);
+    const by = tweakBrain(), into = askedFolder();
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineAll(text, by, into)), by);
   });
   $('#addTakeBtn')?.addEventListener('click', addTake);
   $('#deleteAllTakesBtn')?.addEventListener('click', e => deleteAllTakes(entry, e.currentTarget));
@@ -4774,6 +4776,12 @@ const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, 
   redraw: () => { reelShown = REEL_PAGE; renderReel(); },
   picked: () => reelPickedRenders(),
   clearPicked: () => clearReelPicked() });
+// The Library folder new work goes into: the one that is open. For a step of the assistant or of a job: the one that
+// was open when the assistant was asked, or the job was made, whatever is opened in the Library meanwhile. (Each step
+// reads it as it starts, before it waits for anything.)
+let stepFolder;
+const askedFolder = () => (stepFolder === undefined ? libraryFolders.into() : stepFolder);
+const inFolder = (folder, run) => { stepFolder = folder; try { return run(); } finally { stepFolder = undefined; } };
 const saveTo = createSaveTo({ api, streamApi, $, $$, toast, friendly, enableVideo: videoEditor.enableSaveTo });
 const inGallery = () => $('#reel').parentElement?.id === 'galleryHome';
 function placeReel(view) {
@@ -6211,8 +6219,8 @@ function createTake(index, count, model) {
     const input = $('input', e.currentTarget);
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
-    const by = tweakBrain();
-    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineCard(card, text, by)), by);
+    const by = tweakBrain(), into = askedFolder();
+    tweakWhenFree(e.currentTarget, () => sendTweak(input, text, () => refineCard(card, text, by, into)), by);
   });
   // 🕘 Changes: the list opens over the take (nothing moves), and closes on a pick, a click elsewhere or Esc.
   $('.changes-list', el).addEventListener('click', e => {
@@ -6605,15 +6613,15 @@ $('#newBtn').addEventListener('click', newSession);
 // Clicks are taken in the order they were made: each reads the form at its own click, and goes in line in that order
 // even when one of them had to wait longer (for an edit to save, say).
 let taking = Promise.resolve();
-async function generate(onAccepted) {
+async function generate(onAccepted, folder = askedFolder()) {
   if (chainOn()) {
     if (lineBusy()) return toast('A chain can\'t wait in line: it may stop and ask you to pick. Run it once this is done.', true);
-    return runChain(onAccepted);
+    return runChain(onAccepted, folder);
   }
   // Reads the form now, before anything is waited for. A picture dropped a moment ago and still being read belongs
   // to this click: the order waits for it and takes it (and the shape it brings), and nothing else changed meanwhile.
   const coming = arriving.size ? picturesIn() : null;
-  const ready = testKind() ? takeTestOrder(testKind(), coming) : takeOrder(coming);
+  const ready = testKind() ? takeTestOrder(testKind(), coming, folder) : takeOrder(coming, folder);
   ready.catch(() => {}); // (it is waited for below, in its turn)
   const turn = taking.then(() => ready, () => ready);
   taking = turn.catch(() => {});
@@ -6641,7 +6649,7 @@ const renderSetup = (flow, extra = {}) => structuredClone({ workflowId: flow.id,
 // Everything an order keeps is read here, in one go, at the click: the form (see formRequest, which reads it before
 // its first wait), the model, the batch and the render setup. What's waited for afterwards (an edit being saved, a
 // picture still uploading) can't let a later change to the form slip in.
-async function takeOrder(coming = null) {
+async function takeOrder(coming, folder) {
   const at = Date.now();
   const batchList = structuredClone(pickedBatches());
   const m = currentModel();
@@ -6662,15 +6670,17 @@ async function takeOrder(coming = null) {
     model: m,
     batches: batchList,
     render: renders ? { ...setup, ...(body.manual ? { count } : {}) } : null,
+    folder,
     done,
     finish,
   };
 }
 
-const orderKey = o => JSON.stringify([o.body, o.batches, o.render, o.test?.items.map(x => [x.label, x.body, x.render])]);
+const orderKey = o => JSON.stringify([o.folder, o.body, o.batches, o.render, o.test?.items.map(x => [x.label, x.body, x.render])]);
 
 // Resolves once this order has run (or left the line).
 function enqueue(order) {
+  if (order.folder === undefined) order.folder = askedFolder(); // (a turnaround)
   const last = line.orders.at(-1) || line.running;
   // A double click or a second Ctrl+Enter on the same form isn't a second order.
   if (last && order.at - last.at < 1000 && orderKey(last) === orderKey(order)) return last.done;
@@ -6767,7 +6777,7 @@ function orderLine(o) {
   if (o.test) return [`🧪 ${o.test.name}`, `${o.test.items.length} ${o.test.word}${o.test.items.length === 1 ? '' : 's'}`, o.body.aspectRatio, o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
   const what = o.batches.length ? `🎞 ${o.batches.map(b => b.name).join(', ')}` : o.body.fixed ? `🔒 ${o.model.name}` : o.body.manual ? '✍️ your own prompt' : `${o.body.variations} take${o.body.variations > 1 ? 's' : ''}`;
   const brain = o.body.llmModel && llmById(o.body.llmModel);
-  return [o.model.name, o.body.aspectRatio, what, brain ? `🧠 ${brainDisplayName(brain)}` : '', o.render ? `🎨 ${o.render.flowName}` : 'no render', o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
+  return [o.model.name, o.body.aspectRatio, what, brain ? `🧠 ${brainDisplayName(brain)}` : '', o.render ? `🎨 ${o.render.flowName}` : 'no render', o.render && libraryFolders.name(o.folder) ? `📁 ${libraryFolders.name(o.folder)}` : '', o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
 }
 
 function drawLine() {
@@ -7102,7 +7112,7 @@ async function pumpTweaks() {
   }
 }
 
-async function refineCard(card, instruction, by = tweakBrain()) {
+async function refineCard(card, instruction, by = tweakBrain(), folder = askedFolder()) {
   if (state.busy || !state.entry?.id || !card.model) return false;
   if (!state.cards.includes(card) || card.interrupted || !versionsOf(card).length) return false; // a lined-up tweak whose take is gone or never finished
   showError('');
@@ -7159,7 +7169,7 @@ async function refineCard(card, instruction, by = tweakBrain()) {
     state.timings[card.index] = (performance.now() - t0) / 1000;
     showVersion(card, savedEntry.variations[card.index].versions.length - 1);
     announce(`Refined: ${instruction}`);
-    autoRender([card]);
+    autoRender([card], folder);
   } else {
     showVersion(card, card.view);
     ta.value = before;
@@ -7177,13 +7187,13 @@ async function refineCard(card, instruction, by = tweakBrain()) {
 
 // Tweak all takes: the same change for every take on the stage, one after the other (each its own refine, so each
 // gets a new version and its own auto-render). ■ Stop or a failure ends it; takes already refined keep it.
-async function refineAll(instruction, by = tweakBrain()) {
+async function refineAll(instruction, by = tweakBrain(), folder = askedFolder()) {
   const cards = state.cards.filter(c => c.model && !c.interrupted && versionsOf(c).length);
   if (!cards.length) return false;
   await flushEdits();
   let done = 0;
   for (const card of cards) {
-    if (!(await refineCard(card, instruction, by))) break;
+    if (!(await refineCard(card, instruction, by, folder))) break;
     done++;
   }
   if (done === cards.length) announce(`All ${done} takes refined: ${instruction}`);
@@ -12168,10 +12178,10 @@ $('#reviewFirst').addEventListener('change', e => {
 });
 
 // Renders freshly written takes right away when the model's auto-render switch is on.
-function autoRender(cards) {
+function autoRender(cards, folder) {
   const m = modelById(state.entry?.modelId);
   if (!m || !saved.get(autoRenderKey(m.id), false) || !workflowsFor(m.id).length) return;
-  cards.forEach(c => { if (c.rb && !c.interrupted) { c.auto = true; startRender(c); } }); // auto: the render tool counts these once
+  cards.forEach(c => { if (c.rb && !c.interrupted) { c.auto = true; startRender(c, { folder }); } }); // auto: the render tool counts these once
 }
 
 // ---------- batch (Fine-tune → Rendering) ----------
@@ -12690,7 +12700,7 @@ function testBody(x, flow, base, name) {
 }
 
 // A test as one order in the line: everything it needs is read here, at the click (see takeOrder).
-async function takeTestOrder(kind, coming = null) {
+async function takeTestOrder(kind, coming, folder) {
   const at = Date.now();
   const m = currentModel();
   const plan = testPlan(kind);
@@ -12713,7 +12723,7 @@ async function takeTestOrder(kind, coming = null) {
     : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name), render: setups.get(r.id) }));
   let finish;
   const done = new Promise(r => { finish = r; });
-  return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.word, items }, done, finish };
+  return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.word, items }, folder, done, finish };
 }
 
 // Runs a test: each Brain or model in turn, its prompt written (or kept, word for word) and rendered before the next
@@ -13340,7 +13350,8 @@ function updateLineStatus({ bump = true } = {}) {
 }
 
 // setup: the workflow, LoRAs and sampler settings a Generate was clicked with (see the line), instead of today's.
-async function startRender(card, { quiet = false, setup = null } = {}) {
+// folder: the Library folder it goes into: the one that was open when it was asked for (a prompt in line: back then).
+async function startRender(card, { quiet = false, setup = null, beside, folder = setup && line.running ? line.running.folder : askedFolder() } = {}) {
   const entry = state.entry; // the stage may show another entry by the time this finishes (chains)
   const flow = state.workflows.find(f => f.id === (setup?.workflowId || card.rb?.workflowId));
   if (!flow || !entry?.id) return;
@@ -13362,7 +13373,7 @@ async function startRender(card, { quiet = false, setup = null } = {}) {
   // (A queued order, a batch or a chain keeps the size its prompt was written for.)
   const size = setup?.size || (!setup && !state.chainActive && !state.batchRun ? takeRenderSize(card) : card.rb?.size || null);
   const ownSetup = !setup && card.rb && (card.rb.overrides || card.rb.loras) ? { loras: takeLoras(card.rb, flow), overrides: card.rb.overrides ?? flow.overrides ?? {} } : null;
-  const body = { runId, historyId: entry.id, index: card.index, versionIndex: card.view, workflowId: flow.id, count: card.rb.count, newSeed: card.rb.newSeed === true || undefined, ...(setup ? { setup: { loras: setup.loras, overrides: setup.overrides } } : ownSetup ? { setup: ownSetup } : {}), ...(size ? { size } : {}), ...(setup?.seed || card.rb?.seed ? { seed: setup?.seed || card.rb.seed } : {}) };
+  const body = { runId, historyId: entry.id, index: card.index, versionIndex: card.view, workflowId: flow.id, folder, beside, count: card.rb.count, newSeed: card.rb.newSeed === true || undefined, ...(setup ? { setup: { loras: setup.loras, overrides: setup.overrides } } : ownSetup ? { setup: ownSetup } : {}), ...(size ? { size } : {}), ...(setup?.seed || card.rb?.seed ? { seed: setup?.seed || card.rb.seed } : {}) };
   const start = () => api('/api/render', { method: 'POST', body }).catch(err => {
     if (err.missing) noteRenderMissing(flow, body, err.missing);
     throw err;
@@ -13384,6 +13395,7 @@ function renderHubConnect() {
     if (ev.type === 'end') return f.finish();
     if (ev.n <= f.last) return;
     f.last = ev.n;
+    if (ev.type === 'render') libraryFolders.placed(ev.render.id, ev.folder);
     f.onEvent(ev);
   };
   // What a job has said so far (the page just started it, came back to it, or the connection was down a moment).
@@ -14088,7 +14100,7 @@ const runSteps = snapshot => snapshot.map((s, i) => (i === 0
   ? { modelId: s.modelId, workflowId: chainWorkflow(s.modelId, s.workflow) || activeWorkflowId(s.modelId), takes: s.takes, renders: s.renders }
   : thenStep({ ...s, open: false })));
 
-async function runChain(onAccepted) {
+async function runChain(onAccepted, folder) {
   const { all, steps: per } = chainProblems();
   const stepProblem = per.find(Boolean);
   if (all || stepProblem) {
@@ -14103,9 +14115,9 @@ async function runChain(onAccepted) {
   const m0 = currentModel();
   const recipe = chainRecipe();
   onAccepted?.();
-  const run = { id: crypto.randomUUID(), theme: body.theme, steps: runSteps(recipe.steps), entries: [], picks: new Map(), rendering: new Set(), status: 'running', stopped: false };
+  const run = { id: crypto.randomUUID(), folder, theme: body.theme, steps: runSteps(recipe.steps), entries: [], picks: new Map(), rendering: new Set(), status: 'running', stopped: false };
   state.run = run;
-  body.chain = { runId: run.id, step: 0, steps: recipe.steps };
+  body.chain = { runId: run.id, step: 0, into: folder, steps: recipe.steps };
   setChainActive(true);
   renderRunStrip();
   const entry = await runGeneration(body, m0);
@@ -14124,7 +14136,7 @@ async function renderStep(run, entry, k) {
   const cards = state.cards.filter(c => c.rb && !c.interrupted);
   run.rendering.add(entry.id);
   renderRunStrip();
-  await Promise.all(cards.map(c => { c.rb.count = step.renders; return startRender(c); }));
+  await Promise.all(cards.map(c => { c.rb.count = step.renders; return startRender(c, { folder: run.folder }); }));
   run.rendering.delete(entry.id);
   renderRunStrip();
 }
@@ -14375,7 +14387,7 @@ async function openRun(entry) {
     saveChainState();
     renderChainEditor();
   }
-  state.run = { id: entry.chain.runId, theme: (root || live).theme, steps: root?.chain.steps ? runSteps(root.chain.steps) : [], entries, picks: new Map(), rendering: new Set(), status: 'waiting', stopped: false };
+  state.run = { id: entry.chain.runId, folder: root?.chain.into, theme: (root || live).theme, steps: root?.chain.steps ? runSteps(root.chain.steps) : [], entries, picks: new Map(), rendering: new Set(), status: 'waiting', stopped: false };
   if (!root?.chain.steps) state.run.steps = [...new Set(entries.map(e => e.chain.step))].map(k => ({ modelId: entries.find(e => e.chain.step === k).modelId }));
   finishRun(state.run);
   showView('create');
@@ -14743,7 +14755,7 @@ function lbRender() {
     card.rb.newSeed = true; // "again" always means a new seed, whatever the seed mode
     closeLightbox();
     renderZone(card);
-    startRender(card);
+    startRender(card, { beside: render.id }); // in the folder of the one it is made again from
   });
   // The lightbox may show another render (or be closed) by the time a delete or its undo lands.
   const redraw = redrawGoing;
@@ -14827,6 +14839,7 @@ $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' |
 
 async function loadGallery() {
   loadPageKinds();
+  libraryFolders.load().then(() => renderReel(), () => {});
   try {
     state.history = await api('/api/history');
     // (Copies kept from this session give way to the fresh ones: a render whose file is gone leaves.)
@@ -16283,6 +16296,7 @@ const TOOL_IMPL = {
     return { summary: `Image → ${name}` };
   },
   start_job: async ({ title, folder, limit, runs }) => {
+    const into = askedFolder(); // (folder: where its pictures come from)
     let kind = currentModel()?.kind || 'image'; // the model each step runs on, followed through the sheet
     const used = []; // the models the sheet sets (set_model, a pick's model)
     let pending = null; // a pick that put the winner in step 3 and hasn't been generated with yet: { label, model }
@@ -16368,7 +16382,7 @@ const TOOL_IMPL = {
       image: img && { name: img.name, path: img.path }, run, status: 'pending', log: [], entries: [],
     })));
     if (units.length > 1000) throw new Error(`That's ${units.length} items: more than a job takes (1000). Use fewer pictures (limit) or runs.`);
-    const job = { id: crypto.randomUUID(), title: String(title || 'Job').slice(0, 80), request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: 'queued', folder: where, runs: list, units };
+    const job = { id: crypto.randomUUID(), title: String(title || 'Job').slice(0, 80), request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: 'queued', folder: where, into, runs: list, units };
     jobs.list.unshift(job);
     await saveJob(job);
     const waiting = jobs.current && jobs.current !== job;
@@ -16379,10 +16393,11 @@ const TOOL_IMPL = {
   },
   // The shot list: the Brain fills in the slots, the app checks them against the request and writes the steps.
   shot_list: async args => {
+    const into = askedFolder();
     const asked = [...as.messages].reverse().find(m => m.role === 'user' && !m.auto && typeof m.content === 'string')?.content || '';
     const shot = await checkShots(args, asked);
     const ask = saved.get('jobsAsk', true);
-    const job = { id: crypto.randomUUID(), title: shot.title, request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: ask ? 'draft' : 'queued', shot, runs: [], units: [], picks: {} };
+    const job = { id: crypto.randomUUID(), title: shot.title, request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: ask ? 'draft' : 'queued', shot, into, runs: [], units: [], picks: {} };
     shotIntoJob(job);
     jobs.list.unshift(job);
     await saveJob(job);
@@ -16821,6 +16836,7 @@ const TOOL_IMPL = {
     return { summary, ratings: verdicts.map(v => ({ render_id: renderRef(v.it), take: v.it.index + 1, rating: v.score, why: v.why })) };
   },
   join_videos: async ({ from, render_ids, title }) => {
+    const folder = askedFolder();
     const where = from || (jobs.current ? 'job' : render_ids?.length ? 'ids' : 'shown');
     let items;
     if (where === 'job') {
@@ -16848,7 +16864,7 @@ const TOOL_IMPL = {
       }
       throw new Error(`Joining needs at least two videos; there ${items.length === 1 ? 'is one' : 'are none'} ${where === 'job' ? `from this job (one per run)${seen}` : where === 'shown' ? 'shown in Your renders' : 'with those ids'}.`);
     }
-    const r = await joinVideos(items, title);
+    const r = await joinVideos(items, title, folder);
     return { summary: `🎬 Joined ${items.length} videos into “${r.entry.theme}”${r.seconds ? ` (${Math.round(r.seconds)}s)` : ''}`, render_id: r.render.id.slice(0, 8) };
   },
   set_line: async ({ text, voice: which }) => {
@@ -16898,6 +16914,7 @@ const TOOL_IMPL = {
     return { summary: 'Started a new session' };
   },
   generate: async ({ takes: want, seconds } = {}) => {
+    const folder = askedFolder();
     notBusy();
     showView('create');
     if (want != null && want !== '') TOOL_IMPL.set_dials({ takes: want }); // this step's own number: the dial carries over otherwise
@@ -16907,7 +16924,7 @@ const TOOL_IMPL = {
     if (auto && state.manual) await okToRenderVideos(state.manualRenders, `Generate would render your own prompt${state.manualRenders > 1 ? ` ${state.manualRenders} times` : ''} right away (✍️ your own prompt is on)`);
     else if (auto) await okToRenderVideos(state.variations * state.chain.renders, `Generate would also render ${state.variations} take${state.variations > 1 ? 's' : ''}${state.chain.renders > 1 ? ` ×${state.chain.renders}` : ''} right away (auto-render is on for ${m.name})`);
     const before = state.entry;
-    await generate();
+    await generate(undefined, folder);
     if (!state.entry?.id || state.entry === before) throw new Error(stageError() || 'Nothing was generated.');
     const takes = state.cards.filter(c => !c.interrupted).map(c => ({ take: c.index + 1, text: $('.prompt-text', c.el).value }));
     if (state.run) return { summary: `Chain ${state.run.status === 'done' ? 'done' : state.run.status === 'waiting' ? 'waiting for picks' : 'ran'}`, run: state.run.status, takes };
@@ -16919,13 +16936,15 @@ const TOOL_IMPL = {
     return { summary: `Wrote ${takes.length} take${takes.length > 1 ? 's' : ''} for ${state.entry.modelName}${also}`, takes };
   },
   refine_take: async ({ take, instruction }) => {
+    const folder = askedFolder();
     notBusy();
     const card = needCard(take);
-    const ok = await refineCard(card, String(instruction || ''));
+    const ok = await refineCard(card, String(instruction || ''), undefined, folder);
     if (!ok) throw new Error(stageError() || 'The refine didn\'t go through.');
     return { summary: `Refined take ${take}: “${instruction}”`, text: $('.prompt-text', card.el).value };
   },
   render: async ({ take, count }) => {
+    const folder = askedFolder();
     notBusy();
     const cards = take ? [needCard(take)] : state.cards.filter(c => !c.interrupted);
     if (!cards.length) throw new Error('There are no takes to render. Generate first.');
@@ -16942,7 +16961,7 @@ const TOOL_IMPL = {
     autos.forEach(c => { c.auto = false; });
     if (!todo.length) return { summary: `Rendered ${auto} file${auto === 1 ? '' : 's'} (auto-render made them at Generate; don't render them again)` };
     await okToRenderVideos(todo.reduce((n, x) => n + x.n, 0), `Render ${todo.reduce((n, x) => n + x.n, 0) > 1 ? `${todo.reduce((n, x) => n + x.n, 0)} videos` : 'a video'}`);
-    await Promise.all(todo.map(({ c, n }) => { c.rb.count = n; return startRender(c); }));
+    await Promise.all(todo.map(({ c, n }) => { c.rb.count = n; return startRender(c, { folder }); }));
     const made = cards.reduce((n, c) => n + takeRenders(c).length, 0) - had;
     if (!made) throw new Error(stageError() || 'The render didn\'t come back.');
     return { summary: `Rendered ${made + auto} file${made + auto > 1 ? 's' : ''}${auto ? ` (${auto} of them by auto-render at Generate)` : ''}` };
@@ -17005,6 +17024,7 @@ const TOOL_IMPL = {
     return { summary: `Looked at the screen (${VIEWS.find(isView)}${screenTop() ? `, ${overlayName(screenTop())}` : ''})`, screen };
   },
   press: async ({ control }) => {
+    const folder = askedFolder();
     const el = screenControl(control);
     const name = controlName(el);
     if (el.tagName === 'A' && el.origin !== location.origin) throw new Error('That link goes to a website: tell the user to open it.');
@@ -17016,8 +17036,8 @@ const TOOL_IMPL = {
     if (!el.isConnected) throw new Error('The screen changed while the user was asked, and that control isn\'t there now. Look again with see_screen.');
     el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
-    el.click();
-    if (ask && el.isConnected && el.dataset.armed) el.click(); // it asks "Sure?" now, and the user just said yes
+    inFolder(folder, () => el.click());
+    if (ask && el.isConnected && el.dataset.armed) inFolder(folder, () => el.click()); // it asks "Sure?" now, and the user just said yes
     await settle();
     return { summary: `Pressed “${what}”`, ...screenNow(), ...screenChange() };
   },
@@ -17084,7 +17104,10 @@ async function runTool(call) {
   try {
     // Create may still be finishing what the last step started (saving, a render starting): wait a little, as jobs do.
     for (let i = 0; JOB_TOOLS.has(call.name) && lineBusy() && i < 40 && !as.stopped; i++) await new Promise(r => setTimeout(r, 500));
-    return { ok: true, ...(await fn(args || {})) };
+    const open = libraryFolders.into();
+    const done = await inFolder(as.into, () => fn(args || {}));
+    if (['press', 'choose'].includes(call.name) && libraryFolders.into() !== open) as.into = libraryFolders.into(); // it opened another folder itself
+    return { ok: true, ...done };
   } catch (err) {
     return { error: friendly(err) };
   } finally {
@@ -17189,6 +17212,7 @@ async function askAssistant(text, pictures = []) {
   as.busy = true;
   as.stopped = false;
   as.turnVideos = 0;
+  as.into = libraryFolders.into();
   syncAssistantBusy();
   renderAssistantLog();
   try {
@@ -18051,7 +18075,7 @@ async function jobStep(job, u, tool, args) {
   drawJobs();
   quietNav = true;
   try {
-    const r = await TOOL_IMPL[tool]({ ...(args || {}) });
+    const r = await inFolder(job.into, () => TOOL_IMPL[tool]({ ...(args || {}) }));
     u.log.push({ tool, text: r.summary || 'Done' });
     if (['generate', 'refine_take', 'render'].includes(tool) && state.entry?.id && !u.entries.includes(state.entry.id)) u.entries.push(state.entry.id);
   } catch (err) {
