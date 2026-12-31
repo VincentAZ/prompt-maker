@@ -26,3 +26,7 @@
   - Help them judge and keep their best work: rating, comparing, finding it again.
 - When a request could be built the hobbyist way (more knobs) or the creator way (fewer, clearer choices), pick the
   creator way and keep the knobs out of sight (a ⚙ or a fold) for those who want them.
+
+## Disk space
+
+Always delete files, builds and assets that are no longer needed, or that can easily be rebuilt when needed, to free disk space. (Vincent, 29 December 2026)
