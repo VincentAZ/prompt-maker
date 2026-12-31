@@ -1,0 +1,10 @@
+.reel-folders { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-basis: 100%; }
+.reel-folders[hidden] { display: none; }
+.reel-folders .folder-chip.active { border-color: var(--accent); font-weight: 700; }
+.reel-folders .folder-drop { outline: 3px solid var(--accent); outline-offset: 2px; }
+.folder-editor { display: inline-flex; align-items: center; gap: 5px; }
+.folder-editor input { width: 150px; max-width: 45vw; }
+@media (max-width: 700px) { .reel-folders { flex-wrap: nowrap; flex-basis: auto; } }
+/* The Library can have folders even before its first picture. */
+#galleryHome #reelFilters[hidden] { display: flex; }
+#galleryHome #reelFilters[hidden] > :not(#reelFolders) { display: none; }

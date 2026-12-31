@@ -1252,6 +1252,7 @@ dialog.modal[open] { animation: pop 0.2s ease both; }
 .rb-row .rb-same { margin-left: auto; }
 .rb-size-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .rb-panel select, .rb-panel input[type="number"], .rb-panel input[type="text"] { padding: 6px 10px; border-radius: 10px; font-size: 13px; }
+.rb-panel select { padding-right: 30px; } /* room for the arrow: the longest choice no longer runs under it */
 .rb-panel .render-bar select, .rb-size-row select { min-width: 0; max-width: 220px; }
 .rb-dur { display: flex; align-items: center; gap: 4px; color: var(--text); }
 .rb-dur input { width: 70px; }
@@ -1697,6 +1698,8 @@ h2.panel-toggle, legend.panel-toggle { display: flex; align-items: center; gap: 
 .reel.sorting .rt-cap, .reel.sorting .rate-slot { visibility: hidden; }
 .reel-ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; opacity: 0.92; border-radius: 14px; box-shadow: 0 18px 50px -10px color-mix(in srgb, var(--black) 80%, transparent), 0 0 0 2px var(--m); rotate: -2deg; }
 .reel-ghost .rtile { animation: none; height: 100%; }
+/* Several picked cards carried to a folder: the one under the pointer, with how many come along. */
+.reel-ghost[data-count]::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; min-width: 26px; height: 26px; padding: 0 7px; box-sizing: border-box; border-radius: 999px; background: var(--hot); color: var(--on-hot, #fff); font: 700 13px/26px var(--ui, inherit); text-align: center; box-shadow: 0 2px 8px color-mix(in srgb, var(--black) 50%, transparent); }
 .reel-ghost .rate-slot, .reel-ghost .rt-cap { display: none; }
 /* The bottom edge: drag it to make the box taller or shorter. */
 .reel-grip { display: grid; place-items: center; height: 14px; margin-top: -1px; cursor: ns-resize; touch-action: none; border-radius: 0 0 var(--radius) var(--radius); }
@@ -2063,6 +2066,10 @@ b + small .ld-link, small .ld-link { color: var(--ice); }
 .reel-fine { display: none; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .filters-open .reel-fine { display: flex; }
 .reel-sel { position: sticky; bottom: 0; flex-wrap: wrap; background: var(--panel-solid); }
+/* On a narrow window its buttons take a second row: the bar grows upward to hold them, so none ends up under the window's edge. */
+.reel-sel { height: auto; min-height: 40px; row-gap: 6px; border-radius: 21px; }
+/* 📁 Move to… is a menu among the buttons: as wide as its words, not a row of its own. */
+.pick-bar .pick-move { width: auto; max-width: 190px; flex: 0 0 auto; padding: 4px 28px 4px 10px; border-radius: 999px; font-size: 12.5px; }
 .reel-grid.selecting .reel-cell::before { content: ''; pointer-events: none; position: absolute; z-index: 2; top: 8px; left: 8px; width: 22px; height: 22px; border: 2px solid var(--on-media); background: color-mix(in srgb, var(--black) 60%, transparent); border-radius: 5px; }
 .reel-grid.selecting .reel-cell.picked::before { content: '✓'; background: var(--hot); color: var(--ink); display: grid; place-items: center; font-weight: 800; }
 .reel-grid.selecting .rate-slot, .reel-grid.selecting .rt-hide { display: none; }

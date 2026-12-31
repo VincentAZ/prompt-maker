@@ -1,6 +1,6 @@
 // Builds the DEMO (5320) and CLEAN (5321) copies tests/screenshots.mjs needs, from the mocks and docs/renders, takes
 // the named shots, then stops everything. No personal data: sample renders, empty prompts, seed 0, neutral paths.
-//   node tests/demo-shots.mjs create fine-tune loras gallery models voices comfy-setup lms-setup model-files ask   → /tmp/promptmaker-demo/shots/*.png
+//   node tests/demo-shots.mjs create fine-tune loras gallery render-again models voices comfy-setup lms-setup model-files ask   → /tmp/promptmaker-demo/shots/*.png
 // Then copy the pngs into docs/screenshots (gallery and ask as .jpg: ffmpeg -q:v 4), and look at every one first.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -97,6 +97,27 @@ const updated = await fetch(`http://127.0.0.1:5320/api/workflows/${workflow.id}`
 if (!updated.ok) throw new Error(`Screenshot workflow settings failed (${updated.status})`);
 
 await sleep(1500);
+// The Library's folders, and how each sample picture "was made": with the demo studio's own starter workflow
+// for the model, so 🎨 Render again has settings to show (made-up values, no prompts, seed 0).
+{
+  const at = `http://127.0.0.1:5320`;
+  const post = (url, body) => fetch(at + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+  const flow = (await fetch(`${at}/api/workflows`).then(r => r.json())).find(f => f.modelId === 'krea2-raw' && f.supported !== false);
+  const all = JSON.parse(await fs.readFile(path.join(demo, 'history.json'), 'utf8'));
+  const places = [], people = [];
+  for (const e of all) {
+    if (e.modelId !== 'krea2-raw') continue;
+    for (const r of e.variations[0].renders) {
+      if (flow) Object.assign(r, { versionIndex: 0, workflowId: flow.id, workflowName: flow.name });
+      (/lake|lighthouse/i.test(e.theme) ? places : people).push(r.id);
+    }
+  }
+  await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(all, null, 2));
+  const made = {};
+  for (const name of ['People', 'Places', 'For the film']) made[name] = (await post('/api/library-folders', { name })).id;
+  await post('/api/library-folders/move', { renderIds: people.slice(0, 4), folderId: made.People });
+  await post('/api/library-folders/move', { renderIds: places, folderId: made.Places });
+}
 // A clean managed installation lets the Services screenshot show Update ComfyUI.
 const shotComfy = path.join(BASE, 'data', 'ComfyUI');
 if (names.includes('desktop-shortcut')) {

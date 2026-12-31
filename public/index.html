@@ -13,6 +13,8 @@
   <link rel="icon" href="icons/prompt-maker-16.png?v=1.72.4" sizes="16x16" type="image/png">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="library-folders.css">
+  <link rel="stylesheet" href="save-to.css">
   <link rel="stylesheet" href="themes.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -137,7 +139,7 @@
             <p id="veEmpty" class="ve-empty">Choose <b>＋ Add</b> on a video to put it in your film.</p>
             <div class="ve-export"><label>Name your film<input id="veTitle" maxlength="120" placeholder="My film"></label><button id="veSave" type="button" class="btn primary" disabled>Save video</button></div>
             <p id="veStatus" class="hint" role="status">The original clips stay in your Library. Your saved film appears there too.</p>
-            <div id="veResult" class="ve-result" hidden><b>Video saved</b><button id="veViewResult" type="button" class="btn small">Watch video</button><a id="veDownload" class="btn small" download>Download</a><button id="veOpenLibrary" type="button" class="btn small">Open Library</button></div>
+            <div id="veResult" class="ve-result" hidden><b>Video saved</b><button id="veViewResult" type="button" class="btn small">Watch video</button><a id="veDownload" class="btn small" download>Download</a><button id="veSaveTo" type="button" class="btn small" hidden>📁 Save to…</button><button id="veOpenLibrary" type="button" class="btn small">Open Library</button></div>
           </section>
         </div>
       </div>
@@ -536,13 +538,14 @@
             </div>
             <div id="reelBody" class="reel-body">
               <div id="reelFilters" class="reel-filters">
+                <div id="reelFolders" class="reel-folders" role="group" aria-label="Folders" hidden></div>
                 <input type="search" id="reelFind" class="reel-find" placeholder="Search your artwork…" aria-label="Find renders by their prompt">
                 <div id="reelKinds" class="filter-chips" role="group" aria-label="Show">
                   <button type="button" class="chip-btn" data-kind="" aria-pressed="true">All</button>
                   <button type="button" class="chip-btn" data-kind="image" aria-pressed="false">Images</button>
                   <button type="button" class="chip-btn" data-kind="video" aria-pressed="false">Videos</button>
                 </div>
-                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="model">By model</option><option value="brain">By Brain</option><option value="workflow">By workflow</option></select>
+                <select id="reelSort" aria-label="Render order"><option value="custom">Your order</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Best rated first</option><option value="model">By model</option><option value="brain">By Brain</option><option value="workflow">By workflow</option></select>
                 <button type="button" class="chip-btn" id="reelSortModel" aria-pressed="false" title="Group renders by model, A to Z. Click again to restore the previous order.">Sort by model</button>
                 <button type="button" id="reelFilterToggle" class="btn small" aria-expanded="false" aria-controls="reelFilterOptions">Filters</button>
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
@@ -575,7 +578,7 @@
               <p id="reelEmpty" class="reel-empty">Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.</p>
               <div id="reelGrid" class="reel-grid"></div>
               <div id="reelMore" class="reel-more" aria-hidden="true"></div>
-              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelDownload" class="btn small" title="Saves them in your Downloads folder: one as it is, several as one .zip">⬇ Download</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
+              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelAgain" class="btn small" title="Draw them again, each the way it was made, with a new seed. You can change the settings first">🎨 Render again</button><select id="reelSelMove" class="pick-move" aria-label="Move the selected to a folder" hidden></select><button type="button" id="reelSelDownload" class="btn small" title="Saves them in your Downloads folder: one as it is, several as one .zip">⬇ Download</button><button type="button" id="reelSelSave" class="btn small" title="Saves them as separate files in a folder you choose" hidden>📁 Save to…</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
             </div>
             <div id="reelGrip" class="reel-grip" role="separator" aria-orientation="horizontal" aria-label="Drag to make the box taller or shorter" tabindex="0" title="Drag to make it taller or shorter"><span></span></div>
           </section>
@@ -881,6 +884,11 @@
           <p class="hint" id="updNote" hidden></p>
         </section>
 
+        <div class="card row" data-settings-group="updates" id="saveToSetting" hidden>
+          <span>📁 Save to… opens in <b id="saveToLast"></b></span>
+          <button type="button" class="btn small" id="saveToForget">Forget</button>
+        </div>
+
         <section class="card" data-panel="set-wipe" data-settings-group="updates" id="wipeCard">
           <h2>🗑 Delete everything</h2>
           <p class="hint">Clear your Library, including saved prompts, renders and copies that Prompt Maker can reach on this computer. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay.</p>
@@ -1062,6 +1070,31 @@
       <div id="jobsList" class="jobs-list"></div>
     </section>
   </main>
+
+  <dialog id="saveToDialog" class="modal" aria-labelledby="saveToTitle" data-not-assistant>
+    <header class="modal-head">
+      <h2 id="saveToTitle">📁 Save to…</h2>
+      <button type="button" class="btn small" id="saveToClose">Cancel</button>
+    </header>
+    <div class="save-browser">
+      <nav id="saveToPlaces" aria-label="Starting folders"></nav>
+      <section aria-label="Current folder">
+        <nav id="saveToPath" aria-label="Folder path"></nav>
+        <div id="saveToFolders" tabindex="0" role="group" aria-label="Subfolders" autofocus></div>
+        <button type="button" class="btn small" id="saveToNew">＋ New folder here</button>
+        <form id="saveToCreate" hidden>
+          <input id="saveToName" aria-label="New folder name" placeholder="Folder name" required autocomplete="off">
+          <button class="btn small" type="submit">Create</button>
+          <button class="btn small" type="button" id="saveToDismiss" aria-label="Cancel new folder">✕</button>
+        </form>
+      </section>
+    </div>
+    <p id="saveToError" role="alert" hidden></p>
+    <footer class="modal-foot">
+      <span id="saveToDestination"></span>
+      <button type="button" class="btn primary" id="saveToHere" aria-live="polite" disabled></button>
+    </footer>
+  </dialog>
 
   <dialog id="systemPromptDialog" class="modal cloud-dialog" aria-labelledby="systemPromptTitle">
     <form class="modal-body" id="systemPromptForm">
@@ -1383,6 +1416,16 @@
       </div>
     </form>
   </dialog>
+  <dialog id="againDialog" class="modal again-dlg" aria-labelledby="againTitle">
+    <div class="modal-body">
+      <header class="modal-head">
+        <h2 id="againTitle">🎨 Render again</h2>
+        <button type="button" class="icon-btn" id="againClose" aria-label="Close">✕</button>
+      </header>
+      <div id="againBody" class="again-body"></div>
+    </div>
+  </dialog>
+
   <dialog id="imgPick" class="modal img-pick" aria-labelledby="imgPickTitle">
     <div class="modal-body">
       <header class="modal-head">

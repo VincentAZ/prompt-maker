@@ -102,6 +102,19 @@ const steps = {
     await js(`document.querySelectorAll('#reelGrid .rtile')[2].click(); document.querySelector('#lbClose').click(); document.activeElement.blur(); 1`);
     await sleep(1800); await shot('gallery');
   },
+  // 🎨 Render again: three pictures picked in the Library, and the box with their settings.
+  async ['render-again']() {
+    await open(`${DEMO}/#gallery`);
+    await pictures(210);
+    await js(`document.querySelector('#reelSelect').click(); [...document.querySelectorAll('#reelGrid .reel-cell')].filter(c => /\\.webp$/.test(c.dataset.file || '')).slice(0, 3).forEach(c => c.querySelector('.rtile').click()); 1`);
+    await sleep(300);
+    await js(`document.querySelector('#reelSelAgain').click(); 1`);
+    await sleep(1500);
+    if (!await js(`document.querySelector('#againDialog').open && !!document.querySelector('#againBody .rb-params')`)) throw new Error('Expected the Render again box with its settings.');
+    await js(`document.querySelectorAll('#againBody .rb-seedval').forEach(e => { e.value = '0'; }); 1`);
+    await shot('render-again');
+    await js(`document.querySelector('#againClose').click(); document.querySelector('#reelSelClear').click(); 1`);
+  },
   async ratings() {
     await open(`${DEMO}/#gallery`);
     await pictures(210);

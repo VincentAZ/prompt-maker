@@ -298,6 +298,10 @@ export function createVideoEditor({ api, items, esc, save, watch, library }) {
   $('veOpenLibrary').addEventListener('click', library);
   select(null); timeline();
   return {
+    enableSaveTo(open) {
+      $('veSaveTo').hidden = false;
+      $('veSaveTo').onclick = () => { if (result) open([result.render.files[0]]); };
+    },
     load,
     pause() { stop(); clearDrag(); },
     open(initial) {

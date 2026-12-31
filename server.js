@@ -17,6 +17,7 @@ import * as voice from './lib/voice.js';
 import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
 import * as folders from './lib/folders.js';
+import * as libraryFolders from './lib/library-folders.js';
 import * as computer from './lib/computer.js';
 import * as comfySetup from './lib/comfy-setup.js';
 import * as firstSetup from './lib/setup.js';
@@ -32,6 +33,7 @@ import * as wf from './lib/workflows.js';
 import * as models from './lib/models.js';
 import * as loras from './lib/loras.js';
 import * as recipe from './lib/recipe.js';
+import * as saveTo from './lib/save-to.js';
 import { planZip, writeZip } from './lib/zip.js';
 import { convertUiWorkflow, isApiWorkflow, isUiWorkflow, pruneToOutputs, ConvertError } from './lib/comfy-convert.js';
 
@@ -1239,6 +1241,31 @@ async function forgetInComfy(settings, { promptIds = [], texts = [], copies = []
   return null;
 }
 
+// 📁 Save to… never writes into ComfyUI's own folders: a delete in the Library clears ComfyUI's copies there by
+// what is in the file, so a copy saved there would go with its original. (Looked up at most every 3 seconds, and again after Settings change.)
+let comfyKeeps = { at: 0, dirs: [] };
+saveTo.avoid(async () => {
+  if (Date.now() - comfyKeeps.at > 3000) {
+    const settings = await store.getSettings();
+    const sets = await comfyFolders(settings).catch(() => []);
+    // Also the folders ComfyUI WOULD use when Prompt Maker next starts it: the startup options saved in Settings
+    // (they may name another output folder) and a ComfyUI found in a usual place, while it isn't running.
+    const launch = await services.comfyLaunch(settings).catch(() => ({ dir: null, args: [] }));
+    sets.push(await comfy.folders(settings.comfyUrl, { output: settings.comfyOutputDir, roots: [settings.comfyDir, settings.comfyLaunch?.dir, launch.dir], args: launch.args || [] }).catch(() => ({})));
+    // And the folders those options name even when they don't exist yet (one made with "New folder here" would
+    // become ComfyUI's the next time it starts).
+    const named = [];
+    for (const args of [launch.args || [], await comfyArgs(settings).catch(() => [])]) {
+      for (const flag of ['--output-directory', '--input-directory', '--temp-directory']) {
+        const value = args.indexOf(flag) >= 0 ? args[args.indexOf(flag) + 1] : '';
+        if (value) named.push(path.isAbsolute(value) ? value : launch.dir ? path.resolve(launch.dir, value) : '');
+      }
+    }
+    comfyKeeps = { at: Date.now(), dirs: [...new Set([...sets.flatMap(d => [d.output, d.input, d.temp]), settings.comfyOutputDir, ...named].filter(Boolean))] };
+  }
+  return comfyKeeps.dirs;
+});
+
 // ComfyUI's folders, as sets to look through: the ones it runs with now (its options may name them), and the ones
 // under its own folder when those differ.
 async function comfyFolders(settings) {
@@ -1848,6 +1875,14 @@ async function renderTake(req, res) {
   const settings = await store.getSettings();
   const entry = await store.getHistory(body.historyId || '');
   if (!entry) throw store.httpError(404, 'That take is no longer in history.');
+  // 🎨 Render again (Library) names the picture it starts from. Its take is found by that picture, not by the
+  // position the page knew: a take deleted in another window since moves the ones after it up by one, and the
+  // position would then point at another take's prompt.
+  const fromRender = typeof body.fromRender === 'string' && /^[\w-]{1,100}$/.test(body.fromRender) ? body.fromRender : null;
+  if (fromRender) {
+    body.index = entry.variations.findIndex(v => (v.renders || []).some(r => r.id === fromRender));
+    if (body.index < 0) throw store.httpError(409, 'That picture is no longer in the Library, so it can’t be made again.');
+  }
   const variation = Number.isInteger(body.index) ? entry.variations[body.index] : null;
   if (!variation) throw store.httpError(400, 'Unknown take.');
   const versionIndex = Number.isInteger(body.versionIndex) && variation.versions[body.versionIndex] ? body.versionIndex : variation.versions.length - 1;
@@ -1929,9 +1964,11 @@ async function renderTake(req, res) {
   // ⚙ This take's own settings: a size and seed of its own (else the set's size and the workflow's seed).
   const own = takeSize(body.size, entry, workflow);
   const fixedSeed = body.seed && typeof body.seed === 'object' && body.seed.mode === 'fixed' && Number.isSafeInteger(Number(body.seed.value)) && Number(body.seed.value) >= 0 ? Number(body.seed.value) : null;
-  const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true });
+  const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true || body.seed?.mode === 'random' }); // 🎲 New each render (a take's own choice, or Render again) is new whatever the workflow's own seed is set to
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
-  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio }, body.runId);
+  // 🎨 Render again (Library): the new render joins the folder of the one it was made again from.
+  const folder = fromRender ? await libraryFolders.folderOf(fromRender).catch(() => null) : null;
+  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio, folder }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
   if (body.runId) sendJson(res, 200, { runId: stream.runId, count, workflowName: workflow.name });
@@ -1974,7 +2011,7 @@ async function renderTake(req, res) {
       const onSecond = releaseGpu.second ? `Rendering on ${releaseGpu.second.name}…` : ''; // the second graphics card makes this one
       promptId = await comfy.queuePrompt(base, prompt, clientId, releaseGpu.second ? { gpu_route: 'worker' } : null);
       renderedAt.set(workflow.id, Date.now());
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0 }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(folder ? { folder } : {}) }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -1995,7 +2032,7 @@ async function renderTake(req, res) {
         },
       });
       stream.signal.removeEventListener('abort', onAbort);
-      const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName) });
+      const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
       await store.doneRendering(promptId).catch(() => {});
       stream.send({ type: 'render', i, render });
     } catch (err) {
@@ -2015,7 +2052,21 @@ async function renderTake(req, res) {
 // What ComfyUI made for one render: copied into the renders folder (pieces joined into one video), recorded on its
 // take, and ComfyUI's copy removed when Clean up is on. Shared by renders followed from the start and renders picked
 // up again after Prompt Maker restarted (adoptRenders). Returns the render it recorded.
-async function keepRender({ settings, base, entry, index, versionIndex, text, workflow, applied, parts, done, promptId, count, t0, stream, i, inputs, lined = false }) {
+// The take a render is saved on. An ordinary render: the position it started from, as always. One made again
+// from a Library picture (🎨 Render again): the take that holds that picture now, wherever it has moved to (a take
+// before it deleted, in any window). If the picture itself was deleted meanwhile, the take is the one at the
+// position it started from, when that take still has the prompt it was drawn from; otherwise its take is gone
+// (-1), and the render is thrown away, never put on a neighbour. (After a restart the prompt isn't known: the
+// position, as for an ordinary render.)
+function takeNow(e, index, { fromRender = null, wrote = null } = {}) {
+  const takes = e.variations || [];
+  if (!fromRender) return takes[index] ? index : -1;
+  const at = takes.findIndex(v => (v.renders || []).some(r => r.id === fromRender));
+  if (at >= 0) return at;
+  const there = takes[index];
+  return there && (wrote == null || (there.versions || []).some(x => x.text === wrote)) ? index : -1;
+}
+async function keepRender({ settings, base, entry, index, versionIndex, text, workflow, applied, parts, done, promptId, count, t0, stream, i, inputs, lined = false, folder = null, asked = null, fromRender = null, wrote = null }) {
       const outputs = comfy.outputFiles(done);
       if (!outputs.length) throw store.httpError(502, 'ComfyUI finished but saved no image, video or audio. Does the workflow end in a Save node?');
       const id = crypto.randomUUID();
@@ -2080,6 +2131,8 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         steps: applied.steps,
         cfg: applied.cfg,
         size: applied.size || null,
+        // What was asked for (shape, size, duration): the size it came out at can differ (rounded, or enlarged).
+        ...(asked ? { asked: { aspectRatio: asked.aspectRatio || null, resolution: asked.resolution || null, duration: asked.duration || null } } : {}),
         aspect: applied.aspect || null,
         frames: applied.frames || null,
         duration: applied.duration || null,
@@ -2094,7 +2147,11 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         ...(cut ? { cut } : {}),
       };
       try {
-        await store.updateHistory(entry.id, e => { (e.variations[index].renders ||= []).push(render); });
+        await store.updateHistory(entry.id, e => {
+          const at = takeNow(e, index, { fromRender, wrote });
+          if (at < 0) throw store.httpError(404, 'That take was deleted.');
+          (e.variations[at].renders ||= []).push(render);
+        });
       } catch (err) {
         if (err.status !== 404) throw err;
         // The take was deleted while this rendered: none of it is kept, here or in ComfyUI.
@@ -2102,6 +2159,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         await forgetInComfy(settings, { promptIds: [promptId], copies, inputs, rest: await store.listHistory() });
         throw store.httpError(404, 'That take was deleted, so its render was thrown away.');
       }
+      if (folder) await libraryFolders.move([render.id], folder).catch(err => console.warn(`Couldn't put a render in its folder: ${err.message}`));
   return render;
 }
 
@@ -2120,14 +2178,15 @@ async function adoptRenders(settings) {
 async function adoptRender(settings, promptId, rec) {
   const base = rec.comfyUrl || settings.comfyUrl;
   const entry = await store.getHistory(rec.historyId || '');
-  const variation = entry?.variations?.[rec.index];
+  const at = entry ? takeNow(entry, rec.index, { fromRender: rec.fromRender || null }) : -1;
+  const variation = entry?.variations?.[at];
   const known = (await comfy.history(base, promptId).catch(() => null)) || (await comfy.queuePosition(base, promptId).catch(() => -1)) >= 0;
   if (!variation || !known) {
     if (!variation && known) await forgetInComfy(settings, { promptIds: [promptId], copies: [], inputs: rec.inputs || [], rest: await store.listHistory() }).catch(() => {});
     return store.doneRendering(promptId);
   }
   const versionIndex = variation.versions[rec.versionIndex] ? rec.versionIndex : variation.versions.length - 1;
-  const stream = openRenderJob({ historyId: entry.id, index: rec.index, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: rec.applied?.size || entry.aspectRatio });
+  const stream = openRenderJob({ historyId: entry.id, index: at, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: rec.applied?.size || entry.aspectRatio, folder: rec.folder || null });
   stream.send({ type: 'start', runId: stream.runId, count: 1, workflowName: rec.workflowName });
   const onAbort = () => comfy.cancel(base, promptId);
   stream.signal.addEventListener('abort', onAbort, { once: true });
@@ -2137,7 +2196,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: rec.index, versionIndex, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [] });
+    const render = await keepRender({ settings, base, entry, index: at, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
     stream.send({ type: 'render', i: 0, render });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
@@ -2353,8 +2412,27 @@ async function route(req, res) {
     }
   }
 
+  if (p === '/api/save-to' || p.startsWith('/api/save-to/')) {
+    saveTo.requireLocal(req);
+    if (p === '/api/save-to' && m === 'GET') return sendJson(res, 200, await saveTo.status(url.searchParams.has('places')));
+    if (p === '/api/save-to' && m === 'DELETE') {
+      await store.setSaveToFolder(null);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === '/api/save-to/list' && m === 'POST') return sendJson(res, 200, await saveTo.list(await readBody(req)));
+    if (p === '/api/save-to/new' && m === 'POST') return sendJson(res, 200, await saveTo.create(await readBody(req)));
+    if (p === '/api/save-to' && m === 'POST') {
+      const batch = await saveTo.prepare(await readBody(req));
+      const stream = openStream(res);
+      try { await saveTo.copy(batch, within, stream); }
+      catch (err) { stream.send({ error: err.status ? err.message : 'Couldn’t finish saving. Check the folder.' }); }
+      finally { stream.end(); }
+      return;
+    }
+  }
+
   // Both responses carry the defaults the Settings page needs (e.g. for "Reset to default").
-  const settingsView = s => ({ ...s, defaultMasterPrompt: DEFAULT_MASTER_PROMPT, dataDir: store.DATA_DIR, version: VERSION, startedAt: STARTED_AT });
+  const settingsView = s => ({ ...s, saveToFolder: undefined, defaultMasterPrompt: DEFAULT_MASTER_PROMPT, dataDir: store.DATA_DIR, version: VERSION, startedAt: STARTED_AT });
   if (p === '/api/settings' && m === 'GET') return sendJson(res, 200, settingsView(await store.getSettings()));
   if (p === '/api/looks' && m === 'GET') return sendJson(res, 200, await store.listLooks());
   if (p === '/api/looks' && m === 'PUT') return sendJson(res, 200, await store.saveLooks(await readBody(req)));
@@ -2364,6 +2442,7 @@ async function route(req, res) {
   if (p === '/api/dials' && m === 'PUT') return sendJson(res, 200, await store.saveDials(await readBody(req)));
   if (p === '/api/settings' && m === 'PUT') {
     const body = await readBody(req);
+    comfyKeeps.at = 0; // ComfyUI's folders may be set differently now: Save to… looks again
     if (typeof body.lmStudioUrl === 'string') assertLocalUrl(body.lmStudioUrl.trim());
     if (typeof body.comfyUrl === 'string') assertLocalUrl(body.comfyUrl.trim());
     return sendJson(res, 200, settingsView(await store.updateSettings(body)));
@@ -3005,12 +3084,22 @@ async function route(req, res) {
       return sendJson(res, 200, { ok: true });
     }
   }
+  if (p === '/api/library-folders' && m === 'GET') return sendJson(res, 200, await libraryFolders.list());
+  if (p === '/api/library-folders' && m === 'POST') return sendJson(res, 200, await libraryFolders.create((await readBody(req)).name));
+  if (p === '/api/library-folders/move' && m === 'POST') {
+    const body = await readBody(req);
+    return sendJson(res, 200, body.places ? await libraryFolders.restore(body.places) : await libraryFolders.move(body.renderIds, body.folderId));
+  }
+  if ((match = p.match(/^\/api\/library-folders\/([\w-]+)$/))) {
+    if (m === 'PATCH') return sendJson(res, 200, await libraryFolders.rename(match[1], (await readBody(req)).name));
+    if (m === 'DELETE') return sendJson(res, 200, await libraryFolders.remove(match[1]));
+  }
   if (p === '/api/render' && m === 'POST') return renderTake(req, res);
   if (p === '/api/renders' && m === 'GET') {
     return sendJson(res, 200, [...renderJobs.values()].filter(j => !j.done).map(j => ({
       runId: j.runId, historyId: j.historyId, index: j.index, versionIndex: j.versionIndex, count: j.count,
       workflowId: j.workflowId, workflowName: j.workflowName, theme: j.theme, modelName: j.modelName, modelId: j.modelId,
-      aspectRatio: j.aspectRatio, startedAt: j.startedAt, ...j.now,
+      aspectRatio: j.aspectRatio, startedAt: j.startedAt, folder: j.folder || null, ...j.now,
       ...(url.searchParams.has('previews') ? { preview: j.previews.get(j.now.i)?.src || null } : {}),
     })));
   }

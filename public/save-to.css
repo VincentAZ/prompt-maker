@@ -1,0 +1,38 @@
+/* 📁 Save to… */
+#saveToSetting { justify-content: space-between; overflow-wrap: anywhere; }
+#saveToDialog { width: min(810px, calc(100vw - 24px)); }
+#saveToDialog .modal-head { padding-bottom: 16px; }
+.save-browser { display: grid; grid-template-columns: 29% minmax(0, 1fr); height: clamp(265px, 52dvh, 455px); border-top: 1px solid var(--line); }
+#saveToPlaces { background: var(--panel-2); border-right: 1px solid var(--line); overflow: auto; padding: 12px; }
+.save-browser section { display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; gap: 10px; }
+.save-browser nav button, #saveToFolders button {
+  display: flex; align-items: center; gap: 10px; background: transparent; color: var(--text-2);
+  border: 0; border-radius: var(--radius-sm); font: inherit; text-align: left; padding: 10px;
+  width: 100%; overflow-wrap: anywhere;
+}
+#saveToPlaces button { min-height: 46px; font-weight: 550; }
+#saveToPlaces small { display: block; color: var(--muted); }
+#saveToPlaces [aria-current], #saveToFolders button:focus-visible { background: var(--panel-3); color: var(--hot); }
+.save-browser nav button:hover, #saveToFolders button:hover { background: var(--panel-3); }
+#saveToPath { display: flex; align-items: center; flex: none; overflow-x: auto; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+#saveToPath button { width: auto; flex: none; padding: 6px 8px; font-size: 14px; }
+#saveToPath [aria-current] { font-weight: 650; color: var(--text); }
+#saveToPath button + button::before { content: '›'; color: var(--muted); }
+#saveToFolders { flex: 1; overflow: auto; padding: 4px; color: var(--muted); }
+#saveToFolders:focus { outline-offset: -2px; }
+#saveToFolders button::before { content: '📁'; }
+#saveToFolders button::after { content: '›'; margin-left: auto; color: var(--muted); }
+#saveToNew { align-self: flex-start; }
+#saveToCreate { display: flex; align-items: center; gap: 6px; }
+#saveToName { flex: 1; min-width: 0; }
+#saveToError { margin: 8px 20px; color: var(--danger); }
+#saveToDialog .modal-foot { margin: 0; justify-content: space-between; }
+#saveToDestination { color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+#saveToHere { flex: none; }
+@media (max-width: 620px) {
+  .save-browser { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: clamp(320px, 58dvh, 480px); }
+  #saveToPlaces { display: flex; padding: 5px; border: none; }
+  #saveToPlaces button { width: auto; flex: none; white-space: nowrap; }
+  .save-browser section { padding: 10px; }
+  #saveToDialog .modal-foot { padding: 12px; }
+}

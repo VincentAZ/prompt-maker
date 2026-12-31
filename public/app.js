@@ -3,6 +3,8 @@ import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createVideoEditor } from './video-editor.js';
+import { createLibraryFolders } from './library-folders.js';
+import { createSaveTo } from './save-to.js';
 import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS } from './batches.js';
 import { createHelp } from './help.js';
 
@@ -210,7 +212,7 @@ async function streamApi(path, body, onEvent, signal) {
   const res = await fetch(path, body === undefined ? { signal } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error || `${res.status} ${res.statusText}`), data.missing ? { missing: data.missing } : {});
+    throw Object.assign(new Error(data.error || `${res.status} ${res.statusText}`), { status: res.status }, data.missing ? { missing: data.missing } : {});
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
@@ -4291,6 +4293,9 @@ async function pollRenders() {
   const followed = new Set([...state.renderRuns].map(r => r.runId));
   const moved = new Set(before.filter(j => !followed.has(j.runId) && !rendersNow.some(n => n.runId === j.runId && n.finished === j.finished)).map(j => j.historyId));
   for (const j of rendersNow) if (!sessionCache.has(j.historyId) && state.entry?.id !== j.historyId) moved.add(j.historyId);
+  // One made again from a picture in a folder joined that folder (the server put it there): the folders, fresh,
+  // so it stays where its live card was.
+  if (before.some(j => j.folder && !rendersNow.some(n => n.runId === j.runId && n.finished === j.finished))) await libraryFolders.load().catch(() => {});
   renderReel();
   await Promise.all([...moved].map(refreshSessionEntry));
   pollRenders.timer = setTimeout(pollRenders, rendersNow.length ? (open ? 1000 : 2000) : 5000);
@@ -4450,6 +4455,14 @@ const reelLive = () => (isView('create') || isView('gallery')) && !$('#reel').hi
 // Library shows, open and as tall as the window, and back to Create after. Hiding is Create's alone: the Library
 // shows every render.
 const reelHome = { parent: $('#reel').parentElement, next: $('#reel').nextSibling };
+// Folders in the Library and 📁 Save to… live in files of their own. (What they are handed is read when it is
+// used, so it may be defined further down.)
+const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, confirmClick, friendly, saved,
+  inGallery: () => inGallery(),
+  redraw: () => { reelShown = REEL_PAGE; renderReel(); },
+  picked: () => reelPickedRenders(),
+  clearPicked: () => clearReelPicked() });
+const saveTo = createSaveTo({ api, streamApi, $, $$, toast, friendly, enableVideo: videoEditor.enableSaveTo });
 const inGallery = () => $('#reel').parentElement?.id === 'galleryHome';
 function placeReel(view) {
   const box = $('#reel');
@@ -4499,6 +4512,7 @@ let reelShown = REEL_PAGE;
 let reelItems = []; // what the box shows, in order (for the lightbox)
 const reelCells = new Map(); // render/file → its card, kept between draws
 const reelJobs = new Map(); // run id → its live card
+const reelFails = new Map(); // id → the card of a render started from the grid (Render again) that didn't work
 const reelRatio = new Map(); // file → width / height, once its picture has loaded
 
 // Your order: the cards as you dragged them (saved in your data folder). Renders you haven't placed (made since) come
@@ -4521,6 +4535,10 @@ function inReelOrder(items) {
     const by = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     return items.map(it => ({ it, key: keyOf(it) })).sort((a, b) => by.compare(a.key[0], b.key[0]) || by.compare(a.key[1], b.key[1])).map(x => x.it);
   }
+  if (sort === 'rating') { // 💎 first, down to 💀, then the ones not rated yet; newest first within each rating
+    const rank = it => ratingOf(it.render) ?? -1;
+    return [...items].sort((a, b) => rank(b) - rank(a) || String(b.render.createdAt || '').localeCompare(String(a.render.createdAt || '')) || galleryKey(a).localeCompare(galleryKey(b)));
+  }
   if (sort !== 'custom') return [...items].sort((a, b) => (sort === 'oldest' ? 1 : -1) * (String(a.render.createdAt || '').localeCompare(String(b.render.createdAt || '')) || galleryKey(a).localeCompare(galleryKey(b))));
   if (!reelPlace.size) return items;
   const fresh = [];
@@ -4537,12 +4555,13 @@ function saveReelOrder() {
 }
 
 // Puts a card just before (or after) another, among every render (also the ones the filters hide).
-function moveReelCard(key, to, after) {
+// persist: false while a card is still being dragged (it may yet end on a folder, which puts the order back).
+function moveReelCard(key, to, after, { persist = true } = {}) {
   const keys = inReelOrder(allRenders()).map(reelKey).filter(k => k !== key);
   const at = keys.indexOf(to);
   if (at < 0) return;
   keys.splice(at + (after ? 1 : 0), 0, key);
-  setReelSort('custom');
+  setReelSort('custom', persist);
   setReelOrder(keys);
   renderReel();
 }
@@ -4573,6 +4592,7 @@ function renderModelOf({ render, entry }) {
 function reelMatch(it) {
   const f = reelFilter;
   if (!inGallery() && Boolean(it.render.hidden) !== f.hidden) return false;
+  if (!libraryFolders.matches(it)) return false; // the folder that is open (Library)
   if (f.kind && it.file.kind !== f.kind) return false;
   if (f.session && (it.render.createdAt || '') < sinceStart()) return false;
   if (f.model && !reelModels().includes(renderModelOf(it).id)) return false; // any of the models picked
@@ -4591,6 +4611,7 @@ function reelMatch(it) {
 function reelJobMatch(j) {
   const f = reelFilter;
   if (f.hidden && !inGallery()) return false;
+  if (!libraryFolders.jobMatches(j)) return false;
   const kind = modelById(j.modelId)?.kind === 'video' ? 'video' : 'image';
   if ((f.stars && !f.unrated) || (f.kind && kind !== f.kind) || (f.model && !reelModels().includes(j.modelId))) return false;
   if ((f.when && f.when !== 'today') || f.line || f.lora || f.look || (f.workflow && j.workflowName !== f.workflow)) return false;
@@ -4648,25 +4669,27 @@ function renderReel() {
   $('#reelGrip').hidden = !open || none || full || inGallery();
   if (!open) return reelFullScreen(false);
   renderReelFilters(all);
+  libraryFolders.draw(all);
   $('#reelHidden').hidden = !hiddenCount;
   $('#reelHidden').textContent = `Hidden (${hiddenCount})`;
   $('#reelHidden').setAttribute('aria-pressed', reelFilter.hidden);
   box.classList.toggle('showing-hidden', reelFilter.hidden);
   $('#reelFilters').hidden = none;
   const empty = $('#reelEmpty');
-  empty.hidden = Boolean(items.length || jobs.length);
-  if (empty.dataset.none !== `${none}${inGallery()}`) {
-    empty.dataset.none = `${none}${inGallery()}`;
+  empty.hidden = Boolean(items.length || jobs.length || reelFails.size);
+  const folderNote = none ? '' : libraryFolders.emptyNote(); // an open folder with nothing to show says so itself
+  if (empty.dataset.none !== `${none}${inGallery()}${folderNote}`) {
+    empty.dataset.none = `${none}${inGallery()}${folderNote}`;
     empty.innerHTML = none && inGallery() ? 'No pictures or videos yet. On Create, describe your idea and press <b>Make image</b> (or <b>Write prompt</b>, then <b>▶ Render</b> on the take): everything you make lands here.'
       : none ? 'Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.'
-      : 'Nothing matches these filters. <button type="button" class="btn small" data-reel="all">Show everything</button>';
+      : folderNote || 'Nothing matches these filters. <button type="button" class="btn small" data-reel="all">Show everything</button>';
   }
   reelItems = items;
   const showing = new Set(items.map(reelKey));
   for (const k of reelPicked) if (!showing.has(k) || going.has(k.split('/')[0])) reelPicked.delete(k);
   drawReelPicked();
   // Only cards that changed place move (a card put back in the page plays its arrival again).
-  const cards = [...jobs.flatMap(reelJobTiles), ...items.slice(0, reelShown).map(reelTile)];
+  const cards = [...reelFails.values(), ...jobs.flatMap(reelJobTiles), ...items.slice(0, reelShown).map(reelTile)];
   const grid = $('#reelGrid');
   cards.forEach((c, i) => { if (grid.children[i] !== c) grid.insertBefore(c, grid.children[i] || null); });
   while (grid.children.length > cards.length) grid.lastElementChild.remove();
@@ -4869,6 +4892,7 @@ function reelTile(it) {
 $('#reelGrid').addEventListener('click', async e => {
   const b = e.target.closest('[data-act], [data-rate]');
   if (!b) return;
+  if (b.dataset.act === 'dismiss') { reelFails.delete(b.closest('.reel-fail').dataset.fail); return renderReel(); }
   if (b.dataset.act === 'cancel') {
     const t = b.closest('.reel-job');
     t.classList.add('cancelling');
@@ -4935,9 +4959,12 @@ function reelMoreCheck() {
   reelMoreWatch.observe($('#reelMore'));
 }
 
-// ---------- your renders: drag to arrange ----------
+// ---------- your renders: drag to arrange, or to a folder ----------
 // Drag a card and the others make room; let go and it stays there (on a touch screen, hold it a moment first).
 // Shift + an arrow key moves the focused card one place. ↺ Newest first undoes your order.
+// In the Library a card can also be let go on a folder (see library-folders.js): it goes in, and the grid keeps
+// the order it had. With cards picked, dragging one of them carries them all (to a folder: the grid doesn't
+// rearrange for several cards); a press anywhere else still draws the selection box.
 
 let reelDrag = null;
 let reelDropped = false; // the click that ends a drag doesn't open the card
@@ -4946,13 +4973,14 @@ $('#reelGrid').addEventListener('keydown', () => { reelDropped = false; }, true)
 $('#reelGrid').addEventListener('pointerdown', e => {
   reelDropped = false; // a new press: the last drag's click isn't coming anymore
   const cell = e.target.closest('.reel-cell');
-  if (!cell || e.button !== 0 || reelDrag || reelSelecting || reelPick.keys.size || e.ctrlKey || e.metaKey || e.target.closest('.rate-bar, .rt-hide')) return;
-  const d = { cell, key: cell.dataset.key, pointer: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== 'mouse' };
+  const carry = Boolean(cell) && reelPick.keys.has(cell.dataset.key) && libraryFolders.active(); // the picked ones, to a folder
+  if (!cell || e.button !== 0 || reelDrag || ((reelSelecting || reelPick.keys.size) && !carry) || e.ctrlKey || e.metaKey || e.target.closest('.rate-bar, .rt-hide')) return;
+  const d = { cell, key: cell.dataset.key, carry, pointer: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== 'mouse' };
   reelDrag = d;
   if (d.touch) d.hold = setTimeout(() => startReelDrag(d), 400);
   const move = ev => {
     if (ev.pointerId !== d.pointer) return;
-    if (d.ghost && ev.pointerType === 'mouse' && ev.buttons === 0) return end(); // the release was missed: no button is down anymore
+    if (d.ghost && ev.pointerType === 'mouse' && ev.buttons === 0) return end({ type: 'blur' }); // the release was missed: no button is down anymore (and where it was let go isn't known)
     d.x = ev.clientX;
     d.y = ev.clientY;
     if (d.ghost) return dragReel(d);
@@ -4960,14 +4988,15 @@ $('#reelGrid').addEventListener('pointerdown', e => {
     if (far && d.touch) end(); // a swipe: it scrolls
     else if (far) startReelDrag(d);
   };
-  const end = () => {
+  const end = ev => {
     clearTimeout(d.hold);
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', end);
     removeEventListener('pointercancel', end);
     removeEventListener('mouseup', end);
     removeEventListener('blur', end);
-    if (d.ghost) dropReel(d);
+    // Called off (the window lost the pointer, the system took the touch): never a drop on a folder.
+    if (d.ghost) dropReel(d, { cancelled: ev?.type === 'pointercancel' || ev?.type === 'blur' });
     reelDrag = null;
   };
   addEventListener('pointermove', move);
@@ -4984,7 +5013,7 @@ $('#reelGrid').addEventListener('touchmove', e => { if (reelDrag?.ghost) e.preve
 $('#reelGrid').addEventListener('click', e => {
   if (!reelDropped) return;
   reelDropped = false;
-  e.stopPropagation();
+  e.stopImmediatePropagation(); // (nor does it pick or unpick the card: see reelPick.click)
   e.preventDefault();
 }, true);
 
@@ -4998,17 +5027,25 @@ function startReelDrag(d) {
   d.dy = (d.y - r.top) * k;
   d.ghost = d.cell.cloneNode(true);
   d.ghost.classList.add('reel-ghost');
+  d.ghost.classList.remove('picked');
   d.ghost.removeAttribute('data-key');
   Object.assign(d.ghost.style, { width: `${r.width * k}px`, height: `${r.height * k}px` });
   document.body.append(d.ghost);
-  d.cell.classList.add('moving');
+  d.before = { order: reelOrder, sort: $('#reelSort').value }; // put back when the drag ends on a folder
+  // The renders that go along: the ones picked, or this card's.
+  d.ids = d.carry ? [...new Set(reelPickedRenders().map(it => it.render.id))] : [d.key.split('/')[0]];
+  if (d.carry) d.ghost.dataset.count = d.ids.length; // (a badge on the card carried: how many come with it)
+  else d.cell.classList.add('moving');
   $('#reel').classList.add('sorting');
+  $('#reel').classList.toggle('carrying', d.carry);
   dragReel(d);
   scrollReelWhileDragging(d);
 }
 
 function dragReel(d) {
   d.ghost.style.transform = `translate(${d.x - d.dx}px, ${d.y - d.dy}px)`;
+  d.folder = libraryFolders.targetAt(d.x, d.y); // over a folder: that's where it goes, and the grid stays as it is
+  if (d.folder || d.carry) return;
   if (d.sliding) return; // (cards still sliding into place would be measured where they pass)
   const over = document.elementFromPoint(d.x, d.y)?.closest('#reelGrid > .reel-cell');
   if (!over || over === d.cell) return;
@@ -5017,7 +5054,7 @@ function dragReel(d) {
   const r = over.getBoundingClientRect();
   const after = d.x > r.left + r.width / 2;
   if ((after ? over.nextElementSibling : over.previousElementSibling) === d.cell) return;
-  slideReel(d, () => moveReelCard(d.key, over.dataset.key, after));
+  slideReel(d, () => { moveReelCard(d.key, over.dataset.key, after, { persist: false }); d.moved = true; });
 }
 
 // The cards that make room slide there instead of jumping.
@@ -5041,7 +5078,8 @@ function scrollReelWhileDragging(d) {
   const body = $('#reelBody');
   const top = Math.max(body.getBoundingClientRect().top, $('#reelFilters').getBoundingClientRect().bottom);
   const bottom = body.getBoundingClientRect().bottom;
-  const by = d.y < top + 50 ? d.y - (top + 50) : d.y > bottom - 50 ? d.y - (bottom - 50) : 0;
+  // (Over a folder the grid holds still: the folder row sits at its top edge.)
+  const by = d.folder ? 0 : d.y < top + 50 ? d.y - (top + 50) : d.y > bottom - 50 ? d.y - (bottom - 50) : 0;
   if (by) {
     body.scrollTop += Math.max(-24, Math.min(24, by / 2));
     dragReel(d);
@@ -5049,12 +5087,23 @@ function scrollReelWhileDragging(d) {
   d.frame = requestAnimationFrame(() => scrollReelWhileDragging(d));
 }
 
-function dropReel(d) {
+function dropReel(d, { cancelled = false } = {}) {
   cancelAnimationFrame(d.frame);
   d.ghost.remove();
   d.cell.classList.remove('moving');
-  $('#reel').classList.remove('sorting');
+  $('#reel').classList.remove('sorting', 'carrying');
   reelDropped = true; // until the click that ends this drag, or the next press (see below): however late that click comes
+  const folder = d.folder;
+  libraryFolders.endDrag();
+  if (folder) {
+    // Over a folder: the cards it pushed aside on the way go back where they were, and none of that is saved.
+    // (Also when the drag was cut short there, by a switch to another window: then nothing moves at all.)
+    if (d.moved) { setReelSort(d.before.sort, false); setReelOrder(d.before.order); renderReel(); }
+    if (!cancelled) Promise.resolve(libraryFolders.drop(folder, d.ids)).catch(err => toast(friendly(err), true));
+    return;
+  }
+  if (!d.moved) return; // let go where it was (or a carried selection let go outside a folder): nothing changed
+  setReelSort('custom'); // now it counts: Your order is remembered
   saveReelOrder();
   announce('Moved');
 }
@@ -5203,6 +5252,10 @@ const reelPick = cardPicker({
     $('#reelCompare').disabled = reelItems.filter(it => reelPick.keys.has(reelKey(it))).length !== 2;
     $('#reelSelDelete').disabled = !reelPick.keys.size;
     $('#reelSelDownload').disabled = !reelPick.keys.size;
+    $('#reelSelAgain').disabled = !reelPick.keys.size;
+    $('#reelSelMove').disabled = !reelPick.keys.size;
+    $('#reelSelSave').hidden = !saveTo.available();
+    $('#reelSelSave').disabled = !reelPick.keys.size;
     updateReelJoin();
   },
 });
@@ -5219,6 +5272,8 @@ $('#reelSelect').addEventListener('click', () => {
 });
 $('#reelSelectAll').addEventListener('click', () => { reelPick.all(); announce(`${reelPickedRenders().length} selected`); });
 $('#reelSelectNone').addEventListener('click', clearReelPicked);
+libraryFolders.load().then(() => renderReel(), () => {});
+saveTo.load().then(() => drawReelPicked(), () => {});
 function setReelSort(sort, persist = true) {
   const menu = $('#reelSort');
   menu.value = sort;
@@ -5276,6 +5331,11 @@ $('#reelSelDownload').addEventListener('click', () => {
   form.remove();
   toast(`⬇ Downloading ${files.length} renders as one .zip`);
 });
+// 📁 Save to…: the files picked, as they are, into a folder you choose (save-to.js).
+$('#reelSelSave').addEventListener('click', () => {
+  const files = reelItems.filter(it => reelPicked.has(reelKey(it))).map(it => ({ file: it.file.file, name: it.file.name || it.file.file }));
+  if (files.length) saveTo.open(files);
+});
 $('#reelSelDelete').addEventListener('click', e => {
   const list = reelPickedRenders();
   if (!list.length) return clearReelPicked();
@@ -5287,6 +5347,363 @@ $('#reelSelDelete').addEventListener('click', e => {
       `${n} render${n > 1 ? 's' : ''}`, () => { if (!$('#lightbox').hidden) lbRender(); renderReel(); });
   });
 });
+
+// ---------- your renders: render again ----------
+// 🎨 Render again (the selection bar; the viewer too, for a picture whose take isn't on the stage): the pictures
+// and videos picked are drawn again, each from its own prompt and the way it was made (its workflow, the size
+// that was asked for, its sampler settings, its LoRAs) with a new seed. The dialog has Create's "Render selected
+// takes" controls, and a change there applies to every one picked. The new renders land on the take each came
+// from, so they show beside the originals (and in the same folder), live while they draw.
+const again = { items: [], targets: [], shown: null, count: 1, files: null };
+
+// A render's LoRAs as a take's ⚙ keeps them (see takeLoras): the workflow's own switched as they were, the ones
+// it has added too, and any it no longer lists (extra), so nothing a picture was made with is dropped unseen.
+function lorasAsMade(flow, list) {
+  if (!flow.loras) return null;
+  const used = (list || []).map(x => ({ ...x }));
+  const take = fits => { const i = used.findIndex(fits); return i >= 0 ? used.splice(i, 1)[0] : null; };
+  const out = { tweaks: {}, added: {} };
+  for (const n of flow.loras.nodes || []) {
+    // The workflow's own LoRA by its node (it may have loaded another file in its place), else by its file.
+    const u = take(x => x.key === n.key) || take(x => !x.added && !x.key && x.name === n.name);
+    // (Its file is named even when it is the workflow's own: a replacement chosen in Fine-tune since must not take its place.)
+    out.tweaks[n.key] = u ? { on: true, strength: u.strength, name: u.name } : { on: false, strength: n.strength };
+  }
+  for (const a of flow.loras.added || []) { const u = take(x => x.name === a.name); out.added[a.name] = { on: Boolean(u), strength: u ? u.strength : a.strength }; }
+  for (const u of used) out.added[u.name] = { on: true, strength: u.strength, extra: true };
+  return out;
+}
+
+// One picked render, as the settings panel takes a take ({ entry, index, view, model, rb, el }).
+// why: it can't be rendered again at all. lost: the workflow it was made with is gone (one has to be chosen).
+function againTarget(it) {
+  const { entry, index, render } = it;
+  const versions = entry.variations?.[index]?.versions || [];
+  const t = { it, entry, index, again: true, el: document.createElement('div'), model: modelById(entry.modelId) || modelById(render.modelId) || null, rb: null, why: '', lost: '', reworded: '', guessed: false };
+  if (entry.joined) t.why = 'joined in the Video editor, so there is no prompt to render';
+  else if (!versions.length || !t.model) t.why = 'the prompt or the model it was made with is gone';
+  if (t.why) return t;
+  const made = versions[render.versionIndex];
+  t.view = made ? render.versionIndex : versions.length - 1;
+  const flow = state.workflows.find(f => f.id === render.workflowId && f.supported !== false);
+  const sized = againSize(t.model, entry, render);
+  t.guessed = sized.guessed;
+  t.rb = { count: 1, workflowId: flow?.id || null, made: flow?.id || null, seed: { mode: 'random', value: Number(render.seed) || 0 }, size: sized.size, overrides: null, loras: null };
+  // It renders with the take's prompt as it reads now: said when that isn't what the picture was made from
+  // ('edited' since, or that version of the prompt is 'gone').
+  if (!(flow ? modelById(flow.modelId) : t.model)?.fixedPrompt) t.reworded = !made ? 'gone' : typeof render.text === 'string' && made.text !== render.text ? 'edited' : '';
+  if (!flow) { t.lost = render.workflowName || 'a workflow'; return t; }
+  if (render.overrides && typeof render.overrides === 'object') t.rb.overrides = structuredClone(render.overrides);
+  t.rb.loras = lorasAsMade(flow, render.loras);
+  return t;
+}
+
+const sizePx = s => (/^(\d+)\s*[×x]\s*(\d+)$/.exec(String(s || '')) || []).slice(1).map(Number);
+// The size a model offers in a shape that is nearest to a size given in pixels (a named size, like 720p, is the
+// same in every shape and stays).
+function sizeInShape(model, aspect, resolution) {
+  const [w, h] = sizePx(resolution);
+  const choices = w ? sizeChoices(model, aspect).map(c => [c, sizePx(c)]).filter(([, p]) => p[0]) : [];
+  if (!choices.length) return resolution;
+  const far = ([, p]) => ratioDist(p[0] * p[1], w * h);
+  return choices.reduce((best, c) => (far(c) < far(best) ? c : best))[0];
+}
+
+// The size a picture was asked for: { size (null: the one its prompt was written for), guessed }.
+// Kept with each render since 1.107. An older one kept only the size it came out at, and its length. From those:
+// - another shape than its prompt was written for: the take had a shape of its own. That shape, at the size the
+//   model offers in it (the one it came out at, when that is one of them);
+// - the same shape at quite another size: a size of its own, or a workflow that enlarges. Which wasn't kept, so
+//   the prompt's size stays and the dialog says so (guessed);
+// - another length (a video): that length.
+function againSize(model, entry, render) {
+  const a = render.asked;
+  if (a?.resolution) return { size: { aspectRatio: a.aspectRatio || entry.aspectRatio, resolution: a.resolution, duration: a.duration || entry.duration || '' }, guessed: false };
+  const duration = /^\d+s$/.test(render.duration || '') ? render.duration : entry.duration || '';
+  const mine = { aspectRatio: entry.aspectRatio, resolution: entry.resolution, duration };
+  const asWritten = guessed => ({ size: duration !== (entry.duration || '') ? mine : null, guessed });
+  const [w, h] = sizePx(render.size);
+  const [ew, eh] = sizePx(entry.resolution);
+  const written = ew ? ew / eh : ratioOf(entry.aspectRatio);
+  if (!w || !h || !written) return asWritten(false);
+  if (ratioDist(w / h, written) < 0.04) return asWritten(Boolean(ew) && ratioDist(w * h, ew * eh) > 0.25);
+  const shape = sizeShapeOf(model, `${w}×${h}`) || entry.aspectRatio;
+  const exact = sizeChoices(model, shape).includes(`${w}×${h}`);
+  return { size: { ...mine, aspectRatio: shape, resolution: exact ? `${w}×${h}` : sizeInShape(model, shape, ew ? entry.resolution : `${w}×${h}`) }, guessed: !exact };
+}
+
+// The LoRAs each of them renders with as the dialog stands now: [{ t, key (a workflow's own) or null, name }].
+function againLorasOn() {
+  return againReady().flatMap(t => {
+    const flow = state.workflows.find(f => f.id === t.rb.workflowId);
+    if (!flow?.loras) return [];
+    const { own, added } = flowLoras({ ...flow, loras: { ...flow.loras, ...takeLoras(t.rb, flow) } });
+    return [...own.filter(l => l.on !== false).map(l => ({ t, key: l.key, name: l.name })), ...added.filter(l => l.on !== false).map(l => ({ t, key: null, name: l.name }))];
+  });
+}
+
+// What this picture's take lacks for the workflow chosen ('' when nothing).
+function againNeed(t) {
+  const flow = state.workflows.find(f => f.id === t.rb?.workflowId);
+  return !flow ? 'has no workflow chosen' : flow.supported === false ? flow.reason || 'can’t be rendered with this workflow yet' : renderInputNeed(flow, t.entry);
+}
+const againReady = () => again.targets.filter(t => t.rb?.workflowId && !againNeed(t));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function openAgain(items) {
+  const seen = new Set();
+  again.items = items.filter(it => !seen.has(it.render.id) && seen.add(it.render.id));
+  if (!again.items.length) return;
+  again.targets = again.items.map(againTarget);
+  again.count = 1;
+  again.files = null;
+  drawAgain();
+  $('#againDialog').showModal();
+  if (!state.comfy?.ok) loadComfyStatus().then(drawAgainStatus);
+  // The LoRA files on this computer: one they were made with that is gone is said before anything renders.
+  if (again.targets.some(t => t.it.render.loras?.length)) Promise.resolve(state.loraList || loadLoraList().then(() => state.loraList)).then(list => {
+    if (!Array.isArray(list) || state.loraError || !$('#againDialog').open) return;
+    again.files = new Set(list);
+    drawAgainNotes();
+  }, () => {});
+}
+
+function drawAgainStatus() {
+  const status = $('#againBody .rb-status');
+  if (!status) return;
+  const c = state.comfy;
+  status.innerHTML = !c || c.ok ? '' : '<span class="dot bad"></span> ComfyUI offline';
+  status.title = c && !c.ok ? c.error || '' : '';
+}
+
+// What can't be done the way it was made, said before anything renders.
+function drawAgainNotes() {
+  const box = $('#againNotes');
+  if (!box) return;
+  const notes = [];
+  const group = (list, by) => [...list.reduce((m, t) => m.set(by(t), (m.get(by(t)) || 0) + 1), new Map())];
+  for (const [why, n] of group(again.targets.filter(t => t.why), t => t.why)) notes.push(`${n === 1 ? '1 is' : `${n} are`} left out: ${why}.`);
+  const lost = again.targets.filter(t => t.lost && !t.rb.workflowId);
+  if (lost.length) notes.push(`${lost.length === 1 ? '1 was' : `${lost.length} were`} made with a workflow you no longer have (${[...new Set(lost.map(t => t.lost))].join(', ')}). Choose a workflow above for all of them, or ${lost.length === 1 ? 'it is' : 'they are'} left out.`);
+  for (const [need, n] of group(again.targets.filter(t => t.rb?.workflowId && againNeed(t)), againNeed)) notes.push(`${n === 1 ? '1 is' : `${n} are`} left out with this workflow: ${n === 1 ? 'it' : 'each'} ${need}.`);
+  const edited = again.targets.filter(t => t.rb && t.reworded === 'edited').length;
+  if (edited) notes.push(`${edited === 1 ? '1 had its prompt' : `${edited} had their prompts`} edited since: ${edited === 1 ? 'it renders' : 'they render'} with the prompt as it reads now.`);
+  const gonePrompt = again.targets.filter(t => t.rb && t.reworded === 'gone').length;
+  if (gonePrompt) notes.push(`For ${gonePrompt === 1 ? '1, the version of the prompt it was made from is' : `${gonePrompt}, the versions of the prompt they were made from are`} gone: ${gonePrompt === 1 ? 'it renders' : 'they render'} with the take’s latest prompt.`);
+  const guessed = again.targets.filter(t => t.rb && t.guessed && t.rb.workflowId === t.rb.made).length;
+  if (guessed) notes.push(`${guessed === 1 ? '1 older picture' : `${guessed} older pictures`} came out at another size than ${guessed === 1 ? 'its prompt was' : 'their prompts were'} written for, and the size asked for wasn’t kept back then: check Shape and Size before you render.`);
+  // LoRA files they would render with, as the settings stand now, that aren't on this computer anymore.
+  const missing = again.files ? againLorasOn().filter(l => !again.files.has(l.name)) : [];
+  let off = '';
+  if (missing.length) {
+    const names = [...new Set(missing.map(l => l.name))];
+    const users = new Set(missing.map(l => l.t)).size;
+    notes.push(`${names.length === 1 ? 'A LoRA file' : `${names.length} LoRA files`} ${users === 1 ? '1 of them renders' : `${users} of them render`} with ${names.length === 1 ? 'is' : 'are'} not on this computer anymore: ${names.map(loraShort).join(', ')}. With ${names.length === 1 ? 'it' : 'them'} on, ${users === 1 ? 'that render fails' : 'those renders fail'}.`);
+    off = ` <button type="button" class="chip-btn" id="againLoraOff">Switch ${names.length === 1 ? 'it' : 'them'} off</button>`;
+  }
+  box.hidden = !notes.length;
+  box.innerHTML = notes.map((n, i) => `<li>${esc(n)}${off && i === notes.length - 1 ? off : ''}</li>`).join('');
+  // One click switches the missing ones off, for every picture that has them on (with mixed workflows too,
+  // where there are no switches to do it by hand).
+  $('#againLoraOff', box)?.addEventListener('click', () => {
+    for (const { t, key, name } of missing) {
+      t.rb.loras ??= { tweaks: {}, added: {} };
+      if (key) t.rb.loras.tweaks[key] = { ...t.rb.loras.tweaks[key], on: false };
+      else t.rb.loras.added[name] = { ...t.rb.loras.added[name], on: false };
+    }
+    drawAgain();
+  });
+}
+
+function drawAgainGo() {
+  const go = $('#againBody .rb-go');
+  if (!go) return;
+  const n = againReady().length;
+  go.disabled = !n;
+  go.textContent = !n ? '▶ Render' : again.count === 1 ? (n === 1 ? '▶ Render' : `▶ Render ${n}`) : `▶ Render ${n} × ${again.count} = ${n * again.count}`;
+  go.title = n ? `${plural(n * again.count, 'new render')}, each with a new seed unless you fix one below` : 'Nothing to render: see the notes above';
+}
+
+function drawAgain() {
+  const body = $('#againBody');
+  const can = again.targets.filter(t => t.rb);
+  const ready = againReady();
+  const first = ready[0] || can.find(t => t.rb.workflowId) || can[0];
+  const n = again.targets.length;
+  $('#againTitle').textContent = n === 1 ? '🎨 Render it again' : `🎨 Render ${n} again`;
+  if (!first) {
+    body.innerHTML = '<ul id="againNotes" class="again-notes"></ul>';
+    return drawAgainNotes();
+  }
+  const asMade = can.every(t => t.rb.workflowId === t.rb.made);
+  const mixed = new Set(ready.map(t => t.rb.workflowId)).size > 1;
+  const shown = again.shown = { again: true, shared: true, entry: first.entry, model: first.model, el: body, rb: { ...structuredClone(first.rb), count: again.count, panelOpen: true } };
+  // A LoRA only some of them were made with (and the workflow no longer lists) has its switch too: off where the
+  // first one didn't use it, and marked as not the same for all.
+  if (!mixed) for (const t of ready) for (const [name, v] of Object.entries(t.rb.loras?.added || {})) {
+    if (!v.extra || shown.rb.loras?.added?.[name]) continue;
+    shown.rb.loras ??= { tweaks: {}, added: {} };
+    shown.rb.loras.added[name] = { on: false, strength: v.strength, extra: true };
+  }
+  body.innerHTML = `<p class="again-lead">${n === 1 ? 'It is' : 'Each one is'} drawn again from its own prompt, the way it was made, with a new seed. ${n === 1 ? 'Change what you like below first.' : 'A change below applies to all of them; what you leave alone stays as each one had it.'}</p>
+    <ul id="againNotes" class="again-notes" hidden></ul>
+    <div class="render-bar"><span class="rb-title">🎨 Render</span><select class="rb-wf" aria-label="Workflow for the selected pictures"><option value=""${asMade ? ' selected' : ''}>The workflow each was made with</option>${renderFlowOptions(first.model, asMade ? '' : first.rb.workflowId, first.entry)}</select><button type="button" class="chip-btn" data-workflow-help aria-haspopup="dialog"${mixed || !first.rb.workflowId ? ' disabled' : ''}>Help</button><div class="seg rb-count" role="radiogroup" aria-label="Renders per selected picture">${[1, 2, 3, 4].map(k => `<button type="button" role="radio" data-value="${k}">×${k}</button>`).join('')}</div><button type="button" class="btn small primary rb-go"></button><span class="rb-status" aria-live="polite"></span><div class="rb-panel" aria-label="Selected pictures’ settings"></div></div>`;
+  setActive($('.rb-count', body), again.count);
+  drawAgainGo();
+  drawAgainNotes();
+  drawAgainStatus();
+  $('.rb-count', body).onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    again.count = shown.rb.count = Number(b.dataset.value);
+    setActive($('.rb-count', body), again.count);
+    drawAgainGo();
+  };
+  // Help reads the menu's value: with "the workflow each was made with" it is the first one's.
+  $('[data-workflow-help]', body).dataset.workflowHelp = asMade ? first.rb.workflowId || '' : '';
+  $('.rb-wf', body).onchange = e => {
+    const id = e.target.value;
+    if (!id) again.targets = again.items.map(againTarget); // back to how each was made
+    else again.targets = again.targets.map(t => {
+      if (!t.rb || t.rb.workflowId === id) return t;
+      // The one it was made with: as it was made again (keeping a size or seed chosen here).
+      if (t.rb.made === id) { const back = againTarget(t.it); Object.assign(back.rb, { size: t.rb.size, seed: t.rb.seed }); return back; }
+      // Another workflow: its own sampler settings and LoRAs (the size asked for and the new seed stay).
+      t.rb.workflowId = id;
+      t.rb.overrides = t.rb.loras = null;
+      return t;
+    });
+    drawAgain();
+  };
+  $('.rb-go', body).onclick = renderAgain;
+  const panel = $('.rb-panel', body);
+  if (mixed) {
+    panel.innerHTML = `<p class="muted small">These were made with ${new Set(ready.map(t => t.rb.workflowId)).size} different workflows, so each keeps its own settings. To change the settings for all of them, choose one workflow above.</p>`;
+    return;
+  }
+  if (!first.rb.workflowId) { panel.innerHTML = '<p class="muted small">Choose a workflow above to see its settings.</p>'; return; }
+  const same = () => againReady().filter(t => t.rb.workflowId === shown.rb.workflowId);
+  let shape = takeRenderSize(shown).aspectRatio;
+  shown.changed = change => {
+    // A new Size keeps each one's own shape (a portrait stays a portrait): each gets the size nearest to the one
+    // chosen that the model offers in its shape. A new Shape (or a size typed with a shape of its own) is for all.
+    const now = takeRenderSize(shown);
+    const reshaped = now.aspectRatio !== shape;
+    for (const t of same()) {
+      if (change.reset) { t.rb.size = t.rb.overrides = t.rb.loras = null; t.rb.seed = { mode: 'random', value: 0 }; t.guessed = false; }
+      else if (change.param) t.rb.overrides = { ...(t.rb.overrides ?? change.defaults ?? {}), [change.param]: change.value };
+      else if (change.sizeKeys) {
+        const mine = takeRenderSize(t);
+        if (change.sizeKeys.includes('duration')) t.rb.size = { ...mine, duration: now.duration };
+        else if (reshaped || mine.aspectRatio === now.aspectRatio) t.rb.size = { ...mine, aspectRatio: now.aspectRatio, resolution: now.resolution };
+        else t.rb.size = { ...mine, resolution: sizeInShape(modelById(state.workflows.find(f => f.id === t.rb.workflowId)?.modelId) || t.model, mine.aspectRatio, now.resolution) };
+        t.guessed = false; // (its size was looked at)
+      } else if (change.lora) {
+        const { section, key, value } = change.lora;
+        t.rb.loras ??= { tweaks: {}, added: {} };
+        // One that wasn't made with this LoRA (and whose workflow doesn't list it) takes it as shown, so the
+        // change reaches it too. And a workflow's own LoRA is the file shown, for all of them: one that had it
+        // off must not come on with another file (a replacement chosen in Fine-tune since).
+        const shownOne = shown.rb.loras?.[section]?.[key];
+        t.rb.loras[section][key] = { ...(t.rb.loras[section][key] ?? (section === 'added' && shownOne?.extra ? shownOne : undefined)), ...structuredClone(value), ...(section === 'tweaks' && shownOne?.name ? { name: shownOne.name } : {}) };
+      } else t.rb[change.field] = structuredClone(shown.rb[change.field]);
+    }
+    shape = takeRenderSize(shown).aspectRatio;
+    drawAgainNotes();
+    if (change.reset) { shown.rb.seed = { mode: 'random', value: 0 }; renderTakePanel(shown); } // (again never means the same picture)
+    else markAgainDiffers(panel, same());
+    drawAgainGo();
+  };
+  shown.drawn = () => markAgainDiffers(panel, same());
+  renderTakePanel(shown);
+}
+
+// The panel shows the first picture's settings. Where the others were made differently, the field says so, until
+// it is changed (which makes it the same for all).
+function markAgainDiffers(panel, list) {
+  const flow = state.workflows.find(f => f.id === again.shown?.rb.workflowId);
+  if (!flow || !panel.isConnected) return;
+  const differ = values => new Set(values.map(v => JSON.stringify(v ?? null))).size > 1;
+  const mark = (el, on) => {
+    if (!el) return;
+    el.classList.toggle('differs', on);
+    let tag = el.querySelector(':scope > .rb-differs');
+    if (on && !tag) { tag = Object.assign(document.createElement('span'), { className: 'rb-differs', textContent: '≠ not the same for all', title: 'The selected were made with different values here. This shows the first one’s. Change it to make it the same for all.' }); el.append(tag); }
+    if (!on) tag?.remove();
+  };
+  const sizes = list.map(takeRenderSize);
+  mark($('.rb-aspect', panel)?.closest('label'), differ(sizes.map(s => s.aspectRatio)));
+  mark($('.rb-size', panel)?.closest('label'), differ(sizes.map(s => s.resolution)));
+  mark($('.rb-duration', panel)?.closest('label'), differ(sizes.map(s => s.duration)));
+  mark($('.rb-seedmode', panel)?.closest('label'), differ(list.map(t => (t.rb.seed?.mode === 'fixed' ? t.rb.seed.value : 'new'))));
+  for (const field of $$('.sp-field[data-key]', panel)) mark(field, differ(list.map(t => (t.rb.overrides ?? flow.overrides ?? {})[field.dataset.key])));
+  const loras = list.map(t => { const { own, added } = flowLoras({ ...flow, loras: { ...flow.loras, ...takeLoras(t.rb, flow) } }); return { own, added }; });
+  const rows = again.shown ? flowLoras({ ...flow, loras: { ...flow.loras, ...takeLoras(again.shown.rb, flow) } }) : { own: [], added: [] };
+  for (const li of $$('.rb-lora[data-key]', panel)) {
+    const key = li.dataset.key;
+    const name = key.startsWith('+') ? rows.added[Number(key.slice(1))]?.name : null;
+    const of = l => (key.startsWith('+') ? l.added.find(a => a.name === name) : l.own.find(o => o.key === key));
+    mark(li, differ(loras.map(l => { const x = of(l); return x?.on ? [x.name, Number(x.strength)] : 'off'; })));
+  }
+}
+
+// Starts them, in the order they were picked. Each is its own render job, so each has its own live card and ✕ Cancel.
+async function renderAgain() {
+  const list = againReady();
+  if (!list.length) return;
+  if (!state.comfy?.ok) await loadComfyStatus();
+  if (!state.comfy?.ok) { drawAgainStatus(); return toast(state.comfy?.error || 'ComfyUI is not reachable.', true); }
+  const count = again.count;
+  $('#againDialog').close();
+  clearReelPicked();
+  const batch = { left: list.length, done: 0, failed: 0 };
+  toast(`🎨 Rendering ${plural(list.length * count, 'new render')}: ${list.length * count === 1 ? 'it shows' : 'they show'} here as ${list.length * count === 1 ? 'it draws' : 'they draw'}`);
+  for (const t of list) {
+    const flow = state.workflows.find(f => f.id === t.rb.workflowId);
+    const runId = crypto.randomUUID();
+    const body = { runId, historyId: t.entry.id, index: t.index, versionIndex: t.view, workflowId: flow.id, count, fromRender: t.it.render.id,
+      setup: { loras: takeLoras(t.rb, flow), overrides: t.rb.overrides ?? flow.overrides ?? {} }, size: takeRenderSize(t),
+      seed: t.rb.seed || { mode: 'random', value: 0 }, newSeed: t.rb.seed?.mode !== 'fixed' || undefined };
+    const fail = message => { batch.failed++; reelFail(t.it, message); };
+    let started;
+    const wait = new Promise(resolve => { started = resolve; });
+    watchRender(runId, ev => {
+      if (ev.type === 'render') batch.done++;
+      else if (ev.type === 'error') fail(ev.message);
+    }, new AbortController().signal, () => api('/api/render', { method: 'POST', body }).then(r => { started(); return r; }, err => {
+      if (err.missing) noteMissingModels(flow.id, err.missing); // ⬇ Model files offers them
+      started();
+      throw err;
+    })).catch(err => fail(friendly(err))).finally(() => {
+      pollRenders();
+      if (--batch.left) return;
+      if (batch.done) toast(`🎨 ${plural(batch.done, 'render')} ready${batch.failed ? ` · ${batch.failed} didn’t work: the first cards say why` : ''}`, false);
+      else if (batch.failed) toast(`⚠️ ${batch.failed === 1 ? 'It didn’t' : 'They didn’t'} render: the first card${batch.failed === 1 ? ' says' : 's say'} why`, true);
+      loadComfyStatus();
+    });
+    await wait; // (one after another, so they line up in the order picked)
+    pollRenders();
+  }
+}
+
+// A render started from the grid that didn't work: a card at the front says why, until it is closed (see reelFails).
+let reelFailSeq = 0;
+function reelFail(it, message) {
+  const id = `fail-${++reelFailSeq}`;
+  const t = document.createElement('div');
+  t.className = 'reel-job reel-fail rtile failed';
+  t.dataset.fail = id;
+  t.style.setProperty('--ar', reelRatioOf(it));
+  t.title = message;
+  t.innerHTML = `<span class="rf-text">⚠️ ${esc(message)}<small>${esc((it.entry.theme || 'From an image').slice(0, 60))}</small></span><button type="button" class="rt-cancel" data-act="dismiss" aria-label="Close this message">✕</button>`;
+  reelFails.set(id, t);
+  announce(`A render didn’t work: ${message}`);
+  renderReel();
+}
+
+$('#reelSelAgain').addEventListener('click', () => openAgain(reelPickedRenders()));
+$('#againClose').addEventListener('click', () => $('#againDialog').close());
+$('#againDialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // a click in the dark around it
 
 // Esc lets go of the selection (before it leaves full screen); Delete deletes it (press twice: Sure?); Ctrl+A picks
 // every card shown.
@@ -12139,9 +12556,10 @@ function stepSize(card) {
 }
 
 // A picture prompt can be re-rendered as a video: use the chosen model's usual duration when the take has none.
+// (A card with an entry of its own, from Render again, never follows Create's form: its prompt's size counts.)
 function takeRenderSize(card) {
-  const entry = state.entry || {};
-  const size = card.rb?.size || stepSize(card) || { aspectRatio: entry.aspectRatio, resolution: entry.resolution, duration: entry.duration };
+  const entry = card.entry || state.entry || {};
+  const size = card.rb?.size || (card.entry ? null : stepSize(card)) || { aspectRatio: entry.aspectRatio, resolution: entry.resolution, duration: entry.duration };
   const flow = state.workflows.find(f => f.id === card.rb?.workflowId);
   const model = modelById(flow?.modelId) || card.model;
   return { ...size, duration: size.duration || (model?.kind === 'video' ? model.defaults?.duration || '5s' : '') };
@@ -12199,7 +12617,9 @@ function takeLoras(rb, flow) {
   const mine = rb?.loras || { tweaks: {}, added: {} };
   const tweaks = { ...(l.tweaks || {}) };
   for (const [k, v] of Object.entries(mine.tweaks || {})) tweaks[k] = { ...tweaks[k], ...v };
-  return { tweaks, added: (l.added || []).map(a => ({ ...a, ...mine.added?.[a.name] })) };
+  // (extra: one a render was made with that the workflow doesn't list today. Render again brings it along.)
+  const extra = Object.entries(mine.added || {}).filter(([name, v]) => v.extra && !(l.added || []).some(a => a.name === name)).map(([name, v]) => ({ name, strength: v.strength, on: v.on }));
+  return { tweaks, added: [...(l.added || []).map(a => ({ ...a, ...mine.added?.[a.name] })), ...extra] };
 }
 const takeHasOwn = card => Boolean(card.rb && (card.rb.size || card.rb.seed || card.rb.overrides || card.rb.loras));
 function toggleTakePanel(card, open = !card.rb.panelOpen) {
@@ -12215,9 +12635,11 @@ async function renderTakePanel(card) {
   const revision = card.panelRevision = (card.panelRevision || 0) + 1;
   const panel = $('.rb-panel', card.el);
   const flow = state.workflows.find(f => f.id === card.rb?.workflowId);
-  const entry = state.entry;
+  const entry = card.entry || state.entry;
   const m = modelById(flow?.modelId) || card.model;
   if (!panel || !flow || !entry || !m) return;
+  // again: the pictures picked in the Library (Render again), instead of takes on the stage.
+  const those = card.again ? 'selected pictures' : 'selected takes';
   if (!panel.children.length) panel.innerHTML = '<p class="muted small">Reading the workflow…</p>';
   let data;
   try { data = await workflowParams(flow.id); } catch (err) { panel.innerHTML = `<p class="warn-line">⚠️ ${esc(friendly(err))}</p>`; return; }
@@ -12252,9 +12674,9 @@ async function renderTakePanel(card) {
   const defaultNote = flow.id === activeWorkflowId(currentModel()?.id) ? 'the same as your Create settings' : `using ${flow.name} settings`;
   panel.innerHTML = `
     <div class="rb-row">
-      <span class="rb-ptitle">⚙ ${card.shared ? 'Selected takes’ settings' : "This take's settings"}</span>
+      <span class="rb-ptitle">⚙ ${card.again ? 'Selected pictures’ settings' : card.shared ? 'Selected takes’ settings' : "This take's settings"}</span>
       <span class="muted small">${takeHasOwn(card) ? 'custom settings for this take' : esc(defaultNote)}</span>
-      <button type="button" class="chip-btn rb-same"${card.shared || takeHasOwn(card) ? '' : ' disabled'}>↺ Same as Fine-tune → Rendering</button>
+      <button type="button" class="chip-btn rb-same"${card.shared || takeHasOwn(card) ? '' : ' disabled'}${card.again ? ' title="Forget how each one was made: use what Fine-tune → Rendering says now, at the size its prompt was written for"' : ''}>${card.again ? '↺ Use today’s settings' : '↺ Same as Fine-tune → Rendering'}</button>
     </div>
     <div class="rb-row rb-size-row">
       ${flow.maps?.size ? `<label>Shape<select class="rb-aspect" aria-label="Shape for this take">${aspects.map(a => opt(a, a, size.aspectRatio)).join('')}</select></label>
@@ -12264,12 +12686,13 @@ async function renderTakePanel(card) {
     </div>
     ${params.length ? `<div class="sp-grid rb-params">${params.map(field).join('')}</div>` : ''}
     ${own.length || added.length ? `<ul class="rb-loras">${own.map(l => lora(l, l.key)).join('')}${added.map((l, i) => lora(l, `+${i}`)).join('')}</ul>` : ''}
-    <p class="muted small">${card.shared ? 'Changes apply to the selected takes.' : "Only this take's renders use these."} ＋ Add LoRA and the workflow itself live in Fine-tune → Rendering.</p>`;
+    <p class="muted small">${card.shared ? `Changes apply to the ${those}.` : "Only this take's renders use these."} ＋ Add LoRA and the workflow itself live in Fine-tune → Rendering.</p>`;
+  const sharedNote = `changes apply to every ${those.slice(0, -1)}`;
   if (card.shared) {
-    panel.querySelectorAll('[aria-label]').forEach(el => el.setAttribute('aria-label', el.getAttribute('aria-label').replaceAll('this take', 'selected takes')));
-    $('.rb-row .muted', panel).textContent = 'changes apply to every selected take';
+    panel.querySelectorAll('[aria-label]').forEach(el => el.setAttribute('aria-label', el.getAttribute('aria-label').replaceAll('this take', those)));
+    $('.rb-row .muted', panel).textContent = sharedNote;
   }
-  const refresh = change => { if (change) card.changed?.(change); updateSettingsLine(card); updateSeedChip(card); $('.rb-same', panel).disabled = !card.shared && !takeHasOwn(card); $('.rb-row .muted', panel).textContent = card.shared ? 'changes apply to every selected take' : takeHasOwn(card) ? 'custom settings for this take' : defaultNote; };
+  const refresh = change => { if (change) card.changed?.(change); updateSettingsLine(card); updateSeedChip(card); $('.rb-same', panel).disabled = !card.shared && !takeHasOwn(card); $('.rb-row .muted', panel).textContent = card.shared ? sharedNote : takeHasOwn(card) ? 'custom settings for this take' : defaultNote; };
   const sizeNow = () => ({ aspectRatio: $('.rb-aspect', panel)?.value ?? size.aspectRatio, resolution: $('.rb-size', panel)?.value ?? size.resolution, duration: $('.rb-duration', panel) ? `${clampInt(Number($('.rb-duration', panel).value) || 1, 1, MAX_SECONDS)}s` : size.duration });
   $('.rb-aspect', panel)?.addEventListener('change', () => {
     const next = sizeNow();
@@ -12316,13 +12739,18 @@ async function renderTakePanel(card) {
     const on = $('.lr-on', li).checked;
     const strength = Number($('.lr-num', li).value);
     const key = li.dataset.key;
-    if (key.startsWith('+')) { const l = flow.loras?.added?.[Number(key.slice(1))]; if (l) base.added[l.name] = { on, strength: Number.isFinite(strength) ? strength : l.strength }; } else base.tweaks[key] = { on, strength: Number.isFinite(strength) ? strength : (flow.loras.nodes.find(n => n.key === key)?.strength ?? 1) };
+    // (added: the rows as the panel shows them, so one the workflow no longer lists keeps its place and its mark.)
+    const plus = key.startsWith('+') ? added[Number(key.slice(1))] : null;
+    if (plus) base.added[plus.name] = { ...(base.added[plus.name]?.extra ? { extra: true } : {}), on, strength: Number.isFinite(strength) ? strength : plus.strength };
+    else if (!key.startsWith('+')) base.tweaks[key] = { ...(base.tweaks[key]?.name ? { name: base.tweaks[key].name } : {}), on, strength: Number.isFinite(strength) ? strength : (flow.loras.nodes.find(n => n.key === key)?.strength ?? 1) };
     rb.loras = base;
     li.classList.toggle('off', !on);
     $('.lr-num', li).disabled = !on;
-    refresh({ lora: { section: key.startsWith('+') ? 'added' : 'tweaks', key: key.startsWith('+') ? flow.loras.added[Number(key.slice(1))].name : key, value: e.target.classList.contains('lr-on') ? { on } : { strength: Number.isFinite(strength) ? strength : 1 } } });
+    if (key.startsWith('+') && !plus) return;
+    refresh({ lora: { section: plus ? 'added' : 'tweaks', key: plus ? plus.name : key, value: e.target.classList.contains('lr-on') ? { on } : { strength: Number.isFinite(strength) ? strength : 1 } } });
   });
-  $('.rb-same', panel).addEventListener('click', () => { rb.size = rb.seed = rb.overrides = rb.loras = null; renderTakePanel(card); refresh({ reset: true }); toast(card.shared ? '↺ Selected takes use your Create size and render settings again' : '↺ This take uses your Create size and render settings again'); });
+  $('.rb-same', panel).addEventListener('click', () => { rb.size = rb.seed = rb.overrides = rb.loras = null; renderTakePanel(card); refresh({ reset: true }); toast(card.again ? '↺ They render with today’s settings' : card.shared ? '↺ Selected takes use your Create size and render settings again' : '↺ This take uses your Create size and render settings again'); });
+  card.drawn?.(panel);
 }
 
 function updateRenderStatus(card) {
@@ -13712,13 +14140,14 @@ function lbRender() {
     <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(render.text)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
     <div class="lb-actions">
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}">${utilityIcon('download')} Download</a>
+      ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
       <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
       ${file.kind === 'video' && characterTarget() ? `<button type="button" class="btn small" data-lb="motion" title="Use this video's moves for a character, with ${esc(characterTarget().name)}">🕺 Use as motion video</button>` : ''}
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="use" title="Use this render as the input image for your next prompt">🖼️ Use as input image</button>' : ''}
       ${render.seed != null && state.workflows.some(f => f.id === render.workflowId) ? '<button type="button" class="btn small" data-lb="seed" title="Render with this seed from now on">🔒 Use this seed</button>' : ''}
-      ${onStage ? '<button type="button" class="btn small" data-lb="again">Render again</button>' : ''}
+      ${onStage ? '<button type="button" class="btn small" data-lb="again">Render again</button>' : entry.joined ? '' : '<button type="button" class="btn small" data-lb="again-as-made" title="Draw it again the way it was made, with a new seed. You can change the settings first">🎨 Render again…</button>'}
       ${entry.joined ? '' : `<span class="lb-open"><button type="button" class="btn small" data-lb="open" title="Back to this prompt on Create: just this take, with this render ringed (every take, with Open all takes)">Open original prompt</button><label><input type="checkbox" data-lb="openall"${saved.get('lbOpenAll', false) ? ' checked' : ''}> Open all takes</label>${brain.model ? `<label title="Also switch the Brain (top right) back to ${esc(brain.model.name)}, which wrote this prompt. Untick to keep the Brain you have now"><input type="checkbox" data-lb="openbrain"${saved.get('lbOpenBrain', true) ? ' checked' : ''}> Use its Brain</label>` : ''}</span>`}
       ${lb.items.length > 1 ? `<button type="button" class="btn small" data-lb="compare" aria-pressed="${Boolean(lb.pin)}" title="${lb.pin ? 'Back to one at a time' : 'Pin this on the left and browse the others beside it'}">${lb.pin ? '✕ Stop comparing' : `${utilityIcon('compare')} Compare`}</button>` : ''}
       ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="Deletes this render for good, here and in ComfyUI. You get a few seconds to undo">${utilityIcon('delete')} Delete</button>`}
@@ -13744,6 +14173,7 @@ function lbRender() {
     e.currentTarget.textContent = `${open ? '▾' : '▸'} Your idea`;
   });
   $('[data-lb="copy"]', $('#lbInfo')).addEventListener('click', e => copyText(render.text, e.currentTarget));
+  $('[data-lb="save"]', $('#lbInfo'))?.addEventListener('click', () => saveTo.open([{ file: file.file, name: file.name || file.file }]));
   $$('[data-lb-rate]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => rateInLightbox(Number(b.dataset.lbRate))));
   $('[data-lb-brain]', $('#lbInfo'))?.addEventListener('click', e => {
     e.preventDefault();
@@ -13820,6 +14250,7 @@ function lbRender() {
     setSeed(flow, { mode: 'fixed', value: render.seed });
     toast(`🔒 “${flow.name}” now renders with seed ${render.seed}`);
   });
+  $('[data-lb="again-as-made"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); openAgain([it]); });
   $('[data-lb="again"]', $('#lbInfo'))?.addEventListener('click', () => {
     const card = state.cards.find(c => c.index === it.index);
     if (!card || !card.rb) return;

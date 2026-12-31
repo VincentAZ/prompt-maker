@@ -549,7 +549,10 @@ esac
   const lmsHome = path.join(tmp, 'lmstudio-home');
   await fs.mkdir(path.join(lmsHome, 'server-logs', '2026-10'), { recursive: true });
   // PM_MODEL_HOSTS: model downloads may come from the mock ComfyUI's fake Hugging Face.
-  const appEnv = { ...process.env, PORT: String(APP_PORT), PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
+  // The studio under test gets a home folder of its own: 📁 Save to… and the folder choosers start there, never in yours.
+  const testHome = path.join(tmp, 'studio-home');
+  await fs.mkdir(testHome, { recursive: true });
+  const appEnv = { ...process.env, HOME: testHome, USERPROFILE: testHome, PORT: String(APP_PORT), PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
   let app = null;
   let appLog = '';
   // The app server (started again by the test of a restart mid-render; its log is kept across starts).
@@ -3979,6 +3982,145 @@ esac
     await shot('shared-render');
     await cdp.send('Emulation.setDeviceMetricsOverride', { ...vp, deviceScaleFactor: 1 });
     await click('.shared-toggle');
+  });
+
+  await test('render again: several picked in the Library, the same controls as on Create; each as it was made, with a new seed', async () => {
+    // (After the two tests above: two takes, each rendered once with the workflow's steps and once with 7.)
+    await click('.tabs [data-view="gallery"]');
+    if (await visible('#reelFilterClear')) await click('#reelFilterClear');
+    const made = await js(`(async () => (await (await fetch('/api/history')).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).map(r => ({ id: r.id, eid: e.id, vi: e.variations.indexOf(v), seed: r.seed, steps: r.steps, flow: r.workflowId, file: r.files[0].file, at: r.createdAt })))).sort((a, b) => (a.at < b.at ? 1 : -1)))()`);
+    const seven = made.filter(r => r.steps === 7).slice(0, 2);
+    const plain = made.find(r => r.steps !== 7 && r.flow === seven[0].flow);
+    assert(seven.length === 2 && plain, 'two renders made with 7 steps and one with the workflow\'s own');
+    const flowId = plain.flow;
+    // The workflow's seed is fixed for this test: Render again must still draw new pictures.
+    await js(`fetch('/api/workflows/${flowId}', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seedPatch: { mode: 'fixed', value: 4242 } }) }).then(r => r.json())`);
+    await reloadPage();
+    await waitFor('!!document.querySelector("#reelGrid .reel-cell")', 'the Library is back');
+    assert(await js('!document.querySelector("#reelSel").checkVisibility()'), 'nothing picked: no bar');
+    await click('#reelSelect');
+    for (const r of [seven[0], seven[1], plain]) await click(`#reelGrid .reel-cell[data-file="${r.file}"] .rtile`);
+    eq(await text('#reelSelCount'), '3 selected', 'three picked');
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againDialog").open && !!document.querySelector("#againBody .rb-params")', 'the dialog, with the take settings panel');
+    eq(await text('#againTitle'), '🎨 Render 3 again', 'says how many');
+    eq(await text('#againBody .rb-go'), '▶ Render 3', 'one new render each to start with');
+    eq(await js('document.querySelector("#againBody .rb-wf").value'), '', 'the workflow each was made with');
+    assert(await js('document.querySelector("#againBody .rb-seedmode [data-value=random]").classList.contains("active")'), 'a new seed, though the workflow\'s is fixed');
+    // As it was made: the first picked was made with 7 steps and shows it; the third wasn't, and the field says so.
+    eq(await js('document.querySelector("#againBody [data-kind=steps] input").value'), '7', 'the first one\'s steps');
+    await waitFor('document.querySelector("#againBody [data-kind=steps]").classList.contains("differs")', 'steps marked as not the same for all');
+    assert(await js('!document.querySelector("#againBody [data-kind=cfg]").classList.contains("differs")'), 'what they share is not marked');
+    assert((await text('#againBody .rb-ptitle')).includes('Selected pictures'), 'the panel speaks of pictures');
+    await click('#againBody .rb-count [data-value="2"]');
+    eq(await text('#againBody .rb-go'), '▶ Render 3 × 2 = 6', 'the total shows before anything starts');
+    await shot('render-again');
+    await click('#againBody .rb-count [data-value="1"]');
+    const cells = await count('#reelGrid .reel-cell');
+    let before = comfy.prompts.length;
+    await click('#againBody .rb-go');
+    await waitFor('!document.querySelector("#againDialog").open', 'the dialog closes');
+    await waitFor(`document.querySelectorAll("#reelGrid .reel-cell").length === ${cells + 3} && !document.querySelector("#reelGrid .reel-job")`, 'three new renders land in the Library', 20000);
+    eq(comfy.prompts.length, before + 3, 'one job per picture');
+    const sent = comfy.prompts.slice(-3).map(p => p.prompt['3'].inputs);
+    eq(sent.map(i => i.steps).sort().join(), [7, 7, plain.steps].sort().join(), 'each with the steps it was made with');
+    assert(sent.every(i => i.seed !== 4242) && new Set(sent.map(i => i.seed)).size === 3, 'each with a new seed, not the workflow\'s fixed one');
+    assert(await js('!document.querySelector("#reelSel").checkVisibility() || document.querySelector("#reelSelCount").textContent === "0 selected"'), 'the selection is let go');
+    assert(!(await count('#reelGrid .reel-fail')), 'nothing failed');
+    // Each new render records the size that was asked for, so it can be made again as it was.
+    const newest = await js(`(async () => (await (await fetch('/api/history')).json()).flatMap(e => e.variations.flatMap(v => v.renders || [])).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0])()`);
+    assert(newest.asked?.resolution && newest.asked.aspectRatio, 'the size asked for is kept with the render');
+    // A change in the panel reaches every one picked, and makes them the same.
+    if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+    for (const r of [seven[0], plain]) await click(`#reelGrid .reel-cell[data-file="${r.file}"] .rtile`);
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againBody [data-kind=steps]")?.classList.contains("differs")', 'two made differently');
+    const steps = '#againBody [data-kind="steps"] input';
+    await type(steps, '9');
+    await js(`document.querySelector(${JSON.stringify(steps)}).dispatchEvent(new Event('change', { bubbles: true }))`);
+    await waitFor('!document.querySelector("#againBody [data-kind=steps]").classList.contains("differs")', 'now the same for both');
+    before = comfy.prompts.length;
+    await click('#againBody .rb-go');
+    await waitFor(`document.querySelectorAll("#reelGrid .reel-cell").length === ${cells + 5} && !document.querySelector("#reelGrid .reel-job")`, 'two more', 20000);
+    assert(comfy.prompts.slice(before).length === 2 && comfy.prompts.slice(before).every(p => p.prompt['3'].inputs.steps === 9), 'the change reached both');
+    // ↺ Use today's settings forgets how they were made.
+    if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+    await click(`#reelGrid .reel-cell[data-file="${seven[0].file}"] .rtile`);
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againBody [data-kind=steps] input")?.value === "7"', 'as it was made');
+    eq(await text('#againTitle'), '🎨 Render it again', 'one picture');
+    await click('#againBody .rb-same');
+    await waitFor(`document.querySelector("#againBody [data-kind=steps] input")?.value === ${JSON.stringify(String(plain.steps))}`, 'today\'s steps');
+    assert(await js('document.querySelector("#againBody .rb-seedmode [data-value=random]").classList.contains("active")'), 'still a new seed');
+    await click('#againClose');
+    // One made at a size of its own (the ⚙ test above, when it ran) comes back at that size and shape.
+    const own = await js(`(async () => (await (await fetch('/api/history')).json()).flatMap(e => e.variations.flatMap(v => v.renders || [])).find(r => r.asked?.resolution === '1000×700')?.files[0].file || null)()`);
+    if (own) {
+      await js(`document.querySelector('#reelSelClear').click()`);
+      if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+      await js(`document.querySelector('#reelGrid .reel-cell[data-file="${own}"] .rtile').scrollIntoView({ block: 'center' })`);
+      await click(`#reelGrid .reel-cell[data-file="${own}"] .rtile`);
+      await click('#reelSelAgain');
+      await waitFor('document.querySelector("#againBody .rb-size")?.value === "1000×700" && document.querySelector("#againBody .rb-aspect").value === "10:7"', 'its own size and shape');
+      console.log('    (checked a picture made at a size of its own)');
+      await click('#againClose');
+      await js(`document.querySelector('#reelSelClear').click()`);
+      if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+      await click(`#reelGrid .reel-cell[data-file="${seven[0].file}"] .rtile`);
+    }
+    // A picture in a folder: the one made again from it joins that folder.
+    const folder = await js(`fetch('/api/library-folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Again test' }) }).then(r => r.json())`);
+    await js(`fetch('/api/library-folders/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ renderIds: [${q(plain.id)}], folderId: ${q(folder.id)} }) }).then(r => r.json())`);
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againDialog").open && !!document.querySelector("#againBody .rb-params")', 'open again');
+    before = comfy.prompts.length;
+    await js(`document.querySelector('#reelSelClear').click()`);
+    await click('#againClose');
+    if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+    await click(`#reelGrid .reel-cell[data-file="${plain.file}"] .rtile`);
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againDialog").open && !!document.querySelector("#againBody .rb-params")', 'the one in the folder');
+    await click('#againBody .rb-go');
+    await waitFor(`(async () => Object.values((await (await fetch('/api/library-folders')).json()).items).filter(f => f === ${q(folder.id)}).length === 2)()`, 'the new render is in the folder too', 20000);
+    // ...and on the page as well, without a reload: its folder counts two, and holds both.
+    await waitFor(`document.querySelector('#reelFolders [data-folder="${folder.id}"]')?.textContent.includes('(2)')`, 'the folder shows both at once');
+    await click(`#reelFolders [data-folder="${folder.id}"]`);
+    await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 2', 'both in the open folder');
+    await click('#reelFolders [data-folder="all"]');
+    await js(`fetch('/api/library-folders/${folder.id}', { method: 'DELETE' }).then(r => r.json())`);
+    // Its take is found by the picture, not by a position that may have shifted (a take deleted in another window).
+    const second = made.find(r => r.vi === 1);
+    const onTake = `(async () => (await (await fetch('/api/history')).json()).find(e => e.id === ${q(second.eid)}).variations.map(v => (v.renders || []).length))()`;
+    const [first0, second0] = await js(onTake);
+    await js(`fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runId: crypto.randomUUID(), historyId: ${q(second.eid)}, index: 0, versionIndex: 0, workflowId: ${q(flowId)}, count: 1, fromRender: ${q(second.id)} }) }).then(r => r.json())`);
+    await waitFor(`(async () => { const [a, b] = await ${onTake}; return a === ${first0} && b === ${second0 + 1}; })()`, 'made again on the take the picture belongs to', 20000);
+    await waitFor('!document.querySelector("#reelGrid .reel-job")', 'that one is done', 20000);
+    // One that can't start leaves a card saying why (here: its picture was deleted in another window meanwhile).
+    const lost = await js(`(async () => (await (await fetch('/api/history')).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).map(r => ({ id: r.id, eid: e.id, file: r.files[0].file, at: r.createdAt })))).sort((a, b) => (a.at < b.at ? 1 : -1))[0])()`);
+    await reloadPage(); // (the render just above was started behind this page's back)
+    await waitFor(`!!document.querySelector('#reelGrid .reel-cell[data-file="${lost.file}"]')`, 'the newest one shows');
+    if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") !== "true"')) await click('#reelSelect');
+    await js(`document.querySelector('#reelGrid .reel-cell[data-file="${lost.file}"] .rtile').scrollIntoView({ block: 'center' })`);
+    await click(`#reelGrid .reel-cell[data-file="${lost.file}"] .rtile`);
+    await click('#reelSelAgain');
+    await waitFor('document.querySelector("#againDialog").open && !!document.querySelector("#againBody .rb-params")', 'the dialog for it');
+    await js(`fetch('/api/history/${lost.eid}/renders/${lost.id}', { method: 'DELETE' }).then(r => r.json())`);
+    await click('#againBody .rb-go');
+    await waitFor('!!document.querySelector("#reelGrid .reel-fail")', 'a card for the one that did not start');
+    assert((await text('#reelGrid .reel-fail')).includes('no longer in the Library'), 'it says why');
+    await click('#reelGrid .reel-fail [data-act="dismiss"]');
+    await waitFor('!document.querySelector("#reelGrid .reel-fail")', 'closed with ✕');
+    // The viewer offers it for any picture in the Library.
+    await waitFor('!document.querySelector("#reelGrid .reel-job")', 'done rendering', 20000);
+    if (await js('document.querySelector("#reelSelect").getAttribute("aria-pressed") === "true"')) await click('#reelSelect');
+    await click(`#reelGrid .reel-cell[data-file="${seven[1].file}"] .rtile`);
+    await click('#lbInfo [data-lb="again-as-made"]');
+    await waitFor('document.querySelector("#againDialog").open && document.querySelector("#lightbox").hidden', 'from the viewer');
+    eq(await text('#againTitle'), '🎨 Render it again', 'that one');
+    await click('#againClose');
+    await js(`fetch('/api/workflows/${flowId}', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seedPatch: { mode: 'random' } }) }).then(r => r.json())`);
+    await reloadPage();
+    await click('.tabs [data-view="create"]');
   });
 
   await test('creator review: output totals, saved preference, Library selection and narrow filters', async () => {
@@ -9247,6 +9389,26 @@ esac
       assert(names.length > 1 && names.every((n, i) => names.indexOf(n) === i || names[i - 1] === n), `By ${by}: the same ones stand together: ${[...new Set(names)]}`);
     }
     await choose('#reelSort', 'newest');
+    // Best rated first: 💎 down to 💀, then the ones not rated yet, newest first within each.
+    const marks = [4, 0, 2];
+    const toRate = await js(`[...document.querySelectorAll('#reelGrid .reel-cell[data-rating="unrated"]')].slice(-3).map((c, i) => (c.querySelector('.rate-bar [data-rate="' + ${JSON.stringify(marks)}[i] + '"]').click(), c.dataset.key))`);
+    eq(toRate.length, 3, 'three renders to rate');
+    const ratingsAre = (want, why) => waitFor(`${JSON.stringify(toRate)}.every((k, i) => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"]\`)?.dataset.rating === ${JSON.stringify(want)}[i])`, why);
+    await ratingsAre(marks.map(String), 'three rated');
+    eq(await text('#reelSort option[value="rating"]'), 'Best rated first', 'the order menu offers it in plain words');
+    await choose('#reelSort', 'rating');
+    const rated = await js(`[...document.querySelectorAll('#reelGrid .reel-cell')].map(c => c.dataset.rating === 'unrated' ? -1 : Number(c.dataset.rating))`);
+    assert(rated.every((r, i) => !i || rated[i - 1] >= r), `best first, not rated yet last: ${rated}`);
+    for (const m of marks) assert(rated.includes(m), `the ${m} is in the grid`);
+    eq(rated.at(-1), -1, 'the ones not rated yet come last');
+    eq(await js("JSON.parse(localStorage.getItem('pm.reelSort'))"), 'rating', 'the order is remembered');
+    await click('.tabs [data-view="create"]');
+    await click('#tabRenders');
+    eq(await value('#reelSort'), 'rating', 'Your renders on Create has the same order');
+    await click('.tabs [data-view="gallery"]');
+    await choose('#reelSort', 'newest');
+    await js(`${JSON.stringify(toRate)}.forEach((k, i) => document.querySelector(\`#reelGrid .reel-cell[data-key="\${k}"] .rate-bar [data-rate="\${${JSON.stringify(marks)}[i]}"]\`).click())`);
+    await ratingsAre(['unrated', 'unrated', 'unrated'], 'ratings taken off again');
     await click('#reelSelectAll');
     assert(await visible('#reelSelectNone'), 'select none offered');
     await click('#reelSelectNone');
@@ -9578,6 +9740,58 @@ esac
     await genDone();
   });
 
+  await test('library folders: drag, select, move, undo and manage', async () => {
+    const names = ['folder-one', 'folder-two', 'folder-three'];
+    const when = new Date().toISOString();
+    const history = path.join(dataDir, 'history.json');
+    const old = JSON.parse(await fs.readFile(history, 'utf8').catch(() => '[]'));
+    for (const n of names) await fs.writeFile(path.join(dataDir, 'renders', `${n}.png`), makePng(48, 48));
+    old.push({ id: 'folder-test', createdAt: when, modelId: 'krea2-raw', modelName: 'Example', theme: 'Example', aspectRatio: '1:1', variations: [{ versions: [{ text: 'Example', createdAt: when }], renders: names.map(n => ({ id: n, versionIndex: 0, files: [{ file: `${n}.png`, kind: 'image', name: `${n}.png` }], createdAt: when })) }] });
+    await fs.writeFile(history, JSON.stringify(old));
+    await goto(`${APP}/#gallery`);
+    await waitFor('!!document.querySelector("#reelGrid .reel-cell")', 'folder test pictures');
+    await click('[data-new-folder]'); await type('.folder-editor input', 'Portraits'); await click('.folder-editor [type=submit]');
+    await waitFor('[...document.querySelectorAll("#reelFolders [data-folder]")].some(b => b.textContent.includes("Portraits"))', 'folder made');
+    const id = await js('[...document.querySelectorAll("#reelFolders [data-folder]")].find(b => b.textContent.includes("Portraits")).dataset.folder');
+    const chip = `#reelFolders [data-folder="${id}"]`;
+    const drag = async (name, target) => {
+      const pos = sel => js(`(() => { const r = document.querySelector(${q(sel)}).getBoundingClientRect(); return {x:r.left+r.width*.5,y:r.top+r.height*.4}; })()`);
+      // (The grid scrolls in its own box: bring the card into view before taking hold of it.)
+      await js(`document.querySelector('#reelGrid [data-file="${name}.png"] .rtile').scrollIntoView({ block: 'center' })`);
+      await sleep(150);
+      const a = await pos(`#reelGrid [data-file="${name}.png"] .rtile`), b = await pos(target);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x:a.x, y:a.y, button:'left', buttons:1, clickCount:1 });
+      for (let k=1; k<=15; k++) await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:a.x+(b.x-a.x)*k/15, y:a.y+(b.y-a.y)*k/15, button:'left', buttons:1 });
+      await cdp.send('Input.dispatchMouseEvent', { type:'mouseReleased', x:b.x, y:b.y, button:'left', buttons:0, clickCount:1 });
+    };
+    const inFolder = n => `(async () => (await (await fetch('/api/library-folders')).json()).items[${q(n)}] === ${q(id)})()`;
+    await drag(names[0], chip); await waitFor(inFolder(names[0]), 'first drag');
+    await click(chip); await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 1', 'folder opened');
+    await click('[data-folder="all"]'); await click('#reelSelect');
+    await click(`#reelGrid [data-file="${names[1]}.png"] .rtile`); await click(`#reelGrid [data-file="${names[2]}.png"] .rtile`);
+    await drag(names[1], chip); await waitFor(`${inFolder(names[1])} && ${inFolder(names[2])}`, 'picked pictures dragged');
+    await js(`(() => { const m=document.querySelector('#reelSelMove'); m.value='none'; m.dispatchEvent(new Event('change')); })()`);
+    await waitFor(`(async () => !(await (await fetch('/api/library-folders')).json()).items[${q(names[1])}])()`, 'move menu');
+    await click('#toast .toast-act'); await waitFor(inFolder(names[1]), 'move undone');
+    // Every button of the selection bar is inside the bar, in the window (the Move menu once took a row of its own
+    // and pushed the rest under the window's edge).
+    assert(await js(`(() => { const bar = document.querySelector('#reelSel').getBoundingClientRect(); return [...document.querySelectorAll('#reelSel > :not([hidden])')].every(el => { const r = el.getBoundingClientRect(); return r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1 && r.bottom <= innerHeight; }); })()`), 'the whole selection bar is on screen');
+    await shot('library-folders');
+    await click('#reelSelClear');
+    if (await js("document.querySelector('#reelSelect').getAttribute('aria-pressed') === 'true'")) await click('#reelSelect');
+    await drag(names[0], '[data-folder="none"]');
+    await waitFor(`(async () => !(await (await fetch('/api/library-folders')).json()).items[${q(names[0])}])()`, 'drag to No folder');
+    await click('#toast .toast-act'); await waitFor(inFolder(names[0]), 'drag undone');
+    await click(chip); await click('[data-rename]'); await type('.folder-editor input', 'People'); await click('.folder-editor [type=submit]');
+    await waitFor('document.querySelector("#reelFolders").textContent.includes("People")', 'renamed');
+    await reloadPage(); await waitFor('document.querySelector("#reelFolders").textContent.includes("People")', 'folder kept on reload');
+    assert(await js(`document.querySelector(${q(chip)}).getAttribute('aria-pressed') === 'true'`), 'open folder remembered');
+    await click('[data-delete]'); await click('[data-delete]');
+    await waitFor('!document.querySelector("#reelFolders").textContent.includes("People")', 'folder deleted');
+    assert((await toastText('pictures are still in the Library')).includes('still in the Library'), 'delete explains pictures stay');
+    await reloadPage(); await waitFor('!document.querySelector("#reelFolders").textContent.includes("People")', 'deletion kept');
+  });
+
   await test('Library and Your renders: model shortcut and last viewed file follow the viewer', async () => {
     const file = path.join(dataDir, 'history.json');
     const all = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
@@ -9846,6 +10060,205 @@ esac
     await click('#asClear');
     await click('#asClose').catch(() => {});
     await choose('#llmSelect', 'mock/vision-8b');
+  });
+
+  await test('save to: two renders, a new folder and another copy of each', async () => {
+    assert(appEnv.HOME.startsWith(tmp + path.sep), 'the chooser uses only the temporary home');
+    const pictures = path.join(appEnv.HOME, 'Pictures');
+    const dir = path.join(pictures, 'Clients');
+    await fs.mkdir(pictures, { recursive: true });
+    const inputs = [
+      { file: 'save-a_0.png', name: 'Blue sky.png', bytes: makePng(68, 84) },
+      clip ? { file: 'save-b_0.mp4', name: 'Lake.mp4', bytes: clip } : { file: 'save-b_0.png', name: 'Lake.png', bytes: makePng(105, 64) },
+    ];
+    const createdAt = new Date().toISOString();
+    const renders = inputs.map(({ file, name }) => ({ id: file.split('_')[0], createdAt, files: [{ file, name, kind: file.endsWith('.mp4') ? 'video' : 'image' }] }));
+    for (const f of inputs) await fs.writeFile(path.join(dataDir, 'renders', f.file), f.bytes);
+    const history = path.join(dataDir, 'history.json');
+    const before = await fs.readFile(history, 'utf8').catch(() => '[]');
+    const seedGallery = items => fs.writeFile(history, JSON.stringify([{ id: 'save-test', createdAt, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image', theme: 'Landscapes',
+      variations: [{ versions: [{ text: '', createdAt }], renders: items }] }]));
+    await seedGallery(renders);
+    try {
+      await js('localStorage.clear()');
+      await goto(APP + '/#gallery');
+      await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 2', 'both sample renders');
+      await click('#reelSelect');
+      for (const f of inputs) await click(`#reelGrid [data-file="${f.file}"] .rtile`);
+      const here = name => waitFor(`document.querySelector("#saveToDestination").textContent === ${q(name)} && !document.querySelector("#saveToHere").disabled`, name);
+      const clients = path.join('~', 'Pictures', 'Clients');
+      await click('#reelSelSave');
+      await here(path.join('~', 'Pictures'));
+      eq(await text('#saveToHere'), 'Save 2 here', 'number of files');
+      await click('#saveToNew');
+      await viewport(390, 844, true);
+      assert(await js('document.querySelector("#saveToDialog").scrollWidth <= document.querySelector("#saveToDialog").clientWidth'), 'folder form fits a narrow screen');
+      await viewport(1440, 900);
+      await type('#saveToName', 'Clients');
+      await press('Enter');
+      await here(clients);
+      await click('#saveToHere');
+      await toastText('2 saved to ' + clients);
+      // ComfyUI's own output folder is refused (a delete in the Library clears its copies there); the chooser says why.
+      const comfyOwn = await js(`fetch('/api/save-to/list', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir: ${q(path.join(comfyRoot, 'output'))} }) }).then(async r => r.status + ' ' + (await r.json()).error)`);
+      assert(comfyOwn.startsWith('403 ') && comfyOwn.includes('ComfyUI keeps its own pictures'), `ComfyUI's output folder is not offered: ${comfyOwn}`);
+      assert(!(await visible('#saveToDialog')), 'closed after copying');
+      eq((await fs.readdir(dir)).length, 2, 'two separate files');
+      for (const f of inputs) {
+        const file = path.join(dir, f.name);
+        assert((await fs.readFile(file)).equals(f.bytes), 'same bytes under ' + f.name);
+        await fs.writeFile(file, 'edits to keep');
+      }
+      await click('#reelSelSave');
+      await here(clients);
+      await click('#saveToPath button:nth-last-child(2)');
+      await here(path.join('~', 'Pictures'));
+      await press('ArrowDown');
+      await press('Enter');
+      await here(clients);
+      await click('#saveToHere');
+      await waitFor('!document.querySelector("#saveToDialog").open', 'second save finished');
+      eq((await fs.readdir(dir)).length, 4, 'both pairs kept');
+      for (const f of inputs) {
+        eq(await fs.readFile(path.join(dir, f.name), 'utf8'), 'edits to keep', 'never overwrites');
+        assert((await fs.readFile(path.join(dir, path.parse(f.name).name + ' (2)' + path.extname(f.name)))).equals(f.bytes), 'numbered copy');
+      }
+      // Hold a progress stream open so even a fast drive leaves time to cancel.
+      // The last file finishes after Cancel; its result must still be counted.
+      for (const escape of [false, true]) {
+        await click('#reelSelSave');
+        await here(clients);
+        await js(`(() => {
+          const original = window.fetch;
+          let send, finish;
+          window.fetch = async (url, init) => {
+            if (url === '/api/save-to' && init?.method === 'POST') {
+              return new Response(new ReadableStream({ start(c) {
+                send = event => c.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n'));
+                finish = () => c.close();
+                send({type: 'start', runId: 'slow-copy'});
+              }}));
+            }
+            if (url === '/api/runs/slow-copy/cancel' && init?.method === 'POST') {
+              window.fetch = original;
+              send({index: 0, name: 'saved.png'});
+              send({done: true, saved: 1, target: {shown: ${q(clients)}}});
+              finish();
+              return Response.json({ok: true});
+            }
+            return original(url, init);
+          };
+        })()`);
+        await click('#saveToHere');
+        if (escape) await press('Escape');
+        else await click('#saveToClose');
+        await waitFor('!document.querySelector("#saveToDialog").open', 'cancel finished');
+        await toastText('Saved 1 of 2 to ' + clients);
+      }
+      await click('#reelSelSave');
+      await here(clients);
+      const original = path.join(dataDir, 'renders', inputs[0].file);
+      await fs.unlink(original);
+      await click('#saveToHere');
+      assert((await toastText('1 saved to ' + clients)).includes(inputs[0].name), 'the toast names the missing file');
+      await fs.writeFile(original, inputs[0].bytes);
+      // Remove the destination after selection so the real POST returns a 404 before streaming.
+      await click('#reelSelSave');
+      await here(clients);
+      await fs.rename(dir, dir + '-away');
+      await click('#saveToHere');
+      const refused = await toastText('Couldn’t save 2 files');
+      assert(refused.includes('folder is gone') && inputs.every(f => refused.includes(f.name)), 'refusal accounts for both files');
+      await click('#reelSelSave');
+      await here(path.join('~', 'Pictures'));
+      assert(!(await text('#saveToPlaces')).includes('Last folder'), 'unavailable folder hidden');
+      await press('Escape');
+      await fs.rename(dir + '-away', dir);
+      await click('#reelSelect');
+      await click('#reelGrid [data-file="save-a_0.png"] .rtile');
+      await click('[data-lb="save"]');
+      await here(clients);
+      await press('Escape');
+      assert(!(await visible('#saveToDialog')) && await visible('#lightbox'), 'Escape returns to the viewer');
+      await press('Escape');
+      if (clip) {
+        await goto(APP + '/#video-editor');
+        await waitFor('!!document.querySelector("#veLibrary [data-add]")', 'video ready');
+        await click('#veLibrary [data-add]');
+        await waitFor('!document.querySelector("#veSave").disabled', 'can make a film');
+        await click('#veSave');
+        await waitFor('!document.querySelector("#veResult").hidden', 'film made', 30000);
+        const film = await js('document.querySelector("#veDownload").download');
+        await click('#veSaveTo');
+        await here(clients);
+        await click('#saveToHere');
+        await waitFor('!document.querySelector("#saveToDialog").open', 'film copied');
+        const made = (await (await fetch(APP + '/api/history')).json())[0].variations[0].renders[0].files[0];
+        const output = path.join(dataDir, 'renders', made.file);
+        assert((await fs.readFile(path.join(dir, film))).equals(await fs.readFile(output)), 'finished video copied under the download name');
+        console.log('    (checked a picture, video and finished film)');
+      } else console.log('    (no ffmpeg, checked two pictures)');
+      // Simulate a full drive without filling the test machine's disk.
+      const batch = Array.from({ length: 50 }, (_, i) => ({ file: `batch_${i}.png`, name: `Frame ${i}.png`, kind: 'image' }));
+      inputs.push(...batch);
+      for (const f of batch) await fs.copyFile(original, path.join(dataDir, 'renders', f.file));
+      await seedGallery([{ id: 'batch', createdAt, files: batch }]);
+      await goto(APP + '/#gallery');
+      await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 50', 'full batch');
+      await click('#reelSelectAll');
+      await click('#reelSelSave');
+      await here(clients);
+      eq(await text('#saveToHere'), 'Save 50 here', 'full selection');
+      await js(`(() => {
+        const original = window.fetch;
+        window.fetch = async (url, init) => {
+          if (url !== '/api/save-to' || init?.method !== 'POST') return original(url, init);
+          window.fetch = original;
+          const events = JSON.parse(init.body).files.map((_, index) => ({index, error: 'No space left.'}));
+          events.push({done: true, saved: 0});
+          return new Response(events.map(e => JSON.stringify(e) + '\\n').join(''));
+        };
+      })()`);
+      await click('#saveToHere');
+      const full = await toastText('Couldn’t save 50 files');
+      eq(full.match(/Frame \d+\.png/g)?.length, 3, 'only three names');
+      assert(full.includes('Frame 0.png, Frame 1.png, Frame 2.png'), 'first failures shown');
+      eq(full.split('No space left.').length, 2, 'reason appears once');
+      await goto(APP + '/#settings');
+      await click('[data-settings-tab="updates"]');
+      eq(await text('#saveToLast'), clients, 'remembered after reload');
+      assert(!('saveToFolder' in await (await fetch(APP + '/api/settings')).json()), 'general settings never reveal the path');
+      await fs.rename(dir, dir + '-away');
+      await reloadPage();
+      const offline = await text('#saveToLast');
+      assert(offline.includes('unavailable') && !offline.includes(clients), 'Forget remains available without showing the missing path');
+      await click('#saveToForget');
+      await waitFor('document.querySelector("#saveToSetting").hidden', 'forgotten');
+      await fs.rename(dir + '-away', dir);
+      eq((await (await fetch(APP + '/api/save-to')).json()).last, null, 'forgotten on disk too');
+
+      // Simulate the local-only route refusing a different device.
+      const remote = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const realFetch = window.fetch;
+        window.fetch = (url, init) => url === '/api/save-to'
+          ? Promise.resolve(Response.json({ error: 'Only on this computer.' }, { status: 403 }))
+          : realFetch(url, init);
+      ` });
+      try {
+        await goto(APP + '/#gallery');
+        await waitFor('!!document.querySelector("#reelGrid .rtile")', 'Library on another device');
+        await click('#reelSelect');
+        await click('#reelGrid .rtile');
+        assert(await visible('#reelSelDownload') && !(await visible('#reelSelSave')), 'only Download on another device');
+        assert(await js('document.querySelector("#veSaveTo").hidden'), 'hidden in the editor too');
+        await click('#reelSelect');
+        await click('#reelGrid .rtile');
+        assert(await visible('#lightbox') && !(await visible('[data-lb="save"]')), 'hidden in the viewer too');
+      } finally { await cdp.send('Page.removeScriptToEvaluateOnNewDocument', remote); }
+    } finally {
+      await fs.writeFile(history, before);
+      for (const f of inputs) await fs.rm(path.join(dataDir, 'renders', f.file), { force: true });
+    }
   });
 
   await test('no console errors', async () => {

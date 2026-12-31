@@ -492,6 +492,22 @@ main:has(#view-create.active) { padding: 20px 28px; }
 .shared-take[aria-pressed="true"] { background: var(--hot); color: var(--on-hot); }
 .shared-render-body { margin-top: 10px; }
 .shared-render-body .render-bar { width: 100%; }
+/* In the viewer, Render again keeps a button's height beside the taller "Open original prompt" group. */
+#lbInfo [data-lb="again"], #lbInfo [data-lb="again-as-made"] { align-self: flex-start; }
+/* 🎨 Render again (Library): the same bar and settings panel, in a dialog. */
+dialog.again-dlg { width: min(1180px, calc(100vw - 32px)); }
+.again-dlg .modal-head h2 { flex: 1; margin: 0; }
+.again-body { display: flex; flex-direction: column; gap: 10px; padding: 0 22px 22px; overflow-y: auto; }
+.again-lead { margin: 0; color: var(--muted); }
+.again-notes { margin: 0; padding: 10px 14px 10px 30px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warn, var(--hot)) 45%, transparent); background: color-mix(in srgb, var(--warn, var(--hot)) 10%, transparent); font-size: 13px; }
+.again-notes[hidden] { display: none; }
+.again-body .render-bar { width: 100%; box-sizing: border-box; }
+.again-body .rb-go { margin-left: auto; }
+.rb-differs { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--text); background: color-mix(in srgb, var(--warn, var(--hot)) 28%, transparent); }
+.sp-field > .rb-differs { margin: 4px 0 0; align-self: flex-start; }
+.reel-fail { position: relative; }
+.reel-fail .rf-text { display: flex; flex-direction: column; gap: 4px; padding-top: 22px; text-align: center; overflow: hidden; }
+.reel-fail .rf-text small { opacity: 0.75; }
 .stage-head .shared-render .shared-render-head .shared-toggle { margin-left: 0; }
 
 /* Video editor: library, large preview, and a filmstrip in play order. */
