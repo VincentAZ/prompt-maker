@@ -10417,6 +10417,122 @@ esac
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
+  await test('MOSS Image Pose picker: all ten models, phone, missing files and Library re-render', async () => {
+    const post = (url, body) => fetch(APP + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const prep = await post('/api/workflows/prepare', { starter: 'moss-image-pose/pose.json' });
+    const flow = await post('/api/workflows', { ...prep, modelId: 'moss-image-pose' });
+    const { key, choices } = flow.posePicker;
+    const loader = OBJECT_INFO.UNETLoader.input.required;
+    const old = loader.unet_name;
+    const loras = OBJECT_INFO.LoraLoaderModelOnly.input.required.lora_name[0];
+    const poseLora = 'moss_image_sft_pose_control_lora.safetensors';
+    loras.push(poseLora);
+    // Only the smaller V3 is missing, and no real files are downloaded.
+    loader.unet_name = [choices.filter(c => c !== choices[4]).map(c => c.file)];
+    const button = i => `#poseModels input[value="${choices[i].file}"] + span`;
+    const saved = i => waitFor(`fetch('/api/workflows/${flow.id}').then(r => r.json()).then(w => w.prompt[1].inputs.unet_name === ${q(choices[i].file)})`, 'saved ' + choices[i].file);
+    try {
+      await js(`localStorage.clear(); localStorage.setItem('pm.wf.moss-image-pose', ${q(JSON.stringify(flow.id))})`);
+      await goto(APP + '/#pose');
+      await waitFor('document.querySelector("#poEditor")?.offsetWidth', 'pose figure');
+      if (await js('document.querySelector("#poSay").checked')) await click('label:has(#poSay)');
+      await click('#poUse');
+      await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth', 'pose on Create');
+      if (!await js('document.querySelector("#manualMode").checked')) await click('label:has(#manualMode)');
+      await click('#openCreateOptions');
+      if (await value('#wfpSelect') !== flow.id) await choose('#wfpSelect', flow.id);
+      eq(await count('#poseModels input'), 10, 'ten choices');
+      eq(await value('#poseModels input:checked'), choices[0].file, 'default SFT 8-bit');
+      await waitFor('document.querySelectorAll("#poseModels .needs-file").length === 1', 'one missing model');
+      eq(await value('#poseModels .needs-file input'), choices[4].file, 'missing V3 8-bit');
+      await js('document.querySelector("#poseModels input:checked").focus()');
+      await press('ArrowDown');
+      await saved(1);
+      eq(await js('document.activeElement.value'), choices[1].file, 'keyboard focus kept');
+      await viewport(390, 844, true);
+      await click(button(4));
+      await waitFor('document.querySelector("#wfpModels").innerText.includes("Civitai")', 'Civitai help for V3');
+      eq(await count('#wfpModels [data-act=mm-get]'), 1, 'just the missing V3 file offered');
+      assert(await js('document.querySelector("#poseModels").scrollWidth <= document.querySelector("#poseModels").clientWidth'), 'pairs fit on a phone');
+      await shot('moss-pose-phone');
+      await viewport(1440, 900);
+      await click('#wfpModels [data-act=mm-files]');
+      await waitFor('document.querySelector("#modelFilesDlg").open && document.querySelector("#mfList .mf-model.focus")?.textContent.includes("Dirty-MossV3-CONVROT8.safetensors")', 'Model files focuses the selected Pose download');
+      await click('#mfClose');
+      eq(await value('#poseModels input:checked'), choices[4].file, 'coming back keeps the choice');
+      for (const i of [2, 3, 6, 7, 8, 9, 0, 5]) {
+        await click(button(i));
+        await saved(i);
+        eq(await value('#poseModels input:checked'), choices[i].file, 'chosen ' + choices[i].file);
+      }
+      assert(!await visible('#wfpModels'), 'other choices do not need V3 8-bit');
+      assert((await text('#poseModelHint')).includes('experimental'), 'explains pose matching for Dirty-Moss');
+      await shot('moss-pose-v3');
+      await click('#wfpEdit');
+      await click('#wfSave');
+      await waitFor('!document.querySelector("#wfDialog").open', 'workflow saved');
+      await saved(5);
+      await click('#doneCreateOptions');
+      await type('#theme', 'A dancer on stage');
+      const before = comfy.prompts.length;
+      await click('#generateBtn');
+      await waitFor('document.querySelector(".take .rtile img")?.naturalWidth', 'pose render', 20000);
+      const prompt = comfy.prompts[before].prompt;
+      eq(prompt[1].inputs.unet_name, choices[5].file, 'V3 Full reached ComfyUI');
+      eq(prompt[2].inputs.clip_name, 'qwen3.5_9b_bf16.safetensors', 'full encoder');
+      eq(prompt[7].inputs.lora_name, poseLora, 'pose control still in the graph');
+      assert(prompt[4].inputs.image && prompt[8].inputs.prompt === 'A dancer on stage', 'guide and prompt supplied');
+      const history = () => fetch(APP + '/api/history').then(r => r.json());
+      const poseRenders = e => e.variations.flatMap(v => v.renders || []).filter(r => r.workflowId === flow.id);
+      const entry = (await history()).find(e => poseRenders(e).length);
+      const [render] = poseRenders(entry);
+      eq(render.overrides[key], choices[5].file, 'model saved on the render');
+      assert(render.workflowName.includes('Dirty-Moss V3 Full'), 'version visible on the render');
+      await reloadPage();
+      await click('#openCreateOptions');
+      eq(await value('#poseModels input:checked'), choices[5].file, 'selection survived reload');
+      await click(button(0));
+      await saved(0);
+      await click('#doneCreateOptions');
+      await click('.tabs [data-view="gallery"]');
+      if (await visible('#reelFilterClear')) await click('#reelFilterClear');
+      await click('#reelSelect');
+      await click(`#reelGrid .reel-cell[data-file="${render.files[0].file}"] .rtile`);
+      await click('#reelSelAgain');
+      await waitFor('document.querySelector("#againDialog").open && document.querySelector("#againBody .rb-params")', 'render settings');
+      // The grid draws only one page of thumbnails until you scroll. Count saved files instead.
+      const total = Number(await text('#galleryCount'));
+      await click('#againBody .rb-go');
+      await waitFor(`Number(document.querySelector("#galleryCount").textContent) > ${total} && !document.querySelector("#reelGrid .reel-job")`, 'second pose render', 20000);
+      eq(comfy.prompts[before + 1].prompt[1].inputs.unet_name, choices[5].file, 'Library used V3 Full after Create switched back to SFT');
+      const again = poseRenders((await history()).find(e => e.id === entry.id)).find(r => r.id !== render.id);
+      eq(again.overrides[key], choices[5].file, 'the second picture kept V3 Full');
+      await saved(0);
+      // Switch quickly, ending on the missing option, then reopen the saved picture.
+      await click('.tabs [data-view="create"]');
+      await click('#openCreateOptions');
+      await js(`for (const i of [1, 0, 8, 6, 4]) document.querySelectorAll('#poseModels input')[i].click(); 1`);
+      await saved(4);
+      await waitFor('!document.querySelector("#wfpModels").hidden', 'needs a download');
+      await click('#doneCreateOptions');
+      await click('.tabs [data-view="history"]');
+      await click(`.hcard[data-id="${entry.id}"] button.open`);
+      await saved(5);
+      await click('#openCreateOptions');
+      await waitFor('document.querySelector("#wfpModels").hidden', 'old download warning cleared');
+      eq(await value('#poseModels input:checked'), choices[5].file, 'reopening the prompt restores the model');
+      await click('#doneCreateOptions');
+      await click('.model-card[data-id="krea2-raw"]');
+      await click('#openCreateOptions');
+      assert(!await visible('#wfpPose'), 'no picker on other models');
+      await click('#doneCreateOptions');
+    } finally {
+      if (old === undefined) delete loader.unet_name; else loader.unet_name = old;
+      loras.pop();
+      await viewport(1440, 900);
+    }
+  });
+
   await test('no console errors', async () => {
     assert(!problems.length, `console problems:\n      ${problems.join('\n      ')}`);
   });

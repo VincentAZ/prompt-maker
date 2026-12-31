@@ -38,6 +38,7 @@ export function workflowGuide(flow, model) {
     purpose = 'Make a picture of someone in the pose you set.';
     first = 'Send the figure from Pose to Create. The finished picture keeps the size of the pose picture.';
     idea = 'In Your idea, describe the person, their clothes and the setting. The Brain describes the pose for you.';
+    if (flow.posePicker) idea += ' In Fine-tune → Rendering, choose 8-bit or Full under the image model you want. Start with MOSS SFT 8-bit. Full needs more graphics memory. Pose matching is experimental with MOSS Base and Dirty-Moss.';
     tip = 'If a detail like a raised knee is missing, mention it in Your idea. If you write your own prompt, describe the pose in one or two plain sentences.';
   } else if (maps.image && model?.characterSheet) {
     purpose = video ? 'Make a video starring the person in your reference photo.' : 'Make another picture of the same person.';

@@ -301,6 +301,31 @@ test('MOSS Image Pose sends the guide to both encoders, sizes from it and saves 
   assert.deepEqual(outputs.map(n => [n.class_type, n.inputs.images]), [['SaveImage', ['11', 0]]]);
 });
 
+test('queued Pose runs use their original pair of files and keep the guide, including old runs with no model override', async () => {
+  const wf = await import('../lib/workflows.js');
+  const { withPoseFiles } = await import('../lib/moss-pose.js');
+  const original = JSON.parse(await fs.readFile(new URL('../workflows/moss-image-pose/pose.json', import.meta.url), 'utf8'));
+  const w = { ...original, modelId: 'moss-image-pose', source: 'starter:moss-image-pose/pose.json' };
+  const { key, choices } = wf.summary(w).posePicker;
+  const today = withPoseFiles(wf.withSetup(w, { overrides: { [key]: choices[5].file } }));
+  assert.deepEqual(wf.summary(today).posePicker.choices, choices, 'the picker is available with either pair of loaders');
+  const inputs = { text: 'A dancer.', imageNames: ['guide.png'], seed: 42 };
+  const base = wf.buildPrompt(w, inputs).prompt;
+  for (const [i, c] of choices.entries()) {
+    const setup = { overrides: i ? { [key]: c.file } : {} };
+    const { prompt } = wf.buildPrompt(wf.withSetup(today, setup), inputs);
+    const expected = structuredClone(base);
+    expected[1].inputs.unet_name = c.file;
+    expected[2].inputs.clip_name = c.size === '8-bit' ? 'qwen3.5_9b_w4a8_gptq.safetensors' : 'qwen3.5_9b_bf16.safetensors';
+    assert.deepEqual(prompt, expected, c.file);
+  }
+  assert.equal(wf.buildPrompt(today, inputs).prompt[1].inputs.unet_name, choices[5].file, 'the current choice is untouched');
+  assert.deepEqual(wf.buildPrompt(w, inputs).prompt, base, 'the starter remains SFT 8-bit');
+  const custom = { ...w, source: '' };
+  assert.equal(wf.summary(custom).posePicker, undefined, 'an uploaded copy keeps its own model');
+  assert.deepEqual(wf.buildPrompt(wf.withSetup(custom, today), inputs).prompt, base);
+});
+
 test('pose stays a body guide when saved, in chains, suggestions, checks and later takes', async () => {
   const { getModel, normalizeModel, normalizeStep } = await import('../lib/store.js');
   const { buildRequestText, buildSurpriseMessages, buildCheckMessages } = await import('../lib/prompt.js');

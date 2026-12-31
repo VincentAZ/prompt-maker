@@ -454,6 +454,27 @@ main:has(#view-create.active) { padding: 20px 28px; }
 .create-options .sub-step, .create-options .wfp-adv { border: 0; padding: 0; background: transparent; box-shadow: none; }
 .create-options .wfp-adv { gap: 12px; }
 .create-options .wfp { gap: 20px; }
+@media (min-width: 791px) {
+  .create-options.modal:has(#wfpPose:not([hidden])) { max-height: min(980px, calc(100dvh - 40px)); }
+}
+.wfp-pose { display: grid; gap: 8px; }
+.wfp-pose .panel-head { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+#poseDownloadKey { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+#poseModels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.pose-family { display: grid; gap: 5px; }
+.pose-family > span { text-align: center; color: var(--text-2); font-size: 13px; font-weight: 500; }
+.pose-family:has(:checked) > span { color: var(--hot); font-weight: 650; }
+.pose-family label { position: relative; flex: 1; cursor: pointer; }
+.pose-family label span { display: flex; justify-content: center; align-items: center; min-height: 32px; font-size: 13px; border-radius: 5px; color: var(--text-2); }
+.pose-family label:hover span { background: var(--panel-3); }
+.pose-family input:checked + span { background: var(--hot); color: var(--on-hot); font-weight: 600; }
+.pose-family input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pose-family .needs-file span::before { content: '↓'; margin-right: 3px; }
+@media (max-width: 790px) {
+  #poseModels { grid-template-columns: 1fr; gap: 5px; }
+  .pose-family { grid-template-columns: 1fr 1.25fr; align-items: center; }
+  .pose-family > span { text-align: left; }
+}
 .create-options .wfp-seed { padding: 14px; }
 .create-options .lora-row { padding: 12px; }
 .create-options .lr-name { max-width: none; }

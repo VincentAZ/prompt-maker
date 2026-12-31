@@ -63,6 +63,7 @@ const state = {
   line: { voice: '', text: '' }, // 🎙 what the person says, in which voice (your inputs, video models)
   wfStale: new Set(), // workflows edited in ComfyUI since Prompt Maker copied them
   wfMissing: new Map(), // workflow id → model files it needs that ComfyUI doesn't have
+  poseMissing: new Map(), // Pose options missing the model or its text encoder
   wfNodes: new Map(), // workflow id → nodes it uses that ComfyUI doesn't have (with the pack that didn't load)
   trim: null, // { a, b }: the frames kept (a first, b after the last) while picking part of the motion video (✂️ Trim)
   downloads: [], // model downloads into ComfyUI (running in the server)
@@ -5755,7 +5756,7 @@ async function renderAgain() {
       if (ev.type === 'render') batch.done++;
       else if (ev.type === 'error') fail(ev.message);
     }, new AbortController().signal, () => api('/api/render', { method: 'POST', body }).then(r => { started(); return r; }, err => {
-      if (err.missing) noteMissingModels(flow.id, err.missing); // ⬇ Model files offers them
+      if (err.missing) noteRenderMissing(flow, body, err.missing);
       started();
       throw err;
     })).catch(err => fail(friendly(err))).finally(() => {
@@ -10477,7 +10478,20 @@ function pickWorkflow(modelId, id, { syncTakes = true } = {}) {
 }
 
 async function loadWorkflows() {
-  state.workflows = await api('/api/workflows').catch(() => []);
+  const flows = await api('/api/workflows').catch(() => []);
+  // Opening a saved prompt or dropping a recipe can switch the model without
+  // touching the picker. Discard file warnings for the previous choice.
+  for (const flow of flows) if (flow.posePicker) {
+    const before = state.workflows.find(f => f.id === flow.id);
+    if (!before?.posePicker) continue;
+    if (poseSaves.has(flow.id)) setPoseOverride(flow, before.overrides[flow.posePicker.key]);
+    else if (poseSelection(before).file !== poseSelection(flow).file) {
+      checkedModels.delete(flow.id);
+      state.wfMissing.delete(flow.id);
+      takeParamCache.delete(flow.id);
+    }
+  }
+  state.workflows = flows;
   state.workflowsLoaded = true;
   renderModelList();
   renderWorkflowPicker();
@@ -10552,6 +10566,7 @@ async function updateWorkflow(id, { json = null, review = false, btn = null } = 
 
 async function editWorkflow(id, { focusSampler = false } = {}) {
   try {
+    if (poseSaves.has(id)) await poseSaves.get(id);
     openWorkflowDialog({ edit: await api(`/api/workflows/${id}`), focusSampler });
   } catch (err) {
     toast(err.message, true);
@@ -10599,7 +10614,7 @@ async function setSeed(flow, change) {
   try {
     const updated = await api(`/api/workflows/${flow.id}`, { method: 'PUT', body: { seedPatch: change } });
     const i = state.workflows.findIndex(f => f.id === flow.id);
-    if (i >= 0) state.workflows[i] = { ...state.workflows[i], ...updated };
+    if (i >= 0) state.workflows[i] = { ...state.workflows[i], seed: updated.seed };
     renderSeedRow();
     state.cards.forEach(updateSeedChip);
   } catch (err) {
@@ -11348,7 +11363,7 @@ function saveLoras(flow, { now = false } = {}) {
     try {
       const updated = await api(`/api/workflows/${flow.id}`, { method: 'PUT', body: { loras: { tweaks: flow.loras.tweaks, added: flow.loras.added } } });
       const i = state.workflows.findIndex(f => f.id === flow.id);
-      if (i >= 0) state.workflows[i] = { ...state.workflows[i], ...updated };
+      if (i >= 0) state.workflows[i] = { ...state.workflows[i], loras: updated.loras };
       $('#wfpSettings').innerHTML = settingsHtml(activeFlow());
       state.cards.forEach(updateSettingsLine);
       takeParamCache.delete(flow.id);
@@ -11453,6 +11468,92 @@ $('#wfpLoras').addEventListener('keydown', e => {
   }
 });
 
+// ---------- create: Fine-tune → Rendering, the model for MOSS Image Pose ----------
+
+const poseSaves = new Map();
+function poseSelection(flow) {
+  const picker = flow?.posePicker;
+  return picker && (picker.choices.find(c => c.file === flow.overrides?.[picker.key]) || picker.choices[0]);
+}
+
+function renderPosePicker() {
+  const flow = activeFlow();
+  const selected = poseSelection(flow);
+  $('#wfpPose').hidden = !selected;
+  // Show a missing download right beside the choice, also on a small screen.
+  const after = selected ? $('#wfpPose') : $('#wfpWarn');
+  if ($('#wfpModels').previousElementSibling !== after) after.after($('#wfpModels'));
+  if (!selected) return;
+  const group = $('#poseModels');
+  // A single radio group, arranged in pairs. Keep the inputs in place while
+  // checking files so keyboard focus stays on the choice as you move through it.
+  const { choices } = flow.posePicker;
+  if (group.dataset.flow !== flow.id) {
+    group.dataset.flow = flow.id;
+    const families = [...new Set(choices.map(c => c.family))];
+    group.innerHTML = families.map(family => `<div class="pose-family"><span>${esc(family)}</span><div class="seg">${choices.filter(c => c.family === family).map(c =>
+      `<label><input type="radio" name="poseModel" class="sr-only" value="${esc(c.file)}"><span>${esc(c.size)}</span></label>`).join('')}</div></div>`).join('');
+  }
+  const missing = state.comfy?.ok && state.poseMissing.get(flow.id);
+  $('#poseDownloadKey').hidden = !missing?.size;
+  for (const radio of $$('input', group)) {
+    const c = choices.find(c => c.file === radio.value);
+    const needs = missing?.has(c.file);
+    radio.checked = selected.file === c.file;
+    radio.setAttribute('aria-label', `${c.family} ${c.size}${needs ? ', needs a download' : ''}`);
+    radio.parentElement.classList.toggle('needs-file', !!needs);
+    radio.parentElement.title = c.file;
+  }
+  const hint = selected.family === 'MOSS SFT'
+    ? 'SFT is recommended for matching the pose. 8-bit uses less graphics memory than Full.'
+    : `Pose matching is experimental with ${selected.family}. If the pose changes, try MOSS SFT.`;
+  if ($('#poseModelHint').textContent !== hint) $('#poseModelHint').textContent = hint;
+}
+
+function setPoseOverride(flow, value) {
+  const key = flow.posePicker.key;
+  flow.overrides = { ...flow.overrides };
+  if (value) flow.overrides[key] = value; else delete flow.overrides[key];
+}
+
+$('#poseModels').addEventListener('change', e => {
+  const flow = activeFlow();
+  if (!flow?.posePicker) return;
+  const { id, posePicker: { key, choices } } = flow;
+  const file = e.target.value;
+  if (!choices.some(c => c.file === file)) return;
+  const value = file === choices[0].file ? null : file;
+  // Apply immediately so a click on Make image captures this pick. Serialize
+  // rapid changes and only refresh file warnings for the last selection.
+  const previous = poseSaves.get(id) || Promise.resolve(flow.overrides[key]);
+  setPoseOverride(flow, value);
+  checkedModels.delete(id);
+  state.wfMissing.delete(id);
+  takeParamCache.delete(id);
+  renderPickerMarks();
+  renderModelNotice();
+  state.cards.forEach(updateSettingsLine);
+  const save = previous.then(async confirmed => {
+    if (poseSaves.get(id) !== save) return confirmed;
+    try {
+      await api(`/api/workflows/${id}`, { method: 'PUT', body: { overridePatch: { [key]: value } } });
+      confirmed = value;
+    } catch (err) {
+      if (poseSaves.get(id) === save) toast(`Couldn't save the pose model. ${err.message}`, true);
+    }
+    if (poseSaves.get(id) === save) {
+      poseSaves.delete(id);
+      const current = state.workflows.find(f => f.id === id);
+      if (current?.posePicker) setPoseOverride(current, confirmed);
+      renderPosePicker();
+      state.cards.forEach(updateSettingsLine);
+      checkWorkflowModels(id, { fresh: true });
+    }
+    return confirmed;
+  });
+  poseSaves.set(id, save);
+});
+
 // ---------- create: Fine-tune → Rendering, the workflow picker ----------
 
 const autoRenderKey = modelId => `autoRender.${modelId}`;
@@ -11513,6 +11614,7 @@ function renderWorkflowPicker() {
   $('#aspectField').hidden = poseSize || !m?.aspectRatios.length;
   $('#resolutionField').hidden = poseSize || !m?.resolutions.length;
   if (poseSize) showCustomRes(false);
+  renderPosePicker();
   renderSizeAdvice();
   renderBackground(); // in your inputs, so it follows the picked workflow even when there is none
   renderBatch();
@@ -11562,11 +11664,16 @@ $('#wfpStale button').addEventListener('click', e => updateWorkflow($('#wfpSelec
 
 const checkedModels = new Map(); // workflow id → when ComfyUI was last asked
 function checkWorkflowModels(id, { fresh = false } = {}) {
-  if (!id || !state.comfy?.ok || (!fresh && Date.now() - (checkedModels.get(id) || 0) < 60_000)) return;
-  checkedModels.set(id, Date.now());
+  if (!id || !state.comfy?.ok || poseSaves.has(id) || (!fresh && Date.now() - (checkedModels.get(id) || 0) < 60_000)) return;
+  const at = Date.now();
+  checkedModels.set(id, at);
   api(`/api/workflows/${encodeURIComponent(id)}/models${fresh ? '?fresh=1' : ''}`)
-    .then(r => { if (r.checked) noteMissingModels(id, r.missing, r.nodes); })
-    .catch(() => checkedModels.delete(id));
+    .then(r => {
+      if (checkedModels.get(id) !== at || !r.checked) return;
+      if (r.poseMissing) state.poseMissing.set(id, new Set(r.poseMissing));
+      noteMissingModels(id, r.missing, r.nodes);
+    })
+    .catch(() => { if (checkedModels.get(id) === at) checkedModels.delete(id); });
 }
 
 function noteMissingModels(id, missing, nodes = []) {
@@ -11575,6 +11682,14 @@ function noteMissingModels(id, missing, nodes = []) {
   renderModelNotice();
   renderPickerMarks();
   if (missing?.some(m => m.folder === 'loras') && !state.loraList) loadLoraList().then(renderModelNotice); // another version may be there
+}
+
+// A queued job or a Library re-render may use a different Pose model. Its
+// missing files belong in the render error, never on today's workflow.
+function noteRenderMissing(flow, body, missing) {
+  const current = state.workflows.find(f => f.id === flow.id);
+  if (flow.posePicker && poseSelection({ ...flow, overrides: body.setup?.overrides }).file !== poseSelection(current)?.file) return;
+  noteMissingModels(flow.id, missing);
 }
 
 const sizeLabel = b => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
@@ -11591,7 +11706,7 @@ async function loadHealth({ fresh = false, quiet = false } = {}) {
   const bad = new Set(h.problems.map(p => p.id));
   if (fresh) for (const f of state.workflows) if (!bad.has(f.id)) { state.wfMissing.set(f.id, []); state.wfNodes.set(f.id, []); }
   for (const p of h.problems) {
-    if ((checkedModels.get(p.id) || 0) > (h.checkedAt || 0)) continue; // Fine-tune → Rendering asked more recently: its answer is newer
+    if (poseSaves.has(p.id) || (checkedModels.get(p.id) || 0) > (h.checkedAt || 0)) continue; // Fine-tune → Rendering asked more recently: its answer is newer
     state.wfMissing.set(p.id, p.missing);
     state.wfNodes.set(p.id, p.nodes);
   }
@@ -11610,6 +11725,7 @@ async function loadHealth({ fresh = false, quiet = false } = {}) {
 // ⚠ in front of a workflow that can't render right now, in the picker.
 const flowTrouble = id => (state.wfNodes.get(id)?.length || 0) + (state.wfMissing.get(id)?.length || 0) > 0;
 function renderPickerMarks() {
+  renderPosePicker();
   renderModelCatalog();
   updateGenerateLabel();
   for (const o of $('#wfpSelect').options) {
@@ -11701,9 +11817,12 @@ function renderModelNotice() {
     return `<li><code title="${esc(m.name)}">${esc(m.file)}</code>${where}<span class="mm-act">${act}</span></li>`;
   };
   const many = missing.filter(m => m.download && downloadFor(m)?.state !== 'running' && downloadFor(m)?.state !== 'done').length > 1;
+  const source = missing.some(m => m.download && m.url?.startsWith('https://civitai.com/'))
+    ? 'Civitai downloads need a free account. Connect yours in <button type="button" class="btn small" data-act="mm-files">Model files</button>.'
+    : "Downloads come from Hugging Face and go straight into ComfyUI's models folder.";
   box.innerHTML = `<p>⚠️ Your ComfyUI doesn't have ${missing.length === 1 ? 'a model file' : `${missing.length} model files`} “${esc(flow.name)}” needs, so ComfyUI would refuse it:</p>
     <ul>${missing.map(row).join('')}</ul>
-    ${missing.some(m => m.download) ? `<p class="hint">Downloads come from Hugging Face (the link in the workflow) and go straight into ComfyUI's models folder.${many ? ' <button type="button" class="btn small" data-act="mm-all">⬇ Download all</button>' : ''}</p>` : ''}`;
+    ${missing.some(m => m.download) ? `<p class="hint">${source}${many ? ' <button type="button" class="btn small" data-act="mm-all">⬇ Download all</button>' : ''}</p>` : ''}`;
 }
 
 async function downloadModels(list) {
@@ -11724,6 +11843,7 @@ $('#wfpModels').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
   const missing = state.wfMissing.get($('#wfpSelect').value) || [];
+  if (b.dataset.act === 'mm-files') return openModelFiles({ modelId: state.modelId });
   if (b.dataset.act === 'mm-restart') return restartComfyUi();
   if (b.dataset.act === 'mm-update') return updateComfyUi(b);
   if (b.dataset.act === 'mm-pack') return installNodePack(b, b.dataset.pack);
@@ -12665,9 +12785,11 @@ function updateSettingsLine(card) {
   if (!line || !flow) return;
   const stale = state.wfStale.has(flow.id);
   const ownBits = card.rb?.size ? [`${card.rb.size.aspectRatio} · ${card.rb.size.resolution}${card.rb.size.duration ? ` · ${card.rb.size.duration}` : ''}`] : [];
+  const picked = poseSelection(flow);
+  const modelLabel = picked ? `<span>${esc(picked.family)} ${esc(picked.size)}</span>` : '';
   if (card.rb?.overrides) ownBits.push('own sampler settings');
   if (card.rb?.loras) ownBits.push('own LoRA settings');
-  line.innerHTML = `${stale ? '<button type="button" class="chip-btn rb-stale" title="This workflow was saved again in ComfyUI after you added it">↻ Changed in ComfyUI · Update</button>' : ''}${settingsHtml(card.rb.loras ? { ...flow, loras: { ...flow.loras, ...takeLoras(card.rb, flow) } } : flow)}${ownBits.map(b => `<span class="rb-own" title="Set with ⚙ on this take">⚙ ${esc(b)}</span>`).join('')}`;
+  line.innerHTML = `${stale ? '<button type="button" class="chip-btn rb-stale" title="This workflow was saved again in ComfyUI after you added it">↻ Changed in ComfyUI · Update</button>' : ''}${modelLabel}${settingsHtml(card.rb.loras ? { ...flow, loras: { ...flow.loras, ...takeLoras(card.rb, flow) } } : flow)}${ownBits.map(b => `<span class="rb-own" title="Set with ⚙ on this take">⚙ ${esc(b)}</span>`).join('')}`;
   // The details are in Fine-tune → Rendering already: on the take they live in the ⚙ button's tooltip.
   const tune = $('.rb-tune', card.el);
   if (tune) tune.title = `Sampler settings: ${[...line.querySelectorAll(':scope > span')].map(x => x.textContent).join(', ')}. Click to change.`;
@@ -12969,6 +13091,14 @@ async function startRender(card, { quiet = false, setup = null } = {}) {
   const entry = state.entry; // the stage may show another entry by the time this finishes (chains)
   const flow = state.workflows.find(f => f.id === (setup?.workflowId || card.rb?.workflowId));
   if (!flow || !entry?.id) return;
+  // Take-specific sampler tweaks must not pin a previous choice of Pose model.
+  // Capture this before any awaits. A queued setup already holds its own choice.
+  if (!setup && flow.posePicker) {
+    const key = flow.posePicker.key;
+    const overrides = { ...(card.rb.overrides ?? flow.overrides) };
+    if (flow.overrides[key]) overrides[key] = flow.overrides[key]; else delete overrides[key];
+    setup = { loras: takeLoras(card.rb, flow), overrides };
+  }
   const needs = renderInputNeed(flow, entry);
   if (needs) return showError(`“${flow.name}” ${needs}. Add the missing input and write a new take, or choose another workflow.`);
   if (cardDirty(card)) await saveEdit(card, { quiet: true });
@@ -12981,7 +13111,7 @@ async function startRender(card, { quiet = false, setup = null } = {}) {
   const ownSetup = !setup && card.rb && (card.rb.overrides || card.rb.loras) ? { loras: takeLoras(card.rb, flow), overrides: card.rb.overrides ?? flow.overrides ?? {} } : null;
   const body = { runId, historyId: entry.id, index: card.index, versionIndex: card.view, workflowId: flow.id, count: card.rb.count, newSeed: card.rb.newSeed === true || undefined, ...(setup ? { setup: { loras: setup.loras, overrides: setup.overrides } } : ownSetup ? { setup: ownSetup } : {}), ...(size ? { size } : {}), ...(setup?.seed || card.rb?.seed ? { seed: setup?.seed || card.rb.seed } : {}) };
   const start = () => api('/api/render', { method: 'POST', body }).catch(err => {
-    if (err.missing) noteMissingModels(flow.id, err.missing); // Fine-tune → Rendering offers to download them
+    if (err.missing) noteRenderMissing(flow, body, err.missing);
     throw err;
   });
   // The size this render uses (the take's own, or what Create says now), which may not be the one it was written for.
@@ -14914,6 +15044,9 @@ $('#wfSave').addEventListener('click', async () => {
   const name = $('#wfName').value.trim() || data.name;
   try {
     const overrides = readOverrides();
+    // The sampler form edits the sampler, not the selected Pose model.
+    const key = state.workflows.find(f => f.id === dlg.editId)?.posePicker?.key;
+    if (key && data.overrides?.[key]) overrides[key] = data.overrides[key];
     if (dlg.editId) await api(`/api/workflows/${dlg.editId}`, { method: 'PUT', body: { name, mapping, options, overrides } });
     else {
       const added = await api('/api/workflows', { method: 'POST', body: { modelId: dlg.modelId, name, source: data.source, sourceModified: data.sourceModified, prompt: data.prompt, models: data.models || [], mapping, options, overrides } });
@@ -16336,8 +16469,8 @@ const TOOL_IMPL = {
     if (!flow) throw new Error('Pick a workflow in Fine-tune → Rendering first: sampler settings belong to a workflow.');
     const data = await api(`/api/workflows/${flow.id}`);
     const params = (data.candidates?.params || []).filter(p => p.kind !== 'seed');
-    const overrides = reset ? {} : { ...(data.overrides || {}) };
-    const patch = reset ? Object.fromEntries(Object.keys(data.overrides || {}).map(k => [k, null])) : {};
+    const overrides = reset ? {} : data.overrides || {};
+    const patch = reset ? Object.fromEntries(Object.keys(data.overrides || {}).filter(k => k !== flow.posePicker?.key).map(k => [k, null])) : {};
     const done = reset ? ['back to the workflow\'s own'] : [];
     const kinds = { steps: 'steps', cfg: 'cfg', sampler: 'sampler', scheduler: 'scheduler', denoise: 'denoise', pose_strength: 'pose', character_strength: 'identity' };
     for (const [arg, kind] of Object.entries(kinds)) {

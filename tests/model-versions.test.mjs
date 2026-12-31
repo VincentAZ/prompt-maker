@@ -24,6 +24,7 @@ const api = async (route, body) => {
 const flowsOf = async () => (await (await fetch(`${APP}/api/workflows`)).json()).filter(f => f.modelId === 'dirty-moss');
 const here = file => fs.stat(file).then(() => true, () => false);
 let comfy, app;
+const stopApp = () => new Promise(done => { app.once('exit', done); app.kill('SIGTERM'); });
 async function startApp() {
   const home = path.join(tmp, 'home');
   const env = { ...process.env, PORT: String(PORT), PROMPT_MAKER_DATA: path.join(tmp, 'data'), HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), XDG_CACHE_HOME: path.join(home, '.cache'),
@@ -71,6 +72,95 @@ test('MOSS Image Pose installs one starter and offers the three shared downloads
     ...base.models, { name: lora, url: `https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora/resolve/main/${lora}`, directory: 'loras' },
   ]);
   assert(files.every(f => f.download && f.have === false && !f.added));
+});
+
+test('Pose picks only its model and matching encoder, with the exact download for each of the ten choices', async () => {
+  const flows = await (await fetch(`${APP}/api/workflows`)).json();
+  const flow = flows.find(f => f.modelId === 'moss-image-pose');
+  assert.deepEqual(flows.filter(f => f.posePicker).map(f => f.id), [flow.id]);
+  const { key, choices } = flow.posePicker;
+  const route = '/api/workflows/' + flow.id;
+  const patch = body => fetch(APP + route, { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: APP }, body: JSON.stringify(body) });
+  const original = await api(route);
+  const expected = [
+    ['MOSS SFT', 'moss_image_sft_int8_convrot', 'moss_image_sft_bf16'],
+    ['MOSS Base', 'moss_image_base_int8_convrot', 'moss_image_base_bf16'],
+    ['Dirty-Moss V3', 'Dirty-MossV3-CONVROT8', 'Dirty-MossV3', 3511181, 3426658, 3426662],
+    ['Dirty-Moss V2', 'Dirty-MossV2-CONVROT8', 'Dirty-MossV2', 3473330, 3378046, 3378062],
+    ['Dirty-Moss V1', 'Dirty-Moss-CONVROT8', 'Dirty-Moss', 3423156, 3317587, 3317613],
+  ];
+  assert.equal(choices.length, 10);
+  // The sliders and the model picker save independently. All edits must survive.
+  await Promise.all([
+    patch({ seedPatch: { mode: 'fixed', value: 17 } }),
+    patch({ overridePatch: { '10|steps': 31 } }),
+    patch({ loras: { tweaks: { 7: { strength: 0.8, on: true } } } }),
+    patch({ overridePatch: { [key]: choices[5].file } }),
+  ]);
+  assert.equal((await api(route)).prompt[1].inputs.unet_name, choices[5].file);
+  for (const [i, choice] of choices.entries()) {
+    const [family, small, full, version, a, b] = expected[Math.floor(i / 2)];
+    const file = (i % 2 ? full : small) + '.safetensors';
+    const text = i % 2 ? 'qwen3.5_9b_bf16.safetensors' : 'qwen3.5_9b_w4a8_gptq.safetensors';
+    assert.deepEqual(choice, { family, size: i % 2 ? 'Full' : '8-bit', file });
+    const response = await patch({ overridePatch: { [key]: file, '2|clip_name': 'unlisted.safetensors' } });
+    assert.equal(response.status, 200);
+    const saved = await response.json();
+    assert.equal(saved.seed.value, 17);
+    assert.equal(saved.settings.steps, 31);
+    assert.equal(saved.loras.tweaks[7].strength, 0.8);
+    const w = await api(route);
+    const graph = structuredClone(original.prompt);
+    graph[1].inputs.unet_name = file;
+    graph[2].inputs.clip_name = text;
+    assert.deepEqual(w.prompt, graph, 'the pose guide, shared LoRA and sampler are unchanged');
+    assert.deepEqual(w.models, [
+      { name: file, directory: 'diffusion_models', url: version ? `https://civitai.com/api/download/models/${version}?fileId=${i % 2 ? b : a}` : `https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/${file}` },
+      { name: text, directory: 'text_encoders', url: `https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/${text}` },
+      ...original.models.slice(2),
+    ]);
+    const read = await api('/api/recipe', { prompt: graph });
+    assert.equal(read.match?.workflowId, flow.id, 'a Pose recipe returns to the Pose workflow');
+    assert.equal(read.match.overrides[key], file, 'the recipe restores the chosen image model');
+    const { missing, poseMissing } = await api(route + '/models?fresh=1');
+    assert.equal(poseMissing.length, 10, 'neither encoder is installed');
+    assert.deepEqual(missing.map(m => m.url), w.models.filter(m => m.name !== 'Dirty-MossV2-CONVROT8.safetensors').map(m => m.url));
+    if (family === 'Dirty-Moss V3') {
+      const files = (await api('/api/models/files')).models.find(m => m.id === flow.modelId).files;
+      assert.deepEqual(files.map(f => f.file), w.models.map(m => m.name), 'only the current four files go in Model files');
+      assert(files.every(f => f.download));
+    }
+  }
+  for (const bad of ['../unknown.safetensors', 'Dirty-MossV4.safetensors', 1]) {
+    assert.equal((await patch({ overridePatch: { [key]: bad } })).status, 400);
+  }
+  assert.equal((await api(route)).prompt[1].inputs.unet_name, choices.at(-1).file);
+  await patch({ overridePatch: { [key]: null, '10|steps': null }, seedPatch: { mode: 'random', value: 0 }, loras: { tweaks: {} } });
+  assert.deepEqual((await api(route)).prompt, original.prompt);
+});
+
+test('restarting with a saved Pose model keeps the fixed seed, pose slot and LoRA settings', async () => {
+  const flows = await (await fetch(APP + '/api/workflows')).json();
+  const flow = flows.find(f => f.modelId === 'moss-image-pose');
+  const route = '/api/workflows/' + flow.id;
+  const { key, choices } = flow.posePicker;
+  const { mapping } = await api(route);
+  mapping.images[0].label = 'My pose';
+  const body = {
+    mapping, seedPatch: { mode: 'fixed', value: 2442 },
+    overridePatch: { [key]: choices[5].file, '10|steps': 42 },
+    loras: { tweaks: { 7: { strength: 0.65, on: true } } },
+  };
+  const res = await fetch(APP + route, { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: APP }, body: JSON.stringify(body) });
+  assert.equal(res.status, 200);
+  const before = await res.json();
+  assert.equal(before.seed.value, 2442);
+  assert.equal(before.imageSlots[0].label, 'My pose');
+  await stopApp();
+  await startApp();
+  const restored = (await (await fetch(APP + '/api/workflows')).json()).filter(f => f.modelId === flow.modelId);
+  assert.deepEqual(restored, [before], 'the starter is neither replaced nor duplicated');
+  assert.equal((await api(route)).prompt[1].inputs.unet_name, 'Dirty-MossV3.safetensors');
 });
 
 test('a newer version on Civitai is offered once, with the file of the kind you have; ✨ Set it up copies the workflows and downloads it', async () => {
@@ -165,8 +255,7 @@ test('✨ Set it up on a file you downloaded yourself: Civitai says what it is a
 test('a starter that got a clearer name gives it to the copy you have, unless you named yours yourself', async () => {
   // Before 1.96.1 the V2 workflows had no version in their name ("Dirty-Moss · 8-bit"), next to "V1" ones whose
   // files have none: put two copies back the way they were, and one under a name of its own.
-  const stop = () => new Promise(done => { app.once('exit', done); app.kill('SIGTERM'); });
-  await stop();
+  await stopApp();
   const dir = path.join(tmp, 'data', 'workflows');
   const was = { 'starter:dirty-moss/text-to-image.json': 'Dirty-Moss · 8-bit: text to image', 'starter:dirty-moss/text-to-image-bf16.json': 'Dirty-Moss · Full: text to image', 'starter:dirty-moss/text-to-image-v1.json': 'My favourite' };
   for (const f of await fs.readdir(dir)) {

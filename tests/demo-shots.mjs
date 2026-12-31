@@ -26,6 +26,7 @@ const comfy = startMockComfy(COMFY, { png: await fs.readFile(path.join(ROOT, 'do
 const GB = 1e9;
 for (const [file, size] of [['diffusion_models/Dirty-MossV2-CONVROT8.safetensors', 5.4], ['diffusion_models/Dirty-MossV2.safetensors', 10.2], ['diffusion_models/Dirty-Moss-CONVROT8.safetensors', 5.4], ['diffusion_models/Dirty-Moss.safetensors', 10.2],
   ['diffusion_models/moss_image_sft_int8_convrot.safetensors', 5.4], ['diffusion_models/moss_image_sft_bf16.safetensors', 10.2], ['text_encoders/qwen3.5_9b_w4a8_gptq.safetensors', 7.3], ['text_encoders/qwen3.5_9b_bf16.safetensors', 19.3],
+  ['loras/moss_image_sft_pose_control_lora.safetensors', 0.29],
   ['vae/flux2-vae_small.safetensors', 0.25], ['diffusion_models/example_model_v1.safetensors', 12.4]]) {
   const full = path.join(BASE, 'comfy', 'models', file);
   await fs.mkdir(path.dirname(full), { recursive: true });
@@ -63,6 +64,12 @@ for (const [name, title, modelId, modelName] of [['film-fisherman', 'Fisherman a
   const id = randomUUID(), renderId = randomUUID(), file = `${renderId}_0.mp4`, createdAt = new Date(t += 3600e3).toISOString();
   await fs.copyFile(path.join(ROOT, 'docs/renders', `${name}.mp4`), path.join(demo, 'renders', file));
   history.unshift({ id, createdAt, modelId, modelName, modelKind: 'video', theme: title, variations: [{ versions: [{ text: '', createdAt }], renders: [{ id: renderId, seed: 0, createdAt, files: [{ file, kind: 'video', name: file }] }] }] });
+}
+if (names.includes('shared-render')) {
+  const createdAt = new Date().toISOString();
+  history.unshift({ id: 'demo-takes', createdAt, modelId: 'krea2-raw', modelName: 'Krea 2 RAW', modelKind: 'image',
+    theme: '', llmModel: 'mock/vision-8b', llmName: 'Mock Vision 8B', length: 'medium', temperature: 0.8, aspectRatio: '1:1', resolution: '1024×1024',
+    variations: [1, 2].map(() => ({ versions: [{ text: '', createdAt }], renders: [] })) });
 }
 await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(history, null, 2));
 

@@ -449,6 +449,11 @@
                 <button type="button" id="wfpAdd" class="btn small" title="Add another workflow" aria-label="Add another workflow">＋</button>
               </div>
               <p id="wfpNote" class="hint wfp-note" hidden></p>
+              <div id="wfpPose" class="wfp-pose" hidden>
+                <div class="panel-head"><b id="poseModelLabel">Image model</b><span class="opt" id="poseDownloadKey" hidden>↓ Needs a download</span></div>
+                <div id="poseModels" role="radiogroup" aria-labelledby="poseModelLabel" aria-describedby="poseModelHint"></div>
+                <p id="poseModelHint" class="hint" aria-live="polite"></p>
+              </div>
               <div class="wfp-adv" data-panel="create-render-adv" data-fixed>
                 <div class="panel-head"><b>Sampler &amp; seed</b></div>
                 <button type="button" id="wfpSettings" class="wfp-settings" title="What this workflow renders with. Click to change" aria-label="Sampler settings, click to change"></button>

@@ -1,7 +1,7 @@
 {
   "format": "prompt-maker-workflow",
   "name": "MOSS Image Pose",
-  "note": "The pose picture sets the body position and the size of the finished picture. Your words set the person, clothes and scene. Uses MOSS Image 8-bit with the pose LoRA at full strength, 30 steps, CFG 4, Euler and the simple schedule. Needs ComfyUI’s built-in TextEncodeMOSSImageEdit node.",
+  "note": "The pose picture sets the body position and picture size. Choose MOSS SFT, MOSS Base or Dirty-Moss V1, V2 or V3 in 8-bit or Full under Fine-tune → Rendering. Starts with SFT 8-bit, the pose LoRA at full strength, 30 steps, CFG 4, Euler and the simple schedule. Needs ComfyUI’s built-in TextEncodeMOSSImageEdit node.",
   "prompt": {
     "1": {
       "class_type": "UNETLoader",

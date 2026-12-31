@@ -1,7 +1,7 @@
 // Keeps a copy of the app's page, so it still opens when Prompt Maker's server is off. The page then shows
 // "Prompt Maker's server isn't running" with a Start button, and reconnects once the server is back.
 // Network first: while the server is up, every load is fresh (and refreshes the copy).
-const CACHE = 'prompt-maker-shell-v14';
+const CACHE = 'prompt-maker-shell-v15';
 const SHELL = ['/', '/app.js', '/picture-roles.js', '/workflow-help.js', '/recipe.js', '/batches.js', '/help.js', '/video-editor.js', '/sketch.js', '/sketch.css', '/pose.js', '/pose-figure.js', '/pose.css', '/library-folders.js', '/save-to.js', '/app.css', '/studio.css', '/library-folders.css', '/save-to.css', '/themes.css', '/ui-theme.js', '/window-prefs.js', '/fonts/studio-sans.ttf', '/icon.svg', '/icons/prompt-maker.ico', '/icons/prompt-maker-32.png', '/icons/prompt-maker-16.png', '/shape-sample.svg', '/fonts/bricolage.woff2', '/fonts/jetbrains-mono.woff2'];
 
 self.addEventListener('install', e => {

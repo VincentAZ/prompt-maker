@@ -30,6 +30,7 @@ import { usesPlaceAndPerson } from './public/picture-roles.js';
 import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
 import * as wf from './lib/workflows.js';
+import { isMossPose, POSE_KEY, poseChoice, poseChoices, withPoseFiles } from './lib/moss-pose.js';
 import * as models from './lib/models.js';
 import * as loras from './lib/loras.js';
 import * as recipe from './lib/recipe.js';
@@ -1036,8 +1037,11 @@ function addStarters() {
         const mine = await wf.getWorkflow(flow.id).catch(() => null);
         if (mine) await wf.saveWorkflow({ name: shipped.name }, mine).then(() => { flow.name = shipped.name; }, err => console.warn(`Couldn't rename the starter workflow ${flow.name}: ${err.message}`));
       }
-      if ((shipped?.mapping?.images?.length || 0) <= (flow.mapping?.images?.length || 0)) continue;
-      await refreshWorkflow(flow, {}).catch(err => console.warn(`Couldn't update the starter workflow ${flow.name}: ${err.message}`));
+      // The list has a slot count, but no mappings or seed options. Only refresh
+      // when the starter gained inputs, and carry settings from the full workflow.
+      if ((shipped?.mapping?.images?.length || 0) <= flow.maps.images) continue;
+      const current = await wf.getWorkflow(flow.id);
+      if (current) await refreshWorkflow(current, {}).catch(err => console.warn(`Couldn't update the starter workflow ${flow.name}: ${err.message}`));
     }
   })().finally(() => { addingStarters = null; });
   return addingStarters;
@@ -1133,6 +1137,7 @@ async function readRecipe(body) {
   const all = (await Promise.all((await wf.listWorkflows()).map(w => wf.getWorkflow(w.id)))).filter(Boolean);
   const match = recipe.matchWorkflow(r, all, typeof body.current === 'string' ? body.current : null);
   const model = match && await store.getModel(match.workflow.modelId).catch(() => null);
+  const pose = match?.same && r.model && poseChoice(match.workflow, r.model.split('/').pop());
   const have = info ? await comfy.loraList(settings.comfyUrl).catch(() => null) : null;
   const loras = r.loras.map(l => {
     const found = recipe.findLora(l.name, have);
@@ -1162,7 +1167,7 @@ async function readRecipe(body) {
       modelId: model.id,
       modelName: model.name,
       same: match.same,
-      overrides: recipe.settingsFor(r, match.workflow, match.same),
+      overrides: { ...recipe.settingsFor(r, match.workflow, match.same), ...(pose ? { [POSE_KEY]: pose.model.name } : {}) },
     } : null,
   };
 }
@@ -1451,6 +1456,7 @@ async function deleteOneRender(entryId, renderId) {
 // Download links for a workflow's model files: saved with it, or read again from where it came from (workflows added
 // before Prompt Maker kept them).
 async function workflowLinks(workflow, base) {
+  if (isMossPose(workflow)) return withPoseFiles(workflow).models;
   if (workflow.models?.length) return workflow.models;
   const src = workflow.source || '';
   const json = src.startsWith('comfyui:') ? await comfy.readSavedWorkflow(base, src.slice('comfyui:'.length)).catch(() => null)
@@ -1620,6 +1626,11 @@ async function modelFiles(settings, { sizes = false, fresh = false, disk = false
     for (const sum of flows) {
       const w = await wf.getWorkflow(sum.id).catch(() => null);
       for (const f of models.workflowFiles(w?.prompt, null)) used.add(f.file);
+      // Other Pose options are still in use, but aren't required downloads for this selection.
+      if (isMossPose(w)) for (const c of poseChoices) {
+        used.add(c.model.name);
+        used.add(c.encoder.name);
+      }
       for (const a of [...(w?.loras?.added || []), ...Object.values(w?.loras?.tweaks || {})]) if (a?.name) used.add(base(a.name));
     }
     for (const f of out.flatMap(m => m.files)) used.add(f.file);
@@ -1856,7 +1867,7 @@ async function loadedFlows() {
     const w = await wf.getWorkflow(sum.id).catch(() => null);
     if (!w) continue;
     const model = await store.getModel(w.modelId).catch(() => null);
-    out.push({ id: w.id, name: w.name, modelName: model?.name || '', files: models.workflowFiles(w.prompt, null).map(f => f.file), usedAt: Math.max(renderedAt.get(w.id) || 0, last.get(w.id) || 0), nodes: Object.keys(w.prompt || {}).length });
+    out.push({ id: w.id, name: w.name, modelName: model?.name || '', files: models.workflowFiles(withPoseFiles(w).prompt, null).map(f => f.file), usedAt: Math.max(renderedAt.get(w.id) || 0, last.get(w.id) || 0), nodes: Object.keys(w.prompt || {}).length });
   }
   return out;
 }
@@ -1888,6 +1899,8 @@ async function renderTake(req, res) {
   const versionIndex = Number.isInteger(body.versionIndex) && variation.versions[body.versionIndex] ? body.versionIndex : variation.versions.length - 1;
   const workflow = wf.withSetup(await wf.getWorkflow(body.workflowId || ''), body.setup);
   if (!workflow) throw store.httpError(400, 'Pick a workflow to render with.');
+  const pose = poseChoice(workflow);
+  if (pose) workflow.name += ` · ${pose.family} ${pose.size}`;
   const renderModel = await store.getModel(workflow.modelId);
   const renderIdentity = { modelId: workflow.modelId, modelName: renderModel?.name || workflow.name };
   const text = renderModel?.fixedPrompt || variation.versions[versionIndex].text;
@@ -3037,12 +3050,18 @@ async function route(req, res) {
     // A workflow the check over every workflow lists is asked about afresh (ComfyUI's node list is kept five
     // minutes, so a routine look could say "fine" from before), and only a fresh answer revises that list.
     const fresh = url.searchParams.has('fresh') || health.workflows.some(p => p.id === existing.id);
-    const { missing, fixes, nodes, checked } = await workflowModels(existing, settings.comfyUrl, { fresh });
+    const { missing, fixes, nodes, checked, info } = await workflowModels(existing, settings.comfyUrl, { fresh });
     if (checked && fresh && health.at) { // the newer answer for this one goes into the check over every workflow
       health.workflows = health.workflows.filter(p => p.id !== existing.id);
       if (missing.length || nodes.length) health.workflows.push({ id: existing.id, name: existing.name, modelId: existing.modelId, modelName: (await store.getModel(existing.modelId).catch(() => null))?.name || '', missing, nodes });
     }
-    return sendJson(res, 200, { checked, missing, nodes, fixes: fixes.length });
+    // Mark missing model/encoder pairs on the picker. The shared VAE and LoRA
+    // belong in the selected workflow's download list just once.
+    const poseMissing = checked && isMossPose(existing) ? poseChoices.filter(c => {
+      const p = withPoseFiles(existing, c).prompt;
+      return models.checkModels({ 1: p[1], 2: p[2] }, info).missing.length;
+    }).map(c => c.model.name) : undefined;
+    return sendJson(res, 200, { checked, missing, nodes, fixes: fixes.length, poseMissing });
   }
   if (p === '/api/comfy/downloads' && m === 'GET') return sendJson(res, 200, models.listDownloads());
   if (p === '/api/comfy/downloads' && m === 'POST') {
@@ -3064,24 +3083,14 @@ async function route(req, res) {
     return sendJson(res, 200, wf.summary(await wf.setAbout(existing, { rating, note })));
   }
   if ((match = p.match(/^\/api\/workflows\/([\w-]+)$/))) {
+    if (m === 'PUT') return sendJson(res, 200, wf.summary(await wf.patchWorkflow(match[1], await readBody(req))));
     const existing = await wf.getWorkflow(match[1]);
     if (!existing) return sendJson(res, 404, { error: 'Workflow not found' });
     if (m === 'GET') {
       const settings = await store.getSettings();
       const info = await comfy.objectInfo(settings.comfyUrl).catch(() => null);
       const { candidates, warnings, producesVideo } = wf.analyze(existing.prompt, info);
-      return sendJson(res, 200, { ...existing, candidates, warnings, producesVideo });
-    }
-    if (m === 'PUT') {
-      const body = await readBody(req);
-      // overridePatch changes single sampler values ({ "node|input": value, or null to drop it }) and keeps the rest.
-      // seedPatch: { mode, value } for the seed mode and the next seed, keeping the other options.
-      const sp = body.seedPatch && typeof body.seedPatch === 'object' ? body.seedPatch : null;
-      const options = sp ? { ...existing.options, ...(sp.mode ? { seedMode: sp.mode } : {}), ...(sp.value != null ? { seed: sp.value } : {}) } : body.options;
-      const overrides = body.overridePatch && typeof body.overridePatch === 'object'
-        ? Object.fromEntries(Object.entries({ ...existing.overrides, ...body.overridePatch }).filter(([, v]) => v !== null))
-        : body.overrides;
-      return sendJson(res, 200, wf.summary(await wf.saveWorkflow({ name: body.name, mapping: body.mapping, options, overrides, loras: body.loras }, existing)));
+      return sendJson(res, 200, { ...withPoseFiles(existing), candidates, warnings, producesVideo });
     }
     if (m === 'DELETE') {
       await wf.deleteWorkflow(match[1]);

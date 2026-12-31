@@ -34,7 +34,13 @@ await Promise.all(['Page.enable', 'Runtime.enable'].map(m => cdp.send(m)));
 await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1100, deviceScaleFactor: 1, mobile: false });
 await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 const js = async expr => { const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-const shot = async (name, clip) => { await js("if (document.querySelector('#theme')) document.querySelector('#theme').placeholder = 'Describe your idea…'"); const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { x: 0, y: 0, width: 1760, height: clip, scale: 1 } } : {}) }); await fs.writeFile(`${OUT}/${name}.png`, Buffer.from(data, 'base64')); console.log('saved', name); };
+const shot = async (name, clip) => {
+  await js(`if (document.querySelector('#theme')) document.querySelector('#theme').placeholder = 'Describe your idea…';
+    document.querySelector('#toast')?.setAttribute('hidden', ''); 1`); // skip transient startup notices from the mock services
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { x: 0, y: 0, width: 1760, height: clip, scale: 1 } } : {}) });
+  await fs.writeFile(`${OUT}/${name}.png`, Buffer.from(data, 'base64'));
+  console.log('saved', name);
+};
 const open = async (url, assistant = false) => {
   await cdp.send('Page.navigate', { url: 'about:blank' });
   await cdp.send('Page.navigate', { url });
@@ -85,6 +91,68 @@ const steps = {
     await open(`${DEMO}/#create`);
     await js("document.querySelector('#openCreateOptions').click(); 1");
     await sleep(1000); await shot('fine-tune');
+  },
+  async ['loaded-models']() {
+    await open(`${DEMO}/#settings`);
+    await js(`document.querySelector('[data-settings-tab="memory"]').click(); document.querySelector('#sDataDir').hidden = true; 1`);
+    await sleep(1600);
+    if (!await js(`!!document.querySelector('#memoryList .mem-group')`)) throw Error('Expected the demo render model.');
+    await shot('loaded-models');
+  },
+  async ['shared-render']() {
+    await open(`${DEMO}/#history`);
+    await js(`document.querySelector('.hcard[data-id="demo-takes"] button.open').click(); 1`);
+    await sleep(700);
+    await js(`document.querySelector('.shared-toggle[aria-expanded="false"]')?.click(); 1`);
+    await sleep(900);
+    if (!await js(`!!document.querySelector('#sharedRender .rb-params') && !document.querySelector('#theme').value && document.querySelectorAll('.take').length === 2 &&
+        [...document.querySelectorAll('.take .prompt-text')].every(t => !t.textContent.trim())`)) throw Error('Expected two empty demo takes.');
+    await shot('shared-render');
+  },
+  async ['live-thinking']() {
+    await open(`${DEMO}/#settings`);
+    await js(`document.querySelector('#sThinking').value = 'default'; document.querySelector('#settingsForm button[type="submit"]').click(); 1`);
+    await sleep(600);
+    await js(`document.querySelector('.tabs [data-view="create"]').click();
+      document.querySelector('.model-card[data-id="krea2-raw"]').click();
+      const brain = document.querySelector('#llmSelect'); brain.value = 'mock/thinker'; brain.dispatchEvent(new Event('change'));
+      document.querySelector('#varSeg button[data-value="1"]').click();
+      const idea = document.querySelector('#theme'); idea.value = 'Demo'; idea.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#generateBtn').click(); 1`);
+    // Only the mock status panel, before any prompt arrives.
+    for (let i = 0; i < 240; i++) {
+      const clip = await js(`(() => {
+        const words = document.querySelector('.take-thinking[open] .thinking-text');
+        if (!words?.textContent.includes('framing') || document.querySelector('.take .prompt-text')?.textContent.trim()) return null;
+        const r = document.querySelector('#stage').getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: words.getBoundingClientRect().bottom - r.y + 24, scale: 1 };
+      })()`);
+      if (clip) {
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip });
+        await fs.writeFile(`${OUT}/live-thinking.png`, Buffer.from(data, 'base64'));
+        return;
+      }
+      await sleep(35);
+    }
+    throw Error('Expected the mock thinking message.');
+  },
+  async ['moss-pose']() {
+    await open(`${DEMO}/#pose`);
+    await js(`document.querySelector('#uiThemeButton').click(); document.querySelector('[data-ui-theme-choice=midnight]').click(); 1`);
+    await js(`document.querySelector('#poSay').checked = false; document.querySelector('#poUse').click(); 1`);
+    for (let i = 0; i < 80 && !(await js(`document.querySelector('#view-create').classList.contains('active')`)); i++) await sleep(100);
+    await js(`if (!document.querySelector('#manualMode').checked) document.querySelector('#manualMode').click(); document.querySelector('#openCreateOptions').click(); 1`);
+    await sleep(1200);
+    const clip = await js(`(() => {
+      if (document.querySelector('#theme').value || document.querySelectorAll('#poseModels input').length !== 10 ||
+          !document.querySelector('#wfpPose').offsetWidth || !document.querySelector('#wfpModels').hidden ||
+          !document.querySelector('#poseModels input:checked')?.value.includes('_sft_int8')) throw Error('Expected the default Pose picker with an empty idea.');
+      const r = document.querySelector('#createOptions').getBoundingClientRect();
+      return { x: r.x - 10, y: r.y - 10, width: r.width + 20, height: r.height + 20, scale: 1 };
+    })()`);
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip });
+    await fs.writeFile(`${OUT}/moss-pose.png`, Buffer.from(data, 'base64'));
+    await js(`document.querySelector('#doneCreateOptions').click(); document.querySelector('#manualMode').click(); document.querySelector('#imageClear').click(); document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`);
   },
   // ⬇ Get more: the LoRAs made for the model. The DEMO copy asks the mock's made-up Civitai (PM_CIVITAI_API), never the real one.
   async loras() {
@@ -381,6 +449,9 @@ const steps = {
     await sleep(700); await shot('hugging-face');
   },
 };
-for (const n of process.argv.slice(2)) { if (steps[n]) await steps[n](); else console.log('unknown', n); }
-chrome.kill();
+try {
+  for (const n of process.argv.slice(2)) { if (steps[n]) await steps[n](); else console.log('unknown', n); }
+} finally {
+  chrome.kill();
+}
 process.exit(0);
