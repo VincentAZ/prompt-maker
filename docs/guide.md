@@ -352,6 +352,8 @@ Open **Workspace → Sketch** to show what goes where. For example, drag a recta
 
 Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Undo starts fresh when you switch sketches or reload. **Delete sketch** asks before removing the editable drawing. Pictures already sent to Create stay separate.
 
+<img src="screenshots/sketch.png" alt="Sketch: a sheet of paper with labelled boxes, an arrow and a pen line, the tools beside it and your sketches below" width="900">
+
 **Keyboard.** Tab to a shape and press Enter to place it, or choose **Text** and press Enter on the paper to type. With the paper focused, use `[` and `]` to select marks, arrow keys to move and Shift + arrow keys to resize. Enter edits a label, Delete removes the selection and Escape deselects. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
 
 ### Voices

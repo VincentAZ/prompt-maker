@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery ratings models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -114,6 +114,30 @@ const steps = {
     await js(`document.querySelectorAll('#againBody .rb-seedval').forEach(e => { e.value = '0'; }); 1`);
     await shot('render-again');
     await js(`document.querySelector('#againClose').click(); document.querySelector('#reelSelClear').click(); 1`);
+  },
+  // Sketch: a made-up room plan (sample labels, nothing of anyone's), drawn through the app's own save.
+  async sketch() {
+    await open(`${DEMO}/#sketch`);
+    const base = { weight: 9, fill: false, label: '' };
+    const items = [
+      { ...base, kind: 'rectangle', x: 90, y: 130, w: 300, h: 380, ink: '#245aca', label: 'window' },
+      { ...base, kind: 'ellipse', x: 690, y: 140, w: 190, h: 190, ink: '#f3b63e', fill: true, label: 'lamp' },
+      { ...base, kind: 'rectangle', x: 420, y: 560, w: 500, h: 240, ink: '#202731', label: 'sofa' },
+      { ...base, kind: 'arrow', x: 785, y: 350, w: -60, h: 190, ink: '#bf3241' },
+      { ...base, kind: 'text', x: 400, y: 50, w: 260, h: 64, ink: '#8544ac', label: 'evening' },
+      { ...base, kind: 'pen', x: 60, y: 850, w: 900, h: 50, ink: '#14734e', points: [0, .5, .2, .1, .4, .8, .6, .2, .8, .7, 1, .4] },
+    ];
+    const saved = await js(`(async () => {
+      const book = await (await fetch('/api/sketches')).json();
+      const r = await fetch('/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages: [{ frame: 'square', items: ${JSON.stringify(items)} }] }) });
+      return r.status;
+    })()`);
+    if (saved !== 200) throw new Error(`The sample sketch wasn't saved (${saved}).`);
+    await open(`${DEMO}/#sketch`);
+    await sleep(800);
+    if (!await js(`document.querySelector('#skCanvas').offsetWidth > 0 && document.querySelector('#skPages').children.length === 1`)) throw new Error('Expected the sample sketch on the paper.');
+    await js(`document.querySelector('#view-sketch [data-tool="select"]').click(); 1`);
+    await sleep(400); await shot('sketch');
   },
   async ratings() {
     await open(`${DEMO}/#gallery`);
