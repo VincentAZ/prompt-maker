@@ -183,7 +183,7 @@ On **Windows**, the installer does all of this as it installs (see [Installation
 
 ## Using Prompt Maker
 
-The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
+The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
 
 ### Create
 
@@ -355,6 +355,33 @@ Prompt Maker saves edits automatically. Under **Your sketches**, click a small p
 <img src="screenshots/sketch.png" alt="Sketch: a sheet of paper with labelled boxes, an arrow and a pen line, the tools beside it and your sketches below" width="900">
 
 **Keyboard.** Tab to a shape and press Enter to place it, or choose **Text** and press Enter on the paper to type. With the paper focused, use `[` and `]` to select marks, arrow keys to move and Shift + arrow keys to resize. Enter edits a label, Delete removes the selection and Escape deselects. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
+
+### Pose
+
+Open **Workspace → Pose** to set how a person stands, sits or moves, then make a picture of someone in that pose. You pose a simple figure. What goes to the model is a stick figure on black, the kind of picture pose models were trained on. The model that follows it is **MOSS Image Pose**.
+
+1. **Start with a pose.** Choose **Standing**, **Sitting**, **Legs crossed**, **Kneeling**, **Walking**, **Reaching**, **Hands on hips** or **Waving**. Choosing one replaces the pose on screen (**Undo** brings it back).
+2. **Drag the dots.** Drag a hand or a foot and the elbow or knee follows. Drag an elbow or a knee to swing the upper arm or the thigh. Drag the head or the upper body to tilt them. Drag the **hips** to crouch or sit: the feet stay where they are. The diamond on the floor moves the **whole figure**. Left and right are the figure's own, as in *her left hand*.
+3. **Turn your view.** Drag the black background to look from another side, or press **Front**, **Side** or **Back**. Hold Shift and drag to slide the view, use **−** and **＋** to make the figure smaller or bigger, and **Fit** to show all of it. The view is part of the picture: a figure seen from behind makes a person seen from behind.
+4. **Use the side view for near and far.** The small **From the side** picture shows the same pose from the side. Drag a dot there to bring a hand or a foot nearer or farther, which the big picture cannot show.
+5. **Fine-tune one part.** Click a dot, then open **Exact turns**. Each slider says what it does (**Forward / back**, **Out / in**, **Twist**, **Bend**, **Nod**, **Lean**, **Turn**) with its axis (X, Y or Z) beside it. The hips also have **Left / right**, **Up / down** and **Near / far** for the whole figure. **Straighten** resets the part.
+6. **Hands** can be **Relaxed**, **Open**, a **Fist** or **Pointing**. **Mirror** swaps the figure's left and right.
+7. **Pick the shape of the picture**: **Square** (1024 × 1024), **Portrait** (832 × 1248), **Tall** (768 × 1344), **Landscape** (1248 × 832) or **Wide** (1344 × 768). The finished picture has the same size.
+8. Choose **Use on Create**. Create switches to **MOSS Image Pose** if the model there does not follow poses, and the figure goes into **Pose**. In **Your idea**, say who the person is, what they wear and where they are, then make the picture as usual.
+
+**Say the pose in words too.** The figure is flat, so it cannot always show which leg is in front or which way a hand turns. Under the picture, Pose writes the pose in a few words (*sitting with legs crossed, facing the camera*). With **Add these words to Your idea** ticked, **Use on Create** puts them in Your idea for you. Add what matters that the words miss, such as *left knee raised*. A Brain that can see also describes the pose from the figure.
+
+**Guides.** **Show floor** and **Show seat** draw a floor and a seat to pose against. So do the faint body and the dots. None of them are in the picture that is sent: only the stick figure is.
+
+**Keep it in the picture.** A part outside the frame is left out of the stick figure, and the model cannot follow what it cannot see. Pose warns you under the picture. Press **Fit**, or move the figure.
+
+**Download PNG** saves the stick figure, for use in other tools.
+
+Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. Wait for **Saved** before closing. Undo starts fresh when you switch poses or reload. **Delete pose** asks first. Pictures already sent to Create stay separate.
+
+**Keyboard.** With the picture focused, use `[` and `]` to pick a body part and the arrow keys to move it (Shift for bigger steps). Escape lets go of it. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
+
+**What to expect.** In test renders the model followed arms, legs, sitting, kneeling, walking and a back view from the figure. It follows the body, not the face: a turned head works, an expression does not. One person at a time. To take the pose from a photo of a real person, use a workflow with a pose detector in place of this tab.
 
 ### Voices
 
@@ -556,7 +583,7 @@ Prompt Maker is great on its own. If you run [ComfyUI](https://github.com/comfya
 
 ### 1. Attach a workflow to a model
 
-**Every built-in model already has one.** The first time you open Prompt Maker, each of the fifteen models gets every workflow that comes with it (listed below), so you can **▶ Render** right away; Fine-tune → Rendering offers **⬇ Download** for any model file ComfyUI doesn't have yet. A workflow that arrives with an update is added the same way, next to the ones you have. Each is added once: delete it and it stays gone (**＋ Add workflow → 🎁 Comes with Prompt Maker** brings it back).
+**Every built-in model already has one.** The first time you open Prompt Maker, each built-in model gets every workflow that comes with it (listed below), so you can **▶ Render** right away; Fine-tune → Rendering offers **⬇ Download** for any model file ComfyUI doesn't have yet. A workflow that arrives with an update is added the same way, next to the ones you have. Each is added once: delete it and it stays gone (**＋ Add workflow → 🎁 Comes with Prompt Maker** brings it back).
 
 **To use your own instead**, add it as below: a workflow you add is the one the model uses from then on, and the picker in Fine-tune → Rendering (or on the take) switches between them.
 
@@ -578,6 +605,7 @@ Prompt Maker is great on its own. If you run [ComfyUI](https://github.com/comfya
 | **FLUX 3 Klein Base** | Three text-to-image workflows from ComfyUI's template, one per weights file: INT8 ConvRot, BF16 and NVFP4 (for Blackwell cards). 50 steps, CFG 3.5. A fourth, **Fast**, uses BFL's step-distilled FLUX 3 Klein (its own INT8 file, 5.8 GB; same text encoder and VAE): 16 steps, CFG 1, about a third of the time (about 2.5 s a picture against 8 on an RTX PRO 6000). Use it to try ideas quickly; Base is the full model. |
 | **Nemotron Image** | NVIDIA's Nemotron-Labs-Image-30B-A3B at NVIDIA's settings (temperature 0.9, about one megapixel, no negative prompt), with a live preview as the rows are drawn. Three workflows, one per model file from PedroMarinhoDev's ComfyUI conversion: **4-bit** (22.7 GB, fits a 24 GB card), **8-bit** (35.5 GB, within NVIDIA's own rounding of the full model) and **Full** (65.3 GB, NVIDIA's bf16 weights; fast with 80 GB or more of graphics memory, about 25 s a picture on an RTX PRO 6000, about 4 minutes on a 24 GB card). Needs the ComfyUI-Nemotron-Image nodes (one click: **⬇ Install ComfyUI-Nemotron-Image**). NVIDIA's license allows non-commercial use only. |
 | **MOSS Image** | ComfyUI's MOSS Image text-to-image template (OpenMOSS's SFT model) without its prompt enhancer (the Brain writes the prompt): 25 steps, CFG 2.5, ER SDE, skip layer guidance on, no negative prompt. Two workflows, one per set of files from Comfy-Org's repackage: **8-bit** (13 GB of files, about 11 GB of graphics memory; about 7 s a picture on an RTX PRO 6000) and **Full** (the model and its text encoder unrounded, 30 GB of files). Needs ComfyUI 0.43.0 or newer (one click: **⬆ Update ComfyUI**). Apache 2.0: paid work is fine. |
+| **MOSS Image Pose** | Makes one picture of a person in the pose of the stick figure sent from [Pose](#pose), at the size of that figure. It uses MOSS Image 8-bit with thedeoxen's pose LoRA at strength 1.0, 30 steps, CFG 4, Euler and the simple schedule. Only the finished picture is saved. It shares the three **MOSS Image 8-bit** files; the one extra file is the pose LoRA (about 290 MB), which **⬇ Model files** gets into ComfyUI's `models/loras` folder. If ComfyUI is missing `TextEncodeMOSSImageEdit`, choose **⬆ Update ComfyUI**. Apache 2.0: paid work is fine. |
 | **Dirty-Moss** | Sateluco's fine-tune of MOSS Image for photos that look taken, at its maker's settings (25 steps, CFG 2.5, ER SDE, 1152×1440 to start), on the same graph with MOSS Image's text encoder and VAE. Four workflows, each named after the version whose file it loads: **V2 8-bit** and **V2 Full** (*Dirty-MossV2…* in ComfyUI's models folder), and **V1 8-bit** and **V1 Full** of the first version, which its maker keeps beside it (its files have no number in their name: *Dirty-Moss…*). The newest version is listed first, and it is the one the model starts with. The model file comes from Civitai, which asks for a free account ([⬇ Model files](#getting-the-model-files--model-files) connects it). Same ComfyUI version. |
 | **Wan Animate 2** | ComfyUI's Wan Animate 2 Distilled template: your person, moving like the motion video, 10 steps. |
 
@@ -935,7 +963,7 @@ Every render also appears in the **Library** tab. It *is* 🎞 Your renders, giv
 
 ## Target models
 
-Nineteen models come with ready-made playbooks, researched from their official prompting guides (September to December 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
+Twenty models come with ready-made playbooks, researched from their official prompting guides (September to December 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
 
 | Model | Type | Prompt style |
 |---|---|---|
@@ -954,6 +982,7 @@ Nineteen models come with ready-made playbooks, researched from their official p
 | **MiniMax H3 Image Edit** | Image (editing) | MiniMax's three-part edit description: each kept element named as `<Subject N>` from its `<Picture N>`, a *"The target image…"* overview with one relationship per Subject (*fully preserved*, partially preserved, attribute transfer, weak reference), then only what changes or is new. |
 | **FLUX 3 Klein Base** | Image | One complete scene caption: medium and framing first, subject and background placed clearly, materials, colors and light, requested text quoted with its position and lettering. |
 | **Nemotron Image** | Image | Detailed English prose, the way NVIDIA's own sample prompts read: the kind of picture and medium first, then the subject with every visible attribute and exact counts, the setting, light and camera. Every word that must appear goes in quotes with its place and lettering; a poster or menu is laid out part by part in reading order. |
+| **MOSS Image Pose** | Image | The same long caption as MOSS Image, with the pose said in one or two plain sentences that agree with the stick figure from [Pose](#pose): which way the person faces, where the arms and hands are, which knees are bent. The figure sets the body position and the size of the picture; your words set who it is, what they wear and where they are. |
 | **MOSS Image** | Image | The long caption OpenMOSS's own prompt enhancer writes: the medium and the subject first (*"Screen-printed concert poster of…"*), then subject, action, space, setting, framing, light and tone in flowing prose. Every word that must appear is in double quotes, in its own language (English or Chinese), with what carries it, where it sits and its lettering; text on several lines gets a real line break. |
 | **Dirty-Moss** | Image | The same caption style, written as an ordinary photograph: *"Candid smartphone photo of…"*, *"Flash snapshot of…"*, with skin as a camera sees it, an unposed moment, a lived-in place, the light the place gives and the camera's own flaws (noise, a tilt, something cropped). Words that pull toward a polished look are left out. |
 | **Wan Animate 2** | Video (character animation) | Wan-AI's official caption format: `Character appearance description:` (looks only) and `Background description:` (place, light, camera angle), plus a `Motion:` line for the pose prompt. Takes a character image and a motion video ([more](#character-animation-wan-animate-2)). |
@@ -1096,7 +1125,7 @@ Settings is a page of cards: **🖥️ Services**, **⬆ Updates**, **🗑 Delet
 | **Start ComfyUI along with it** (Services) | Off | ComfyUI comes up with Prompt Maker. |
 | **↻ Restart** (Services, on the Prompt Maker row) | — | Stops Prompt Maker and starts it again; the page waits and comes back on its own. Whatever needs a restart to take effect offers it right there: **↻ Restart Prompt Maker** in Updates after an update. |
 | **⬆ Updates** (its own card) | — | Says which version you have and how it was installed. **Check for a newer version** asks GitHub (only when you click: nothing phones home on its own). If there's a newer one, **⬆ Update to x.y.z** gets it in one click: a copy from GitHub pulls it, a .deb install downloads the new package and installs it behind the system's own password prompt; then **↻ Restart Prompt Maker**. Updated by hand (a `git pull`, a replaced folder) while Prompt Maker was running? The card says the new version is installed but the old one still runs, with the same **↻ Restart Prompt Maker**, and a message says so when the page opens: until then the old code is what answers, and a setting it doesn't know (like prompt sets saved from a newer page) wouldn't be kept. A Windows install downloads the new installer and runs it quietly (no password): Prompt Maker stops, the new one goes in and starts, and the page comes back on its own. A copy downloaded as a folder can't update itself, so the card opens the downloads page instead. |
-| **🗑 Delete everything** (its own card, in Data & updates) | — | Deletes all your sketches and clears the Library by removing saved prompts and everything made from them (renders, the pictures and videos you dropped in, spoken lines), the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped, and Create forgets the idea, picture and chain it was holding. It also takes anything else that isn't your setup in the data folder (a folder or zip of sorted renders, say; the dialog names them first) and every other copy on this computer that Prompt Maker can reach: its own backups of those files, LM Studio's log of what the Brain was asked, the small previews your desktop made of the pictures, and what Prompt Maker's window remembers of what you typed. That last one can only be cleared while the window is closed, so a last step offers **Close Prompt Maker**; open it again and it starts fresh, with the page's own settings (what's folded, sorted, picked) back in place. The dialog says how many saved prompts and renders go; tick *Yes, delete all of it* to unlock **Delete everything**. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. What it reaches and what it can't: [Deleting for good](#deleting-for-good). |
+| **🗑 Delete everything** (its own card, in Data & updates) | — | Deletes all your sketches and poses and clears the Library by removing saved prompts and everything made from them (renders, the pictures and videos you dropped in, spoken lines), the assistant chat and the jobs, here and in ComfyUI. Renders still in the making are stopped, and Create forgets the idea, picture and chain it was holding. It also takes anything else that isn't your setup in the data folder (a folder or zip of sorted renders, say; the dialog names them first) and every other copy on this computer that Prompt Maker can reach: its own backups of those files, LM Studio's log of what the Brain was asked, the small previews your desktop made of the pictures, and what Prompt Maker's window remembers of what you typed. That last one can only be cleared while the window is closed, so a last step offers **Close Prompt Maker**; open it again and it starts fresh, with the page's own settings (what's folded, sorted, picked) back in place. The dialog says how many saved prompts and renders go; tick *Yes, delete all of it* to unlock **Delete everything**. Your settings, Brains, workflows, LoRAs, chains, batches, looks and voices stay. What it reaches and what it can't: [Deleting for good](#deleting-for-good). |
 | **🛡 DoD wipe** (in the Delete everything card and its dialog) | Off | Choose **3 passes** (default) or **7 passes**. Prompt Maker checks the last pass. If a write or check fails, the file stays for another wipe attempt. The switch saves immediately. Deleting takes longer, especially with large videos, and a progress bar shows how far it is. [How the wipe works](#deleting-for-good). |
 | **LM Studio URL** | `http://127.0.0.1:1234` | Where LM Studio's server lives. Only this computer or local-network addresses are allowed. |
 | **ComfyUI URL** | `http://127.0.0.1:8188` | Where ComfyUI lives (optional, for rendering). Local addresses only. |
@@ -1153,6 +1182,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── settings.json   # your settings, including your master instructions
 ├── history.json    # every generation, its versions and its renders (each .json keeps a .bak copy from before its last save)
 ├── sketches.json   # editable sketches, their labels and the last sketch you opened
+├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video
 ├── videos/         # motion videos for character animation (deduplicated), and browser previews of H.265 ones
 ├── renders/        # images and videos rendered with ComfyUI (move one out and it leaves the app; put it back and it returns)
@@ -1181,6 +1211,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 
 - **The app folder is read-only to the app.** The only playbooks in it are the built-ins in `playbooks/`.
 - **Back up the data folder** to keep everything.
+- **Pose** keeps up to 100 poses. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`. **Delete everything** clears the poses and those PNGs.
 - **Sketch** keeps up to 100 drawings with up to 2,000 marks each, within the shared storage limit of about 4 MB. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`. **Delete everything** clears the drawings and those PNGs. Files you downloaded outside the data folder stay where you put them.
 - **A damaged file doesn't stop the app.** If a file can't be read (a power cut at the wrong moment, a full disk), Prompt Maker uses the copy from before its last save (`.bak`), so at most your last change is lost. The damaged file is kept next to it as `….damaged-…`, and nothing is tidied away while a damaged Saved prompts is set aside.
 - **Upgrading from an older version?** Older versions kept data in `./data` inside the app folder. It moves to the data folder automatically the first time you start the new version; if the data folder already has a Saved prompts, the old one is added to it.

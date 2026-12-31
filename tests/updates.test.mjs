@@ -271,6 +271,59 @@ test('MOSS Image and Dirty-Moss ship scrubbed, at the template settings, each va
     for (const r of m.resolutions) assert(r.split('×').every(n => Number(n) % 16 === 0), `${id}: ${r} is a size the model takes (multiples of 16)`);
   }
 });
+test('MOSS Image Pose sends the guide to both encoders, sizes from it and saves only the decoded picture', async () => {
+  const wf = await import('../lib/workflows.js');
+  const w = JSON.parse(await fs.readFile(new URL('../workflows/moss-image-pose/pose.json', import.meta.url), 'utf8'));
+  assert.equal(w.format, wf.EXPORT_FORMAT);
+  assert.equal(w.prompt['4'].inputs.image, 'example.png');
+  assert.equal(w.prompt['10'].inputs.seed, 0);
+  for (const id of ['8', '9']) assert.equal(w.prompt[id].inputs.prompt, '');
+  const { prompt, applied } = wf.buildPrompt(w, { imageNames: ['guide.png'], text: 'A dancer.', resolution: '2048×2048', seed: 42 });
+  assert.equal(applied.size, undefined);
+  assert.equal(prompt['4'].class_type, 'LoadImage');
+  assert.equal(prompt['4'].inputs.image, 'guide.png');
+  assert.equal(prompt['5'].class_type, 'GetImageSize');
+  assert.deepEqual(prompt['5'].inputs.image, ['4', 0]);
+  assert.equal(prompt['6'].class_type, 'EmptyLatentImage');
+  assert.deepEqual(prompt['6'].inputs, { width: ['5', 0], height: ['5', 1], batch_size: 1 });
+  assert.equal(prompt['7'].class_type, 'LoraLoaderModelOnly');
+  assert.deepEqual(prompt['7'].inputs, { model: ['1', 0], lora_name: w.models[3].name, strength_model: 1 });
+  assert.equal(prompt['2'].inputs.type, 'moss_image');
+  for (const id of ['8', '9']) {
+    assert.equal(prompt[id].class_type, 'TextEncodeMOSSImageEdit');
+    assert.deepEqual(prompt[id].inputs, { clip: ['2', 0], prompt: id === '8' ? 'A dancer.' : '', edit_format: 'ai-toolkit', image_strength: 1, 'images.image_0': ['4', 0], vae: ['3', 0] });
+  }
+  assert.equal(prompt['10'].class_type, 'KSampler');
+  assert.deepEqual(prompt['10'].inputs, { model: ['7', 0], positive: ['8', 0], negative: ['9', 0], latent_image: ['6', 0], seed: 42, steps: 30, cfg: 4, sampler_name: 'euler', scheduler: 'simple', denoise: 1 });
+  assert.equal(prompt['11'].class_type, 'VAEDecode');
+  assert.deepEqual(prompt['11'].inputs, { samples: ['10', 0], vae: ['3', 0] });
+  const outputs = Object.values(prompt).filter(n => /Save|Preview/.test(n.class_type));
+  assert.deepEqual(outputs.map(n => [n.class_type, n.inputs.images]), [['SaveImage', ['11', 0]]]);
+});
+
+test('pose stays a body guide when saved, in chains, suggestions, checks and later takes', async () => {
+  const { getModel, normalizeModel, normalizeStep } = await import('../lib/store.js');
+  const { buildRequestText, buildSurpriseMessages, buildCheckMessages } = await import('../lib/prompt.js');
+  const model = normalizeModel(await getModel('moss-image-pose'));
+  assert.deepEqual(model.imageRoles, ['pose']);
+  assert.equal(normalizeStep({ modelId: model.id, use: 'pose' }, 1).use, 'pose');
+  const p = { hasImage: true, imageRole: 'pose', theme: 'a dancer in green', length: 'medium', sourcePrompt: 'Unrelated previous scene', resolution: '2048×2048', aspectRatio: '1:1' };
+  for (const [i, look] of ['', 'none', 'fashion', ''].entries()) {
+    const request = buildRequestText(model, { ...p, look }, { index: i + 1, count: 5, previous: ['Earlier take.'] });
+    assert.match(request, /role = "pose".*generator WILL receive it and follow it/);
+    assert.match(request, /Never describe the stick figure, its colours or the black background/);
+    assert.match(request, /one or two plain sentences/);
+    assert.match(request, /keeping the same pose and framing/);
+    assert.match(request, /whole body.*head to toe/);
+    assert.doesNotMatch(request, /will NOT receive|Unrelated previous scene|2048×2048|Aspect ratio:|a different moment, action or pose/);
+    if (look === 'fashion') assert.match(request, /Fashion/);
+    if (look === 'none') assert.match(request, /No look/);
+  }
+  assert.match(buildRequestText(model, { ...p, theme: '' }), /Choose a person, clothes and a setting/);
+  assert.match(buildSurpriseMessages({ model, role: 'pose', imageDataUrl: 'guide' })[1].content.at(-1).text, /Read only the body position/);
+  assert.match(buildCheckMessages({ ...p, role: 'pose', text: 'A dancer.' })[1].content, /pose picture sets the body position/);
+});
+
 test('loaded render models are grouped per workflow, a part in one group only', async () => {
   const { groupRenderModels } = await import('../lib/gpu.js');
   const part = (id, name, role, gb) => ({ id, name, role, bytes: gb * 2 ** 30, device: 'cuda:0' });

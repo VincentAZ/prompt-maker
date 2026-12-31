@@ -3,6 +3,7 @@ import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createSketch } from './sketch.js';
+import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
 import { createLibraryFolders } from './library-folders.js';
 import { createSaveTo } from './save-to.js';
@@ -704,6 +705,7 @@ function fillResolution(choices, value) {
 }
 // The width × height boxes: open on ✎ and on one of your sizes (to change or forget it).
 function showCustomRes(on) {
+  if ($('#resolutionField').hidden) on = false;
   $('#resCustom').hidden = !on;
   if (!on) return;
   const [w, h] = ($('#resolution').value.match(/\d+/g) || []).map(Number);
@@ -833,7 +835,7 @@ $('#shapeTiles').addEventListener('keydown', e => {
 });
 addEventListener('resize', () => { if ($('#shapeMenu').matches(':popover-open')) $('#shapeMenu').hidePopover(); });
 
-// The image roles a model offers: its own list (e.g. only "character" for Wan Animate 2), else reference and recreate,
+// The image roles a model offers: its own list (e.g. only "pose" for MOSS Image Pose), else reference and recreate,
 // plus animate on video models. A picture model that keeps a person can also recreate the picture (same person, same
 // shot). The role actually used is the one picked if offered, else the first.
 const rolesFor = m => (m?.imageRoles?.length ? withRecreate(m, m.imageRoles) : ['reference', 'recreate', ...(m?.kind === 'video' ? ['animate'] : [])]);
@@ -845,8 +847,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'sketch', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'sketch', 'pose', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -875,13 +877,14 @@ function showView(name, { push = true, byUser = false } = {}) {
   placeReel(name);
   const hash = name === 'help' && sub ? `#help/${sub}` : `#${name}`; // (a help page has its own address)
   $('#studioPage').textContent = VIEW_LABELS[name];
-  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
+  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'pose', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
   setNavigation(false);
   if (push && location.hash !== hash) history.pushState(null, '', hash);
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
   if (name === 'sketch') sketch.open();
+  if (name === 'pose') pose.open();
   if (name === 'history') loadHistory();
   if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
@@ -987,6 +990,38 @@ const sketch = createSketch($('#view-sketch'), {
     const target = slot ? $(`#extraSlots [data-slot="${slot - 1}"]`) : $('#dropzone');
     target.scrollIntoView({ block: 'center' });
     toast('Sketch added to Create');
+  },
+});
+
+// 🧍 Pose: the figure goes to a model that follows a pose picture. The one on Create is kept when it does, else
+// Create switches to the first that does (MOSS Image Pose), so there is nothing to set up first.
+let poseWords = ''; // the words the last pose put in Your idea: the next pose replaces them
+const pose = createPose($('#view-pose'), {
+  api, toast,
+  use: async (image, ratio, words) => {
+    const follows = m => Boolean(m) && !m.noImage && rolesFor(m).includes('pose');
+    const model = follows(currentModel()) ? currentModel() : state.models.find(follows);
+    if (!model) throw new Error('No model here follows a pose picture. Add MOSS Image Pose in Models & workflows, then try again.');
+    // Keep the exact PNG. The ordinary file picker converts uploads to JPEG.
+    const { file } = await api('/api/images', { method: 'POST', body: { image } });
+    if (!isView('pose')) throw new Error('Pose was closed before the picture was ready. Try again.');
+    const switched = model.id !== currentModel()?.id;
+    if (switched) selectModel(model.id);
+    if (rolesFor(model).length > 1) state.imageRole = 'pose'; // (a model that only follows poses has nothing to pick)
+    setImage({ file, ratio });
+    matchImageAspect();
+    if (words) {
+      const theme = $('#theme');
+      const now = theme.value.trim();
+      theme.value = poseWords && now.includes(poseWords) ? now.replace(poseWords, words) : now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words;
+      poseWords = words;
+      theme.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    showView('create', { byUser: true });
+    setCreateWorkspace('create');
+    setPanel($('[data-panel="create-image"]'), false, false);
+    $('#dropzone').scrollIntoView({ block: 'center' });
+    toast(`Pose added to Create${switched ? `, on ${model.name}` : ''}. ${words ? 'Its words are in Your idea: add who it is, what they wear and where.' : 'Describe the pose in Your idea too.'}`);
   },
 });
 
@@ -2363,6 +2398,10 @@ function themePlaceholder() {
     $('#theme').placeholder = 'What should the person do here? For example, sit beside the window.';
     return;
   }
+  if (effectiveRole() === 'pose') {
+    $('#theme').placeholder = 'Who, wearing what, and where? Try a dancer in a green silk dress on a moonlit stage.';
+    return;
+  }
   if (state.image && effectiveRole() === 'recreate') { // nothing to write: what's typed are changes to the picture
     $('#theme').placeholder = 'Nothing needed: press Generate to make this picture again. Or type changes, e.g. in a red dress, at night… (optional)';
     return;
@@ -2605,9 +2644,6 @@ function selectModel(id, { values } = {}) {
   fillAspect(m, v.aspectRatio);
   fillResolution(sizeChoices(m, $('#aspect').value), v.resolution);
   $('#duration').value = Number.parseFloat(chainSeconds(v.duration, m)); // any whole number of seconds; the model's list only gives the start
-  $('#aspectField').hidden = !m.aspectRatios.length;
-  $('#resolutionField').hidden = !m.resolutions.length;
-  renderSizeAdvice();
   $('#durationField').hidden = m.kind !== 'video' || !m.durations.length;
   renderDurationAdvice();
   state.length = ['short', 'medium', 'long'].includes(v.length) ? v.length : m.defaults.length;
@@ -2628,6 +2664,7 @@ function setTemperature(t) {
 }
 
 const ROLE_HINTS = {
+  pose: ['The picture sets the body position and image size. Your words say who it is, what they wear and where they are.', 'The picture sets the body position and image size. Describe the person, clothes and setting in Your idea, or leave them to the Brain.'],
   reference: ['Blends the image\'s look (subject, setting, light, mood) with your theme.', 'No theme? The AI suggests a prompt inspired by the image.'],
   recreate: ['Rebuilds the image as a prompt, with your theme applied as changes.', 'Rebuilds this image as a prompt, as faithfully as possible.'],
   animate: ['Image-to-video: your image is frame one, and your theme says what happens.', 'Image-to-video: your image is frame one, and the AI picks fitting motion.'],
@@ -2648,10 +2685,15 @@ function renderRole() {
   const hasImage = Boolean(state.image);
   const role = effectiveRole();
   const offered = rolesFor(m);
+  const pose = role === 'pose';
   // How the Brain uses the image: with your own prompt it goes into the workflow as it is, so there's nothing to pick.
   const paired = usesPlaceAndPerson(m, pictureSlots());
   $('#roleBlock').hidden = paired || !hasImage || editing || offered.length < 2 || state.manual || Boolean(m?.noImage); // one way to use it: nothing to pick
-  $('#roleHint').hidden = !hasImage || state.manual || Boolean(m?.noImage);
+  $('#roleHint').hidden = !hasImage || (state.manual && !pose) || Boolean(m?.noImage);
+  // A custom model can offer Pose alongside other roles. The built-in offers only Pose.
+  if (offered.length > 1 && offered.includes('pose') && !$('#roleBlock [data-value="pose"]')) {
+    $('#roleBlock').insertAdjacentHTML('beforeend', '<button type="button" class="role" data-value="pose" role="radio"><span class="role-ico">🧍</span><b>Pose</b><small>Use the body position</small></button>');
+  }
   // In the model's own order (New scene before Recreate), moved only when it differs: a move drops keyboard focus.
   const shown = $$('#roleBlock .role').filter(b => offered.includes(b.dataset.value)).map(b => b.dataset.value);
   if (shown.join() !== offered.filter(r => shown.includes(r)).join()) for (const r of offered) { const b = $(`#roleBlock .role[data-value="${r}"]`); if (b) $('#roleBlock').append(b); }
@@ -2677,7 +2719,12 @@ function renderRole() {
   $('#imageStepOpt').textContent = noImage ? (hasImage ? 'this model works from words: your picture is set aside' : 'this model works from words') : motion ? 'both needed to render' : activeFlow()?.maps?.image ? 'needed to render with this workflow' : 'optional';
   const hasTheme = Boolean($('#theme').value.trim());
   $('#roleHint').textContent = editing ? 'Say what should change in Your idea. The Brain follows this model’s editing guide and keeps the rest of your picture.' : (m?.characterSheet ? SHEET_HINT[role] || SHEET_HINT.character : ROLE_HINTS[role])[hasTheme ? 0 : 1];
-  if (paired) {
+  if (pose) {
+    $('#imageStepTitle').textContent = 'Pose';
+    $('#dropzone .dz-title').innerHTML = 'Drop a pose picture, paste it, or <u>browse</u>';
+    $('#dzSub').textContent = 'Send a figure from Pose. The finished picture keeps its size.';
+    if (state.manual) $('#roleHint').textContent = 'The picture sets the body position. Describe that pose in one or two sentences in your prompt too.';
+  } else if (paired) {
     $('#imageStepTitle').textContent = 'Place';
     $('#imageStepOpt').textContent = 'the setting to keep';
     $('#dropzone .dz-title').innerHTML = 'Drop a photo of the place, paste it, or <u>browse</u>';
@@ -7292,7 +7339,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
-  $('#wipeWhat').textContent += ' All your sketches will be deleted too.';
+  $('#wipeWhat').textContent += ' All your sketches and poses will be deleted too.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';
@@ -7517,7 +7564,7 @@ function renderHistory() {
       <article class="hcard${e.id === state.entry?.id ? ' current' : ''}${going.has(e.id) ? ' going' : ''}${historyPick.keys.has(e.id) ? ' picked' : ''}" data-id="${esc(e.id)}" data-key="${esc(e.id)}" style="--m:${color}"${e.id === state.entry?.id ? ' aria-current="true" title="Open on Create"' : ''}>
         <div class="hthumb hopen${cover || e.imageFile ? '' : ' textonly'}" data-act="open" aria-hidden="true">
           ${cover ? mediaTag(cover, { hover: true }) : e.imageFile ? `<img src="/images/${esc(e.imageFile)}" alt="" loading="lazy">` : kindIcon(e.modelKind)}
-          ${cover ? `<span class="tag kind">🎨 ${renderCount} render${renderCount > 1 ? 's' : ''}</span>` : e.imageFile ? `<span class="tag kind">${e.manual ? '🖼️ image' : { reference: '🎯 reference', recreate: '🪞 recreate', animate: '🎬 animate', character: e.video ? '🧍 character · 🕺 motion' : '🧍 character' }[e.imageRole] || ''}</span>` : ''}
+          ${cover ? `<span class="tag kind">🎨 ${renderCount} render${renderCount > 1 ? 's' : ''}</span>` : e.imageFile ? `<span class="tag kind">${e.manual ? '🖼️ image' : { reference: '🎯 reference', recreate: '🪞 recreate', animate: '🎬 animate', pose: '🧍 pose', character: e.video ? '🧍 character · 🕺 motion' : '🧍 character' }[e.imageRole] || ''}</span>` : ''}
           ${lookTagOf(e) ? `<span class="tag kind" title="The look picked under the theme">${esc(lookTagOf(e))}</span>` : ''}
         </div>
         ${videoPrompt ? `<span class="hvideo"><span aria-hidden="true">▶</span> ${cover?.kind === 'video' ? 'Video' : 'Video prompt'}</span>` : ''}
@@ -10602,8 +10649,9 @@ function renderDenoise() {
   const box = $('#wfpDenoise');
   const flow = activeFlow();
   // Image models only: a video model follows your picture as its first frame (or its character) rather than repainting
-  // it, so there denoise only ever means "render less" (0: nothing, a grey clip). A person to keep isn't repainted either.
-  const params = flow?.maps.image && currentModel()?.kind === 'image' && !currentModel()?.characterSheet ? flow.denoise || [] : [];
+  // it, so there denoise only ever means "render less" (0: nothing, a grey clip). A person or pose guide isn't repainted either.
+  const model = currentModel();
+  const params = flow?.maps.image && model?.kind === 'image' && !model.characterSheet && !model.imageRoles?.includes('pose') ? flow.denoise || [] : [];
   box.hidden = !params.length;
   $('#pictureOptions').hidden = !params.length;
   $('#pictureOptionsSum').textContent = params.length ? `change ${params.map(p => Number(p.value).toFixed(2)).join(' · ')}` : '';
@@ -11459,6 +11507,13 @@ function renderWorkflowPicker() {
     renderLine();
     $('#wfpAuto').checked = saved.get(autoRenderKey(m.id), false);
   }
+  // A pose workflow takes both dimensions from the guide. A custom workflow may map its own size.
+  const maps = activeFlow()?.maps;
+  const poseSize = m?.imageRoles?.includes('pose') && maps?.image && !maps.size;
+  $('#aspectField').hidden = poseSize || !m?.aspectRatios.length;
+  $('#resolutionField').hidden = poseSize || !m?.resolutions.length;
+  if (poseSize) showCustomRes(false);
+  renderSizeAdvice();
   renderBackground(); // in your inputs, so it follows the picked workflow even when there is none
   renderBatch();
   renderRole(); // Picture labels and role choices follow the picked workflow.
@@ -13210,9 +13265,10 @@ async function continueFrom(it, { animate, character = false }) {
 
 // Between steps: you pick which renders go on, the Brain picks the best one, or every render goes on.
 const GATES = ['pick', 'brain', 'auto'];
-const USE_LABEL = { animate: 'first frame', reference: 'reference', recreate: 'recreate', character: 'character' };
+const USE_LABEL = { animate: 'first frame', reference: 'reference', recreate: 'recreate', character: 'character', pose: 'pose guide' };
+const IMAGE_ROLES = Object.keys(USE_LABEL);
 // How a Then step's model can use the image of the step before: first frame first on video models.
-const chainUses = m => (m?.imageRoles?.length ? withRecreate(m, m.imageRoles) : m?.kind === 'video' ? ['animate', 'reference', 'recreate'] : ['reference', 'recreate']);
+const chainUses = m => (m?.kind === 'video' && !m.imageRoles?.length ? ['animate', 'reference', 'recreate'] : rolesFor(m));
 const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v)) || lo));
 const outputNoun = (m, n) => `${n} ${m?.kind === 'video' ? (n === 1 ? 'video' : 'videos') : (n === 1 ? 'still' : 'stills')}`;
 
@@ -13392,8 +13448,8 @@ function stepCardHtml(st, i, warn) {
           <label class="dial"><span>Model</span><select data-f="modelId">${models.map(x => `<option value="${esc(x.id)}"${x.id === st.modelId ? ' selected' : ''}>${kindIcon(x.kind)} ${esc(x.name)}</option>`).join('')}</select></label>
           <label class="dial"><span>Use the image as</span><select data-f="use">${uses.map(u => `<option value="${u}"${u === st.use ? ' selected' : ''}>${USE_LABEL[u]}</option>`).join('')}</select></label>
         </div>
-        <label class="dial"><span>${st.use === 'animate' ? 'What happens' : st.use === 'character' ? 'Where, and from what angle' : 'What changes'} <small class="cc-opt">optional</small></span>
-          <textarea data-f="direction" rows="2" spellcheck="true" placeholder="${st.use === 'animate' ? 'e.g. she takes a sip and laughs, slow push-in. Empty = the AI picks fitting motion' : st.use === 'character' ? 'e.g. on a rooftop at sunset, low angle. The moves come from the motion video in your inputs' : 'e.g. make it night, add rain. Empty = keep it as is'}">${esc(st.direction)}</textarea></label>
+        <label class="dial"><span>${st.use === 'animate' ? 'What happens' : st.use === 'character' ? 'Where, and from what angle' : st.use === 'pose' ? 'Who, wearing what, and where' : 'What changes'} <small class="cc-opt">optional</small></span>
+          <textarea data-f="direction" rows="2" spellcheck="true" placeholder="${st.use === 'animate' ? 'e.g. she takes a sip and laughs, slow push-in. Empty = the AI picks fitting motion' : st.use === 'character' ? 'e.g. on a rooftop at sunset, low angle. The moves come from the motion video in your inputs' : st.use === 'pose' ? 'The previous step must give a pose figure on black. Try a dancer in blue on a stage.' : 'e.g. make it night, add rain. Empty = keep it as is'}">${esc(st.direction)}</textarea></label>
         <div class="dial"><span>Workflow</span>
           <div class="cc-wf">
             <select data-f="workflowId" aria-label="Workflow for this step"><option value="">— pick a workflow —</option>${flows.map(f => `<option value="${esc(f.id)}"${f.id === st.workflowId ? ' selected' : ''}${f.maps.image ? '' : ' disabled'}>${esc(f.name)}${f.maps.image ? '' : ' (no image input)'}</option>`).join('')}</select>
@@ -14928,7 +14984,7 @@ const TOOLS = [
   T('set_model', 'Pick the target model on Create.', { model: S('Model name, e.g. "LTX 2.3"') }, ['model']),
   T('set_theme', 'Write Your idea: what the shot shows, or what happens (when animating an image).', { text: S('The theme') }, ['text']),
   T('set_dials', 'Set size and variations dials. Only the ones given change.', { aspect: S('e.g. "16:9", "9:16"'), resolution: S('One of the model\'s, e.g. "1920×1080", or any W×H of your own'), duration: S('Video only: seconds, 1 to 20, e.g. "6s"'), length: E(['short', 'medium', 'long'], 'Prompt length'), takes: I('How many versions to write, 1–4'), temperature: N('0 = precise … 2 = wild'), look: S('How the camera and light feel (Choose a look, below the image inputs): "brain picks" suits them to the theme, "no look" adds none of the Brain\'s own, one of the built-in looks (' + Object.keys(BUILTIN_LOOKS).filter(v => v && v !== 'none' && !ADULT_LOOKS.has(v)).map(lookPlain).join(', ') + '), an adult look when the user has switched those on (get_state lists them then), or the name of a look the user made (get_state lists them)'), batch: S('What Generate runs: the name of a saved batch, "all" (every batch, one after another) or "off"') }),
-  T('set_image_role', 'How the image in your inputs is used.', { role: E(['reference', 'recreate', 'animate', 'character'], 'animate = first frame of a video (video models only); character = the character a motion video animates (character-animation models like Wan Animate 2 only)') }, ['role']),
+  T('set_image_role', 'How the image in your inputs is used.', { role: E(IMAGE_ROLES, 'Animate starts a video. Character keeps a person or animates them. Pose uses a pose figure on black to set the body position.') }, ['role']),
   T('clear_image', 'Remove the image from your inputs.'),
   T('use_motion_video', 'Set the motion video in your inputs for a character-animation model (Wan Animate 2): the character copies its moves. From a folder (list_folder lists videos too), or a video render (take and render; or the one in the lightbox when neither is given). Switches to that model if needed.', { folder: S('The folder, as list_folder took it'), file: S('The video file name, from list_folder'), take: I('Take number of a video render'), render: I('1 = newest render of that take') }),
   T('clear_motion_video', 'Remove the motion video from your inputs.'),
@@ -14956,15 +15012,15 @@ const TOOLS = [
   T('refine_take', 'Change a take with an instruction, e.g. "golden hour" or "shorter".', { take: I('Take number, starting at 1'), instruction: S('What to change') }, ['take', 'instruction']),
   T('render', 'Render takes with ComfyUI and wait for the result.', { take: I('Take number; leave out to render every take'), count: I('Renders per take, 1–50; default 1') }),
   T('animate_render', 'Make a still render the first frame of a video: switches to the video model and attaches the still. Then use set_theme for what happens, and generate.', { take: I('Take number; default 1'), render: I('1 = newest render of that take') }),
-  T('use_render_as_image', 'Put a still render in your inputs for the next prompt: as the first frame of a video (animate), the character (Wan Animate 2), or a reference / recreate image. Default: the render in the lightbox, else take 1\'s newest.', {
-    use: E(['animate', 'character', 'reference', 'recreate'], 'How the next prompt uses it'),
+  T('use_render_as_image', 'Put a still render in your inputs for the next prompt: as the first frame of a video (animate), the character (Wan Animate 2), a pose guide (a figure on black), or a reference / recreate image. Default: the render in the lightbox, else take 1\'s newest.', {
+    use: E(IMAGE_ROLES, 'How the next prompt uses it'),
     take: I('Take number on screen'),
     render: I('1 = newest render of that take'),
     render_id: S('A render\'s id from look_at, for one that isn\'t on screen (Your renders, Library)'),
     model: S('The model to use it with, e.g. the video model to animate with; default: the last video model for animate, else the one on Create'),
   }, ['use']),
   T('build_chain', 'Set the steps after step 1 in Chains (replaces any there). Each step continues from the renders of the step before.', {
-    steps: { type: 'array', description: 'The Then steps, in order', items: { type: 'object', properties: { model: S('Model name'), use: E(['animate', 'reference', 'recreate', 'character'], 'How it uses the image; animate = first frame; character = Wan Animate 2 (uses the motion video in your inputs)'), what_happens: S('Optional direction'), workflow: S('Optional workflow name'), takes: I('1–4'), renders: I('1–4'), duration: S('Video only: seconds, 1 to 20, e.g. "6s"'), gate: E(['pick', 'brain', 'auto'], 'pick = wait for the user to choose renders; brain = you (the Brain) pick the best render and only it goes on; auto = all go on') }, required: ['model'] } },
+    steps: { type: 'array', description: 'The Then steps, in order', items: { type: 'object', properties: { model: S('Model name'), use: E(IMAGE_ROLES, 'Animate starts a video. Character keeps a person or animates them. Pose requires a pose figure on black from the previous step.'), what_happens: S('Optional direction'), workflow: S('Optional workflow name'), takes: I('1–4'), renders: I('1–4'), duration: S('Video only: seconds, 1 to 20, e.g. "6s"'), gate: E(['pick', 'brain', 'auto'], 'pick = wait for the user to choose renders; brain = you (the Brain) pick the best render and only it goes on; auto = all go on') }, required: ['model'] } },
   }, ['steps']),
   T('clear_chain', 'Remove every following step from Chains, back to a single step.'),
   T('load_chain', 'Load a saved chain by name.', { name: S('Chain name') }, ['name']),
@@ -14996,7 +15052,7 @@ const TOOLS = [
     for: S('What it\'s for, or what makes one the best, e.g. "a stranger sits down next to her: room beside her, moody light"'),
     from: E(['job', 'this_run', 'this_session', 'on_screen', 'gallery'], 'Which renders: in a job, the job\'s (default) or only this run\'s; else this session\'s (default), the takes on screen, or the newest in the Library'),
     kind: E(['any', 'image', 'video'], 'Only stills or only videos (default any; then other than nothing takes stills)'),
-    then: E(['nothing', 'animate', 'character', 'reference', 'recreate'], 'What to do with the winner: nothing (default, just say which), or put it in your inputs that way'),
+    then: E(['nothing', ...IMAGE_ROLES], 'What to do with the winner: nothing (default, just say which), or put it in your inputs that way'),
     rate: I('Only when the user asked for the winner to be rated: 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent, 4 💎 REALLY Excellent (never lowers a rating it has). Never rate on your own'),
     model: S('The model for the next step, e.g. the video model to animate with'),
   }, ['for']),
@@ -15422,7 +15478,7 @@ async function useRenderAs(it, use, model) {
   } else if (use === 'character' && (m ? m.motionVideo : currentModel()?.motionVideo || !rolesFor(currentModel()).includes('character'))) {
     if (m && m.id !== state.modelId) selectModel(m.id);
     await continueFrom(it, { animate: false, character: true });
-  } else { // the picture is the person to keep (Krea 2 Character, MiniMax H3 Reference), or a reference or recreate
+  } else { // the picture is the person to keep (Krea 2 Character, MiniMax H3 Reference), a pose guide, a reference or a picture to recreate
     if (m && m.id !== state.modelId) selectModel(m.id);
     await continueFrom(it, { animate: false });
     TOOL_IMPL.set_image_role({ role: use });
@@ -16318,7 +16374,7 @@ const TOOL_IMPL = {
     return { summary: `${flow.name}: ${done.join(', ')}`, now: updated.settings };
   },
   use_render_as_image: async ({ use, model, ...which }) => {
-    if (!['animate', 'character', 'reference', 'recreate'].includes(use)) throw new Error('Say how to use it: animate, character, reference or recreate.');
+    if (!IMAGE_ROLES.includes(use)) throw new Error('Choose animate, character, reference, recreate or pose.');
     const it = await findRender(which);
     return { summary: `Step 3 → the render as ${await useRenderAs(it, use, model)}` };
   },

@@ -1094,6 +1094,12 @@ esac
     eq(await value('#resolution'), '1216×832', 'resolution matches the aspect');
     assert(await visible('#aspectNote'), '"from image" note');
     await toastText('aspect set to 3:2');
+    await click('.model-card[data-id="moss-image-pose"]');
+    eq(await text('#imageStepTitle'), 'Pose', 'the picture is a pose guide');
+    assert(!(await visible('#roleBlock')), 'a pose has no role to pick');
+    assert(await visible('#roleHint') && (await text('#roleHint')).includes('picture sets the body position'), 'explains the pose under the picture');
+    await click('.model-card[data-id="krea2-raw"]');
+    assert(await visible('#roleBlock') && !(await text('#roleHint')).includes('body position'), 'the ordinary image roles return');
     await click('.model-card[data-id="ltx-2-3"]');
     // A video's first frame sets its shape: no LTX preset fits 1.6, so it gets the image's own ratio.
     eq(await value('#aspect'), '8:5', 'LTX takes the image\'s own ratio');
@@ -7986,7 +7992,7 @@ esac
     await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE', headers: { Origin: APP } });
 
     // Every built-in model comes with its workflows, each added by itself, next to the ones you have.
-    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'qwen-image-edit', 'nemotron-image', 'moss-image', 'dirty-moss']) {
+    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'qwen-image-edit', 'nemotron-image', 'moss-image', 'moss-image-pose', 'dirty-moss']) {
       assert((await fs.readdir(path.join(dir, id)).catch(() => [])).length, `${id} ships with a workflow`);
     }
     const startersFile = path.join(dataDir, 'starters.json');
@@ -9571,6 +9577,10 @@ esac
         assert(body.includes('6 steps and CFG 1'), 'the guide gives a quality baseline');
         assert(body.includes('16 megapixels'), 'the guide says small sizes are drawn big and shrunk');
         assert(!(await text('#resolution')).includes('Small preview'), 'a small size is not called a preview: it is drawn big and shrunk');
+      }
+      if (flow.modelId === 'moss-image-pose') {
+        assert(body.includes('Picture 1 · Pose') && body.includes('size of the pose picture'), 'the pose sets the size');
+        assert(await js('["aspectField", "resolutionField", "pictureOptions"].every(id => document.getElementById(id).hidden)'), 'no size or repaint controls on a pose');
       }
       if (flow.source === 'upload') assert(body.includes('Fabric swatch') && body.includes('Use the pattern on this fabric.'), 'custom labels and instructions are preserved');
       if (flow.source.includes('into-your-picture')) assert(body.includes('Picture 1 · Place') && body.includes('Picture 2 · Person') && body.includes('Surprise me'), 'the place and the person have distinct instructions');

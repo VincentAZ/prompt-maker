@@ -55,6 +55,24 @@ test.after(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
+test('MOSS Image Pose installs one starter and offers the three shared downloads plus its pose LoRA', async () => {
+  const model = await api('/api/models/moss-image-pose');
+  assert.equal(model.builtin, true);
+  assert.deepEqual(model.imageRoles, ['pose']);
+  const flows = (await (await fetch(`${APP}/api/workflows`)).json()).filter(f => f.modelId === model.id);
+  assert.deepEqual(flows.map(f => f.source), ['starter:moss-image-pose/pose.json']);
+  assert.equal(flows[0].maps.image, true);
+  assert.equal(flows[0].maps.size, false);
+  assert.deepEqual(flows[0].imageSlots.map(s => [s.label, s.optional]), [['Pose', false]]);
+  const files = (await api('/api/models/files')).models.find(m => m.id === model.id).files;
+  const base = JSON.parse(await fs.readFile(path.join(ROOT, 'workflows/moss-image/text-to-image.json'), 'utf8'));
+  const lora = 'moss_image_sft_pose_control_lora.safetensors';
+  assert.deepEqual(files.map(({ file, url, folder }) => ({ name: file, url, directory: folder })), [
+    ...base.models, { name: lora, url: `https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora/resolve/main/${lora}`, directory: 'loras' },
+  ]);
+  assert(files.every(f => f.download && f.have === false && !f.added));
+});
+
 test('a newer version on Civitai is offered once, with the file of the kind you have; ✨ Set it up copies the workflows and downloads it', async () => {
   // Named after the file each one loads, the newest version first: that is the one the model starts with.
   assert.deepEqual((await flowsOf()).map(f => f.name), ['Dirty-Moss · V2 8-bit: text to image', 'Dirty-Moss · V2 Full: text to image', 'Dirty-Moss · V1 8-bit: text to image', 'Dirty-Moss · V1 Full: text to image']);

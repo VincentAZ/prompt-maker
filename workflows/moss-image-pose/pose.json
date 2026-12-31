@@ -1,0 +1,223 @@
+{
+  "format": "prompt-maker-workflow",
+  "name": "MOSS Image Pose",
+  "note": "The pose picture sets the body position and the size of the finished picture. Your words set the person, clothes and scene. Uses MOSS Image 8-bit with the pose LoRA at full strength, 30 steps, CFG 4, Euler and the simple schedule. Needs ComfyUI’s built-in TextEncodeMOSSImageEdit node.",
+  "prompt": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "moss_image_sft_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae_small.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "example.png"
+      },
+      "_meta": {
+        "title": "Pose"
+      }
+    },
+    "5": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "4",
+          0
+        ]
+      }
+    },
+    "6": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": [
+          "5",
+          0
+        ],
+        "height": [
+          "5",
+          1
+        ],
+        "batch_size": 1
+      }
+    },
+    "7": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "lora_name": "moss_image_sft_pose_control_lora.safetensors",
+        "strength_model": 1
+      }
+    },
+    "8": {
+      "class_type": "TextEncodeMOSSImageEdit",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "prompt": "",
+        "edit_format": "ai-toolkit",
+        "image_strength": 1,
+        "images.image_0": [
+          "4",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Positive Prompt"
+      }
+    },
+    "9": {
+      "class_type": "TextEncodeMOSSImageEdit",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "prompt": "",
+        "edit_format": "ai-toolkit",
+        "image_strength": 1,
+        "images.image_0": [
+          "4",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      },
+      "_meta": {
+        "title": "Negative Prompt"
+      }
+    },
+    "10": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "7",
+          0
+        ],
+        "positive": [
+          "8",
+          0
+        ],
+        "negative": [
+          "9",
+          0
+        ],
+        "latent_image": [
+          "6",
+          0
+        ],
+        "seed": 0,
+        "steps": 30,
+        "cfg": 4,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1
+      }
+    },
+    "11": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "10",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "12": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "11",
+          0
+        ],
+        "filename_prefix": "PromptMaker/moss_image_pose"
+      }
+    }
+  },
+  "mapping": {
+    "prompt": [
+      {
+        "node": "8",
+        "input": "prompt"
+      }
+    ],
+    "image": {
+      "node": "4",
+      "input": "image"
+    },
+    "images": [
+      {
+        "node": "4",
+        "input": "image",
+        "label": "Pose",
+        "hint": "Send the figure from Pose to set the body position and the size of the picture.",
+        "optional": false
+      }
+    ],
+    "seed": [
+      {
+        "node": "10",
+        "input": "seed"
+      }
+    ]
+  },
+  "options": {
+    "snap": 16,
+    "frameRule": "exact",
+    "fps": 24,
+    "randomizeSeed": true,
+    "seedMode": "random"
+  },
+  "models": [
+    {
+      "name": "moss_image_sft_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors",
+      "directory": "diffusion_models"
+    },
+    {
+      "name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_w4a8_gptq.safetensors",
+      "directory": "text_encoders"
+    },
+    {
+      "name": "flux2-vae_small.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+      "directory": "vae"
+    },
+    {
+      "name": "moss_image_sft_pose_control_lora.safetensors",
+      "url": "https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora/resolve/main/moss_image_sft_pose_control_lora.safetensors",
+      "directory": "loras"
+    }
+  ]
+}

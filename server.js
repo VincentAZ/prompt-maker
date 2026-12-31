@@ -2769,6 +2769,8 @@ async function route(req, res) {
   }
   if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, await store.getSketches());
   if (p === '/api/sketches' && m === 'PUT') return sendJson(res, 200, await store.saveSketches(await readBody(req)));
+  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, await store.getPoses());
+  if (p === '/api/poses' && m === 'PUT') return sendJson(res, 200, await store.savePoses(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);
     return sendJson(res, 200, { file: await store.saveImage(body.image) });

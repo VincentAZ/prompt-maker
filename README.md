@@ -47,6 +47,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 ## What you get
 
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
+- **[Pose](docs/guide.md#pose) a figure.** Drag hands, feet, knees and hips, turn your view, and send the pose to Create: MOSS Image Pose makes a picture of someone standing, sitting or moving that way.
 - **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
@@ -66,6 +67,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.109.0 — Pose a figure.** The new **Pose** tab has a figure you pose by dragging: a hand or a foot and the elbow or knee follows, the hips to sit or crouch, the background to look from another side. Start from Standing, Sitting, Legs crossed, Kneeling, Walking, Reaching, Hands on hips or Waving. **Use on Create** sends it to the new **MOSS Image Pose** model, which makes a picture of someone in that pose; you say who, wearing what, and where. Your poses are kept, to open again or copy. [Pose](docs/guide.md#pose).
 
 **1.108.0 — Sketch what goes where.** The new **Sketch** tab is a sheet of paper in the shape you pick. Draw with a pen, drag boxes, ovals, triangles, lines and arrows onto it, label them (*window*, *dog*) and add text, then **Use on Create** puts the sketch in **Add an image** as a reference. Your sketches are kept, to open again, copy or download. [Sketch](docs/guide.md#sketch).
 
@@ -287,7 +290,7 @@ Once the app and your models are installed you can unplug the internet and keep 
 
 You need a computer with a good graphics card. Linux is where it's tested every day. The Windows installer and launcher have been tried on one Windows 11 PC so far; if something doesn't work there, please tell us.
 
-Nineteen models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows, and a **Fast** one), **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only), **MOSS Image**, OpenMOSS's picture model for words on a picture in English or Chinese, and **Dirty-Moss**, its fine-tune for photos that look taken. [Add your own](docs/guide.md#adding-or-updating-a-model).
+Twenty models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows, and a **Fast** one), **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only), **MOSS Image**, OpenMOSS's picture model for words on a picture in English or Chinese, **MOSS Image Pose**, which puts a person in the pose you set in the Pose tab, and **Dirty-Moss**, its fine-tune for photos that look taken. [Add your own](docs/guide.md#adding-or-updating-a-model).
 
 ## More
 
