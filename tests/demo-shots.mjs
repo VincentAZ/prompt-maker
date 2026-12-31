@@ -76,7 +76,7 @@ await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(history, null
 const env = { ...process.env, HOME: path.join(BASE, 'home'), XDG_CONFIG_HOME: path.join(BASE, 'home/.config'), XDG_DATA_HOME: path.join(BASE, 'home/.local/share'), SYSTEMCTL_BIN: '/bin/true', LMS_BIN: path.join(BASE, 'home/.lmstudio/bin/lms'), PM_RAM_DIR: path.join(BASE, 'ram'), PM_CIVITAI_API: `http://127.0.0.1:${COMFY}` }; // (no lms there: LM Studio counts as not on the computer, for the lms-setup shot)
 const servers = [];
 const startApp = (port, data) => new Promise((resolve, reject) => {
-  const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...env, PORT: String(port), PROMPT_MAKER_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...env, PORT: String(port), PROMPT_MAKER_ELEVENLABS: process.env.PROMPT_MAKER_ELEVENLABS || 'http://127.0.0.1:9', PROMPT_MAKER_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'] });
   servers.push(p);
   let log = '';
   p.stdout.on('data', d => { log += d; if (log.includes('running at')) resolve(); });

@@ -27,7 +27,7 @@ if (child) {
   const local = part => path.join(sandbox, part);
   for (const dir of ['home', 'data']) fs.mkdirSync(local(dir));
   Object.assign(process.env, {
-    PROMPT_MAKER_DATA: local('data'), HOME: local('home'), USERPROFILE: local('home'),
+    PROMPT_MAKER_ELEVENLABS: 'http://127.0.0.1:9', PROMPT_MAKER_DATA: local('data'), HOME: local('home'), USERPROFILE: local('home'),
     XDG_CONFIG_HOME: local('config'), XDG_DATA_HOME: local('share'), XDG_CACHE_HOME: local('cache'),
     APPDATA: local('roaming'), LOCALAPPDATA: local('local'),
     PM_RAM_DIR: local('ram'), PM_DESKTOP_DIR: local('desktop'),

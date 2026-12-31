@@ -170,6 +170,22 @@ function assistantTurn(body) {
         { text: 'I pressed OK for you.' },
       ];
     })()
+    // It presses a button that costs credits, on the sound page; and a paid voice says a line at Generate.
+    : /say it on the sound page/.test(said) ? [
+      { calls: [['see_screen', { find: 'say' }]] },
+      { calls: [['press', { control: Number([...results.matchAll(/\[(\d+)\] button “Say it”/g)].at(-1)?.[1]) }]] },
+      { text: results.includes('"declined":true') ? 'Okay, nothing was made.' : results.includes('Pressed “Say it”') ? 'It is being made.' : `That failed: ${results.slice(-300)}` },
+    ]
+    : /what is on the key dialog/.test(said) ? [{ calls: [['see_screen', {}]] }, { text: `I see: ${results.slice(-600)}` }]
+    : /george says it/.test(said) ? [
+      { calls: [['set_line', { text: 'Come in, please.', voice: 'george' }]] },
+      { calls: [['generate', { takes: 1 }]] },
+      { text: results.includes('said no to paying') ? 'Okay, George stays silent.' : results.includes('Wrote 1 take') ? 'George says it.' : `That failed: ${results.slice(-300)}` },
+    ]
+    : /two lines for george/.test(said) ? [
+      { calls: [['start_job', { title: 'Two lines', runs: [1, 2].map(i => ({ label: `Line ${i}`, steps: [{ tool: 'set_theme', args: { text: 'a door opens' } }, { tool: 'generate', args: { takes: 1, seconds: 5 } }] })) }]] },
+      { text: results.includes('Started the job') ? 'The job is on.' : results.includes('said no to a job') ? 'No job then.' : `That failed: ${results.slice(-300)}` },
+    ]
     // It tries to reset an edited playbook by pressing the button twice (the second press answers its "Sure?").
     : /reset the playbook yourself/.test(said) ? (() => {
       const n = Number([...results.matchAll(/\[(\d+)\] button “↺ Reset to built-in”/g)].at(-1)?.[1]);

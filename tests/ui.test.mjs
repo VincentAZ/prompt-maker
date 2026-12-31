@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
 import { startMock, addModel } from './mock-lmstudio.mjs';
+import { startMockElevenLabs } from './mock-elevenlabs.mjs';
 import { startMockComfy, SAVED_WORKFLOW, OBJECT_INFO, MODEL_BYTES, modelBytesNow, CIVITAI_KEY, civitaiBytes } from './mock-comfyui.mjs';
 import { convertUiWorkflow, pruneToOutputs } from '../lib/comfy-convert.js';
 import * as wfLib from '../lib/workflows.js';
@@ -22,6 +23,7 @@ const APP_PORT = Number(process.env.APP_PORT) || 5399;
 const MOCK_PORT = Number(process.env.MOCK_PORT) || 12399;
 const CDP_PORT = Number(process.env.CDP_PORT) || 9333;
 const COMFY_PORT = Number(process.env.COMFY_PORT) || 12488;
+const EL_PORT = MOCK_PORT + 11; // the stand-in for ElevenLabs: a test never reaches the real one
 const APP = `http://127.0.0.1:${APP_PORT}`;
 const OUT = process.env.SHOTS || path.join(os.tmpdir(), 'prompt-maker-ui');
 const FILTER = process.argv[2] || '';
@@ -305,6 +307,15 @@ async function goto(url) {
   await waitFor('document.documentElement.dataset.ready === "1"', 'app boot', 10000);
 }
 
+// MiniMax H3's own workflow takes a sound file (a spoken line). An earlier test may have given it another: add the starter.
+async function h3WithSound() {
+  if (!(await (await fetch(`${APP}/api/workflows`)).json()).some(f => f.modelId === 'minimax-h3' && f.maps.audio)) {
+    const prep = await (await fetch(`${APP}/api/workflows/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ starter: 'minimax-h3/image-to-video.json' }) })).json();
+    await fetch(`${APP}/api/workflows`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modelId: 'minimax-h3', name: prep.name, source: prep.source, prompt: prep.prompt, mapping: prep.mapping, options: prep.options, models: prep.models }) });
+    await goto(`${APP}/#create`);
+  }
+}
+
 // 🗑 Recently deleted, emptied the way "Delete all of these for good" does.
 async function emptyDeleted() {
   await sleep(800); // (what Create just let go of is told to the server a moment later)
@@ -468,6 +479,8 @@ esac
     p.on('close', code => resolve(code === 0 ? fs.readFile(out) : null));
   });
   await comfy.start();
+  const eleven = startMockElevenLabs(EL_PORT);
+  await eleven.start();
   const apiWorkflowFile = path.join(tmp, 'mock-api.json');
   const turbo = pruneToOutputs(convertUiWorkflow(SAVED_WORKFLOW, OBJECT_INFO), OBJECT_INFO);
   turbo['3'].inputs.cfg = 1; // a distilled/turbo-style workflow: CFG must stay 1
@@ -577,7 +590,7 @@ esac
   // The studio under test gets a home folder of its own: 📁 Save to… and the folder choosers start there, never in yours.
   const testHome = path.join(tmp, 'studio-home');
   await fs.mkdir(testHome, { recursive: true });
-  const appEnv = { ...process.env, HOME: testHome, USERPROFILE: testHome, PORT: String(APP_PORT), PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
+  const appEnv = { ...process.env, HOME: testHome, USERPROFILE: testHome, PORT: String(APP_PORT), PROMPT_MAKER_ELEVENLABS: `http://127.0.0.1:${EL_PORT}`, PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
   let app = null;
   let appLog = '';
   // The app server (started again by the test of a restart mid-render; its log is kept across starts).
@@ -8319,7 +8332,7 @@ esac
     await click('.tabs button[data-view="voices"]');
     await waitFor('document.querySelector("#view-voices").classList.contains("active") && !document.querySelector("#voiceSetup").hidden', 'the Voices page, not set up yet');
     assert((await text('#voiceSetup')).includes('GB'), 'says how much it downloads');
-    assert(await js('document.querySelector("#voiceNew").hidden && document.querySelector("#voiceListCard").hidden'), 'nothing to make voices with yet');
+    assert(await js('document.querySelector("#voiceNew").hidden') && await visible('#voiceEmpty'), 'nothing to make voices with yet');
     await shot('voices-setup');
     await click('#voiceInstall');
     await waitFor('!document.querySelector("#voiceProgress").hidden || document.querySelector("#voiceSetup").hidden', 'a progress bar (or already done)');
@@ -8368,15 +8381,19 @@ esac
     await toastText('Kept the voice “Narrator”');
     eq(await count('#voiceList li'), 2, 'two voices');
 
-    // Say a line in it.
+    // Use it: Speech opens with that voice. What it says is kept under Your sounds.
     await click('#voiceList li [data-act="say"]');
-    await toastText('Type a line to say first');
-    await type('#vTry', 'Every frame, generated. Nothing ever left my computer.');
-    await click('#voiceList li [data-act="say"]');
-    await waitFor('!!document.querySelector("#voiceList li audio")', 'the line plays in the list', 10000);
-    assert((await text('#voiceList li .vl-said')).includes('Every frame') && /\d+(\.\d+)?s/.test(await text('#voiceList li .vl-said')), 'with the words and how long it is');
+    await waitFor('!document.querySelector("#sndSpeech").hidden && document.querySelector("#spVoice").selectedOptions[0].text === "Jess"', 'Speech, with this voice');
+    assert((await text('#sndSpeech [data-cost]')).includes('Free'), 'it says that it is free');
+    await click('#sndSpeech [type=submit]');
+    await toastText('Write what it should say first');
+    await type('#spText', 'Every frame, generated. Nothing ever left my computer.');
+    await click('#sndSpeech [type=submit]');
+    await waitFor('document.querySelectorAll("#sndGroups .snd-take").length === 1', 'the line is among Your sounds', 10000);
+    assert((await text('#sndGroups .snd-name')).includes('Every frame') && (await text('#sndGroups .snd-name')).includes('Jess') && (await text('#sndGroups .snd-name')).includes('made here'), 'with its words, its voice and where it was made');
+    await click('[data-snd="voices"]');
     await click('#voiceList li [data-act="sample"]');
-    assert((await text('#voiceList li .vl-said')).includes('out near the lake'), 'the sample again');
+    assert((await text('#voiceList li .vl-said')).includes('out near the lake'), 'the sample of the voice');
     await shot('voices');
 
     const played = await js('window.__voicePlays.length');
@@ -8401,21 +8418,230 @@ esac
     await click('.tabs button[data-view="create"]');
   });
 
+  await test('voices and sound: ElevenLabs connected, a voice found, takes made and compared, effects, music, nothing paid by surprise', async () => {
+    const asked = path => eleven.asked.filter(x => x.path.startsWith(path)), takes = () => count('#sndGroups .snd-take');
+    await click('.tabs button[data-view="voices"]');
+    await click('[data-snd="music"]');
+    await waitFor('!document.querySelector("#sndConnect").hidden', 'music asks for ElevenLabs');
+    eq(eleven.asked.length, 0, 'nothing went to ElevenLabs before a key was given');
+    await click('#sndConnect [data-el="connect"]');
+    await type('#elKey', 'wrong-key-000');
+    assert(await js('!!document.querySelector("dialog.el-connect[data-not-assistant]:modal")'), 'the assistant is kept out of the key dialog');
+    await click('.el-connect [type=submit]');
+    await waitFor('!document.querySelector(".el-connect [role=alert]").hidden', 'a wrong key is refused, in the dialog');
+    await type('#elKey', 'good-key-1234');
+    await press('Enter');
+    await toastText('ElevenLabs is connected');
+    assert((await text('#elStatus')).includes('98,800 credits left'), `the credits left are shown: ${await text('#elStatus')}`);
+    assert(!(await js('document.documentElement.outerHTML.includes("good-key") || JSON.stringify(localStorage).includes("good-key")')), 'the key is not on the page');
+
+    // Find a voice, hear it, add it.
+    await click('[data-snd="voices"]');
+    await click('[data-el="find"]');
+    await waitFor('document.querySelectorAll(".el-voice").length === 3', 'voices to pick from');
+    await type('.el-filters [name=search]', 'storyteller');
+    await waitFor('document.querySelectorAll(".el-voice").length === 1 && document.querySelector(".el-voice").textContent.includes("George")', 'found by how it sounds');
+    assert((await text('.el-voice')).includes('Costs 2× the credits'), 'a voice that costs more says so');
+    await click('.el-voice [data-hear]');
+    await waitFor('document.querySelector(".el-voice [data-hear]").textContent.includes("Stop")', 'its sample plays');
+    await click('.el-voice [data-take]');
+    await toastText('“George” is one of your voices now');
+    await click('.el-finder .icon-btn');
+    const voicesHere = await count('#voiceList li');
+    assert((await text('#voiceList li:last-child')).includes('George'), 'listed with the ones made here');
+    assert((await text('#voiceList li:last-child')).includes('ElevenLabs') && voicesHere >= 1, 'marked as ElevenLabs');
+
+    // Speech: the cost first, then two takes; the best gets a star.
+    await js('document.querySelector("#voiceList li:last-child [data-act=say]").click()');
+    await type('#spText', 'The harbor is quiet.');
+    await click('#spTags button');
+    eq(await value('#spText'), 'The harbor is quiet. [whispers] ', 'a direction goes where the cursor is');
+    await type('#spText', 'The harbor is quiet.');
+    await click('#spTakes [data-v="2"]');
+    eq(await text('#sndSpeech [data-cost]'), 'About 40 ElevenLabs credits a take, 80 in all. It takes about 1 second to say.', 'twenty characters at double the price');
+    const had = await takes();
+    assert(!(await visible('#spSpeed')), 'the most natural way has no speed, so none is offered');
+    await js('document.querySelector("#sndSpeech").requestSubmit()');
+    await sleep(350); // (a slow double click: the order is in already)
+    await js('document.querySelector("#sndSpeech").requestSubmit()');
+    await waitFor(`document.querySelectorAll("#sndGroups .snd-take").length === ${had + 2}`, 'two takes', 10000);
+    eq(asked('/v1/text-to-speech/').length, 2, 'and not four');
+    eq(await js('document.querySelector("#sndGroups .snd-group:first-child .snd-take:nth-of-type(2) [data-play]").getAttribute("aria-label")'), 'Play The harbor is quiet., take 2', 'each take has a name of its own to a screen reader');
+    await click('#sndGroups .snd-group:first-child .snd-take:nth-of-type(2) [data-star]');
+    await waitFor('document.querySelector("#sndGroups .snd-group:first-child .snd-take:nth-of-type(2) [data-star]").getAttribute("aria-pressed") === "true"', 'a star');
+    await click('#sndStars');
+    eq(await takes(), 1, 'only the best');
+    await click('#sndStars');
+    await click('#sndGroups .snd-group:first-child .snd-take [data-play]');
+    await waitFor('document.querySelector("#sndGroups .snd-take.playing")', 'it plays');
+    await shot('sounds');
+
+    // An effect, and music: refused words come back with others to use.
+    await click('[data-snd="effect"]');
+    await click('#sndEffect .chip-btn');
+    await click('#sndEffect [type=submit]');
+    await waitFor(`document.querySelectorAll("#sndGroups .snd-take").length === ${had + 3}`, 'the effect', 10000);
+    await click('[data-snd="music"]');
+    await type('#muText', 'Something like the Beatles');
+    await click('#sndMusic [type=submit]');
+    await waitFor('!!document.querySelector("[data-suggest]")', 'music that names a band is refused, with other words', 10000);
+    await click('[data-suggest]');
+    eq(await value('#muText'), 'Warm sixties guitar pop with close harmonies', 'they are put in the box');
+    // Leaving the page or reloading while one is made loses nothing.
+    await type('#muText', 'slow piano');
+    await click('#sndMusic [type=submit]');
+    await waitFor('!!document.querySelector(".snd-job.making")', 'it is being made');
+    await goto(`${APP}/#voices`);
+    eq(await value('#muText'), 'slow piano', 'the words are still there');
+    await waitFor(`document.querySelectorAll("#sndGroups .snd-take").length === ${had + 4}`, 'and the music arrives', 10000);
+    eq(asked('/v1/music').length, 2, 'ordered once');
+
+    // ■ Stop: what is on its way was paid for, so it is waited for and kept. The rest isn't made.
+    await type('#muText', 'slow strings');
+    await click('#muTakes [data-v="2"]');
+    await waitFor('!document.querySelector("#sndMusic [type=submit]").disabled', 'ready for the next');
+    await click('#sndMusic [type=submit]');
+    await waitFor('!!document.querySelector(".snd-job.making [data-stop]")', 'two are being made');
+    await js('document.querySelector(".snd-job [data-stop]").focus()');
+    await waitFor('document.querySelector(".snd-job small").textContent.startsWith("1 of 2")', 'which of how many');
+    await sleep(1200);
+    eq(await js('document.activeElement.hasAttribute("data-stop")'), true, 'the button keeps the focus while the row changes');
+    // A restart asks first: it might lose what this costs.
+    eq((await fetch(`${APP}/api/services/app/restart`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 409, 'no restart meanwhile without asking');
+    await press('Enter');
+    await waitFor('document.querySelector(".snd-job small")?.textContent.includes("finished and kept")', 'it says what Stop does');
+    await waitFor(`document.querySelectorAll("#sndGroups .snd-take").length === ${had + 5} && !document.querySelector(".snd-job")`, 'the first one is kept', 10000);
+    eq(asked('/v1/music').length, 3, 'the second was never ordered');
+    await click('#muTakes [data-v="1"]');
+
+    // A voice from a description: three to choose from, still there after a reload.
+    await click('[data-snd="voices"]');
+    await click('[data-el="design"]');
+    await type('.el-designer textarea', 'A tired old sailor, slow and warm, who has seen it all');
+    await click('.el-designer [type=submit]');
+    await waitFor('document.querySelectorAll(".el-design .el-voice").length === 3', 'three voices', 10000);
+    await goto(`${APP}/#voices`);
+    await click('[data-el="design"]');
+    await waitFor('document.querySelectorAll(".el-design .el-voice").length === 3', 'still there after a reload');
+    await type('.el-design .el-voice input', 'Sailor');
+    await click('.el-design [data-take]');
+    await toastText('“Sailor” is one of your voices now');
+    await click('.el-designer .icon-btn');
+    eq(asked('/v1/text-to-voice/design').length, 1, 'paid for once');
+
+    // The assistant asks before it presses a button that costs credits.
+    await click('[data-snd="speech"]');
+    const sailor = (await (await fetch(`${APP}/api/voice`)).json()).voices.find(v => v.name === 'Sailor');
+    await choose('#spVoice', sailor.id);
+    await type('#spText', 'Low tide at five.');
+    await click('#spTakes [data-v="1"]');
+    const spoke = asked('/v1/text-to-speech/').length;
+    if (!(await visible('#assistant'))) await click('#askBtn');
+    for (const [answer, reply] of [['no', 'nothing was made'], ['yes', 'It is being made']]) {
+      await type('#asInput', 'say it on the sound page');
+      await press('Enter');
+      await waitFor('!!document.querySelector("#asLog .as-confirm")', 'it asks you first', 15000);
+      assert((await text('#asLog .as-confirm')).includes('17 ElevenLabs credits'), `and says what it costs: ${await text('#asLog .as-confirm')}`);
+      eq(asked('/v1/text-to-speech/').length, spoke, 'nothing was ordered yet');
+      await click(`#asLog .as-confirm [data-confirm="${answer}"]`);
+      await waitFor(`document.querySelector("#asStop").hidden && [...document.querySelectorAll("#asLog .as-msg.bot")].at(-1).textContent.includes(${q(reply)})`, reply, 20000);
+    }
+    await waitFor(`document.querySelector("#sndGroups .snd-name")?.textContent.includes("Low tide")`, 'made after your yes', 10000);
+    eq(asked('/v1/text-to-speech/').length, spoke + 1, 'once');
+    await click('#asClear'); await click('#asClear'); await click('#asClose');
+    await fetch(`${APP}/api/voice/voices/${sailor.id}`, { method: 'DELETE' });
+
+    // Search, rename, change and make again, delete and bring back.
+    await type('#sndFind', 'harbor');
+    eq(await takes(), 2, 'found by the words');
+    await click('#sndGroups header .snd-menu summary');
+    await click('#sndGroups [data-rename]');
+    await type('#sndGroups .snd-name input', 'Opening line');
+    await press('Enter');
+    await waitFor('document.querySelector("#sndGroups .snd-name").textContent.includes("Opening line")', 'renamed');
+    await click('#sndGroups [data-again]');
+    await waitFor('!document.querySelector("#sndSpeech").hidden', 'Edit and make again: back in the form');
+    eq(await value('#spText'), 'The harbor is quiet.', 'with its words');
+    await click('#sndGroups .snd-take .snd-menu summary');
+    await click('#sndGroups .snd-take [data-delete]');
+    await toastText('You can bring it back');
+    eq(await takes(), 1, 'gone');
+    await click('#sndDeleted');
+    await waitFor('document.querySelector("#recentlyDeleted").open && !!document.querySelector("#recentlyDeleted .earlier-card[data-kind=sound] audio")', 'in Recently deleted, to listen to');
+    await click('#recentlyDeleted .earlier-card[data-kind=sound] .btn.primary');
+    await waitFor('document.querySelectorAll("#sndGroups .snd-take").length === 2', 'and back');
+    await js('[...document.querySelectorAll("#recentlyDeleted .earlier-card[data-kind=sound] button")].find(b => b.textContent === "Show me").click()');
+    await waitFor('!document.querySelector("#recentlyDeleted").open && document.activeElement.matches("#sndGroups [data-play]") && document.querySelector("#sndFind").value === ""', 'Show me goes to it');
+
+    // A line for a video: the assistant asks before a paid voice says it, and a line said before costs nothing.
+    await h3WithSound();
+    await goto(`${APP}/#create`);
+    await click('.model-card[data-id="minimax-h3"]');
+    await waitFor('!document.querySelector("#lineBlock").hidden', 'a video model that takes a line');
+    await type('#theme', 'a door opens');
+    if (!(await visible('#assistant'))) await click('#askBtn');
+    const before = asked('/v1/text-to-speech/').length;
+    for (const [answer, reply] of [['no', 'stays silent'], ['yes', 'George says it.'], [null, 'George says it.']]) {
+      await type('#asInput', 'george says it');
+      await press('Enter');
+      if (answer) {
+        await waitFor('!!document.querySelector("#asLog .as-confirm")', 'it asks you first', 15000);
+        assert((await text('#asLog .as-confirm')).includes('Come in, please.') && (await text('#asLog .as-confirm')).includes('ElevenLabs credits'), `the line and its cost: ${await text('#asLog .as-confirm')}`);
+        await click(`#asLog .as-confirm [data-confirm="${answer}"]`);
+      }
+      await waitFor(`document.querySelector("#asStop").hidden && [...document.querySelectorAll("#asLog .as-msg.bot")].at(-1).textContent.includes(${q(reply)})`, reply, 30000);
+      eq(asked('/v1/text-to-speech/').length, before + Number(answer !== 'no'), answer ? `ordered after “${answer}”` : 'the same line again is free');
+    }
+    await waitFor('document.querySelector("#lineHint").textContent.includes("it costs nothing")', 'Create says so too');
+    await openPanel('create-line');
+    await type('#lineText', 'Something else entirely.');
+    assert(/About \d+ ElevenLabs credits/.test(await text('#lineHint')), `and what a new line costs: ${await text('#lineHint')}`);
+    // A job with lines asks before it starts, once, and then goes on by itself.
+    for (const [answer, reply] of [['no', 'No job then.'], ['yes', 'The job is on.']]) {
+      await type('#asInput', 'two lines for george');
+      await press('Enter');
+      await waitFor('!!document.querySelector("#asLog .as-confirm")', 'it asks before the job starts', 15000).catch(async err => { throw new Error(`${err.message}: ${(await text('#asLog')).slice(-900)}`); });
+      assert((await text('#asLog .as-confirm')).includes('Go ahead for the whole job?'), await text('#asLog .as-confirm'));
+      await click(`#asLog .as-confirm [data-confirm="${answer}"]`);
+      await waitFor(`[...document.querySelectorAll("#asLog .as-msg.bot")].at(-1).textContent.includes(${q(reply)})`, reply, 30000);
+      if (answer === 'no') eq((await (await fetch(`${APP}/api/jobs`)).json()).filter(j => j.title === 'Two lines').length, 0, 'no job was made');
+    }
+    const job = async () => (await (await fetch(`${APP}/api/jobs`)).json()).find(j => j.title === 'Two lines');
+    for (let i = 0; i < 150 && (await job())?.status !== 'done'; i++) await sleep(200);
+    eq(`${(await job()).status} ${(await job()).units.map(u => u.status + (u.error ? ` (${u.error})` : ''))}`, 'done done,done', 'it ran to its end');
+    eq(asked('/v1/text-to-speech/').length, before + 2, 'the line is paid for once, without another question');
+    await fetch(`${APP}/api/jobs/${(await job()).id}`, { method: 'DELETE' });
+    await click('#asClear'); await click('#asClear'); await click('#asClose');
+    await js('document.querySelector("#lineClear").click()');
+    await click('.model-card[data-id="krea2-raw"]');
+    for (const e of (await (await fetch(`${APP}/api/history`)).json()).filter(x => x.theme === 'a door opens')) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE' });
+    await click('.tabs button[data-view="voices"]');
+
+    // On Create a voice that costs credits says so, and is never picked by itself. Then all is put back.
+    const list = (await (await fetch(`${APP}/api/voice`)).json()).voices, george = list.find(v => v.name === 'George');
+    await fetch(`${APP}/api/voice/voices/${george.id}`, { method: 'DELETE' });
+    for (const s of (await (await fetch(`${APP}/api/sounds`)).json()).sounds) await fetch(`${APP}/api/sounds/${s.id}`, { method: 'DELETE' });
+    await emptyDeleted();
+    await click('#elStatus summary');
+    await click('#elStatus [data-el="disconnect"]');
+    await click('#elStatus [data-el="disconnect"]');
+    await toastText('Disconnected');
+    assert(!(await fileExists(path.join(dataDir, 'elevenlabs.json'))), 'the key is gone');
+    await js('localStorage.removeItem("pm.sound")');
+    await goto(`${APP}/#create`);
+  });
+
   await test('🎙 a line in step 3: said in a kept voice at Generate, the video\'s soundtrack at Render, saved and put back', async () => {
     const narrator = (await (await fetch(`${APP}/api/voice`)).json()).voices.find(v => v.name === 'Narrator');
     await click('.tabs button[data-view="create"]');
     await click('.model-card[data-id="krea2-raw"]');
     assert(await js('document.querySelector("#lineBlock").hidden'), 'no line on an image model');
-    // MiniMax H3's own workflow takes a sound file (the line). An earlier test may have given it another: add the starter.
-    if (!(await (await fetch(`${APP}/api/workflows`)).json()).some(f => f.modelId === 'minimax-h3' && f.maps.audio)) {
-      const prep = await (await fetch(`${APP}/api/workflows/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ starter: 'minimax-h3/image-to-video.json' }) })).json();
-      await fetch(`${APP}/api/workflows`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modelId: 'minimax-h3', name: prep.name, source: prep.source, prompt: prep.prompt, mapping: prep.mapping, options: prep.options, models: prep.models }) });
-      await goto(`${APP}/#create`);
-    }
+    await h3WithSound();
     await click('.model-card[data-id="minimax-h3"]');
     const h3 = (await (await fetch(`${APP}/api/workflows`)).json()).find(f => f.modelId === 'minimax-h3' && f.maps.audio);
     await choose('#wfpSelect', h3.id);
     await waitFor('!document.querySelector("#lineBlock").hidden && !document.querySelector("#lineForm").hidden', 'the line form on MiniMax H3 (its workflow takes a sound file)');
+    await openPanel('create-line');
     eq(await js('[...document.querySelectorAll("#lineVoice option")].map(o => o.textContent).join("|")'), 'No line|🎙 Narrator', 'your voices to pick from');
     // A typed size of another shape gives way to the picture's shape: MiniMax has named sizes (768p, 2K), so no W×H
     // of the new shape can replace it, and it used to stick (Square from the picture, 832×1248 rendered).
@@ -8498,7 +8724,7 @@ esac
     await waitFor('document.querySelector("#asStop").hidden', 'assistant done', 20000);
     const said = await js('[...document.querySelectorAll("#asLog .as-msg.bot")].at(-1)?.textContent || ""');
     assert(said.includes('Narrator says “Hello there, and welcome.”'), `the assistant set the line: ${said}`);
-    eq(await value('#lineText'), 'Hello there, and welcome.', 'in step 3');
+    eq(await value('#lineText'), 'Hello there, and welcome.', 'on the Spoken line step');
     eq(await js('document.querySelector("#wfpSelect").selectedOptions[0]?.textContent'), h3.name, 'on the workflow that takes the line');
     await fetch(`${APP}/api/workflows/${plain.id}`, { method: 'DELETE', headers: { Origin: APP } });
     await type('#asInput', 'make a new voice called Sam');

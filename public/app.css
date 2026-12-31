@@ -282,7 +282,10 @@ main { padding: 24px; max-width: 2560px; margin: 0 auto; }
 .line-block { display: grid; gap: 8px; }
 /* The voice and ✕ on one row, the line under them at full width: in a narrow column a three-column row squeezed the box to a few letters. */
 .line-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-.line-form select, .line-form input { min-width: 0; width: 100%; max-width: 320px; }
+.line-form select, .line-form input { min-width: 0; width: 100%; }
+.line-form #lineVoice { grid-column: 1; grid-row: 1; }
+.line-form #lineVoice:has(~ #lineClear[hidden]) { grid-column: 1 / -1; }
+.line-form #lineClear { grid-column: 2; grid-row: 1; }
 .line-form textarea { grid-column: 1 / -1; width: 100%; min-width: 0; box-sizing: border-box; }
 .view.active { display: block; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="studio.css">
   <link rel="stylesheet" href="library-folders.css">
   <link rel="stylesheet" href="save-to.css">
+<link rel="stylesheet" href="sound.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="sketch.css">
   <link rel="stylesheet" href="inspector.css">
@@ -46,7 +47,7 @@
 <a class="brand" href="#create" aria-label="Prompt Maker home"><img src="icon.svg?v=1.72.4" alt="" width="30" height="30"><span><span class="wordmark">prompt maker</span><small>Your local creative studio</small></span></a>
 <nav class="tabs" aria-label="Sections">
 <div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
-<div class="nav-group"><p>Your studio</p><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices" title="Voices"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices</span></button></div>
+<div class="nav-group"><p>Your studio</p><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices & sound" title="Voices & sound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices &amp; sound</span></button></div>
 <div class="nav-group"><p>Automation</p><button type="button" data-view="chains" aria-label="Chains" title="Chains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H6a4 4 0 0 0 0 8h3m6-8h3a4 4 0 0 1 0 8h-3M8 12h8"/></svg><span>Chains</span></button><button type="button" data-view="batches" aria-label="Batches" title="Batches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Batches</span></button><button type="button" data-view="jobs" aria-label="Jobs" title="Jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V3h6v3M3 6h18v15H3zM3 11h18M10 11v3h4v-3"/></svg><span>Jobs</span></button></div>
 <div class="nav-bottom"><button type="button" data-view="help" aria-label="Help" title="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8"/><path d="M12 17h.01"/></svg><span>Help</span></button><button type="button" data-view="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button></div></nav>
 <button type="button" id="studioStatus" class="studio-status"><span class="dot"></span><span><b id="studioStatusTitle">Checking your studio</b><small id="studioStatusDetail">Local, private, and yours</small></span><span aria-hidden="true">›</span></button><p class="studio-version" id="studioVersion"></p></aside>
@@ -247,17 +248,6 @@
             <details id="pictureOptions" class="more-options picture-options" hidden><summary>Picture settings <span id="pictureOptionsSum"></span></summary>
               <div id="wfpDenoise" class="wfp-denoise" hidden></div>
             </details>
-            <div id="lineBlock" class="line-block" hidden>
-              <p class="zone-label"><b>Says a line</b> <span class="muted">in a voice you made</span></p>
-              <p id="lineSetup" class="hint" hidden>This workflow can make the person say a line in a voice of yours. <a href="#voices">Set up 🎙 Voices</a> first (one click).</p>
-              <p id="lineSwitch" class="hint" hidden>The picked workflow takes no spoken line. <button type="button" id="lineSwitchBtn" class="chip-btn">🎙 Use the one that does</button></p>
-              <div id="lineForm" class="line-form" hidden>
-                <select id="lineVoice" aria-label="Voice"></select>
-                <textarea id="lineText" rows="3" placeholder="What they say, word for word" maxlength="600" autocomplete="off" aria-label="The line"></textarea>
-                <button type="button" id="lineClear" class="icon-btn" title="No line" aria-label="Clear the line">✕</button>
-              </div>
-              <p id="lineHint" class="hint" hidden>When you create, the line is said in that voice, and the video follows it (it's made at least as long as the line).</p>
-            </div>
             <div id="motionBlock" hidden>
               <p class="zone-label"><b>Motion video</b> <span class="muted">the moves your character copies</span></p>
               <div id="motionZone" class="dropzone" tabindex="0" role="button" aria-label="Add a motion video: drop or browse">
@@ -287,6 +277,18 @@
                 </div>
               </div>
           </div>
+          </section>
+
+          <section class="step line-block" id="lineBlock" data-panel="create-line" data-default="collapsed" hidden>
+            <header class="step-head"><span class="num">4</span><h2>Spoken line</h2><span class="opt">optional: what somebody says</span></header>
+            <p id="lineSetup" class="hint" hidden>Somebody in this video can say your words, lips in time. You need a voice first: <a href="#voices">get one on Voices &amp; sound</a>.</p>
+            <p id="lineSwitch" class="hint" hidden>The picked workflow takes no spoken line. <button type="button" id="lineSwitchBtn" class="chip-btn">🎙 Use the one that does</button></p>
+            <div id="lineForm" class="line-form" hidden>
+              <select id="lineVoice" aria-label="Voice"></select>
+              <textarea id="lineText" rows="3" placeholder="What they say, word for word" maxlength="600" autocomplete="off" aria-label="The line"></textarea>
+              <button type="button" id="lineClear" class="icon-btn" title="No line" aria-label="Clear the line">✕</button>
+            </div>
+            <p id="lineHint" class="hint" hidden>When you create, the line is said in that voice, and the video follows it (it's made at least as long as the line).</p>
           </section>
 
           <section class="step" data-panel="create-dials" data-fixed>
@@ -791,15 +793,73 @@
 
     <!-- ================= SETTINGS ================= -->
     <!-- ================= VOICES ================= -->
-    <section id="view-voices" class="view" aria-label="Voices">
-      <div class="page-head">
-        <h1>🎙 Voices</h1>
-        <p>Describe a voice once and keep it by name. Any line you write is then said in that voice, and a video model like MiniMax H3 makes the person say it. All on this computer.</p>
+    <section id="view-voices" class="view" aria-label="Voices and sound">
+      <div class="page-head snd-head">
+        <div><h1>Voices &amp; sound</h1>
+        <p>Speech, sound effects and music for your videos.</p></div>
+        <div id="elStatus" class="el-status" aria-live="polite"></div>
       </div>
-      <div class="voices">
+      <div class="snd-tabs" role="tablist" aria-label="What to make">
+        <button type="button" role="tab" data-snd="speech"><svg class="snd-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>Speech</button>
+        <button type="button" role="tab" data-snd="effect"><svg class="snd-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4"/></svg>Sound effects</button>
+        <button type="button" role="tab" data-snd="music"><svg class="snd-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>Music</button>
+        <button type="button" role="tab" data-snd="voices"><svg class="snd-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Your voices <span id="voiceCount" class="count-pill"></span></button>
+      </div>
+      <div class="snd-grid" id="sndGrid">
+        <form class="card snd-card" id="sndSpeech" data-kind="speech" autocomplete="off" hidden>
+          <div class="field"><label for="spVoice">Voice</label>
+            <div class="snd-voice"><select id="spVoice"></select><button type="button" id="spSample" class="btn small" title="Hear this voice">▶ Hear it</button><button type="button" id="spMore" class="btn small">＋ More voices</button></div></div>
+          <div class="field"><label for="spText">What it says</label>
+            <textarea id="spText" rows="5" spellcheck="true" placeholder="Type or paste the words, just as they should be said"></textarea></div>
+          <div id="spTags" class="snd-chips" role="group" aria-label="Add a direction where the cursor is" hidden><span class="hint">Add a direction:</span></div>
+          <div class="snd-opts">
+            <div class="field" id="spCalmField"><span>How it's said</span><div class="seg" id="spCalm" role="group" aria-label="How it is said"><button type="button" data-v="0" aria-pressed="false" title="More feeling; takes differ more">Expressive</button><button type="button" data-v="0.5" aria-pressed="true">Natural</button><button type="button" data-v="1" aria-pressed="false" title="Even and the same from take to take">Steady</button></div></div>
+            <div class="field"><span title="More than one lets you compare and keep the best">Takes to choose from</span><div class="seg" id="spTakes" role="group" aria-label="How many takes"><button type="button" data-v="1" aria-pressed="true">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button></div></div>
+          </div>
+          <details class="snd-more" id="spMoreOptions"><summary>More options</summary>
+            <div class="snd-opts">
+              <label class="field"><span>Quality</span><select id="spModel"></select></label>
+              <label class="field"><span>Speed <output id="spSpeedOut">normal</output></span><input type="range" id="spSpeed" min="0.7" max="1.2" step="0.05" value="1"></label>
+            </div>
+            <p class="hint" id="spWays" hidden>Your key may not read which ways of speaking there are, so only one is offered here. On the ElevenLabs site, let the key read the models: then you also get whispers, laughs and the cheaper, quicker one.</p>
+          </details>
+          <div class="snd-go"><button type="submit" class="btn primary">Say it</button><p class="hint" data-cost></p></div>
+        </form>
+        <form class="card snd-card" id="sndEffect" data-kind="effect" autocomplete="off" hidden>
+          <div class="field"><label for="fxText">What should it sound like?</label>
+            <textarea id="fxText" rows="4" maxlength="1000" spellcheck="true" placeholder="e.g. Heavy rain on a tin roof, distant thunder"></textarea></div>
+          <div class="snd-chips" data-examples role="group" aria-label="Examples"></div>
+          <div class="snd-opts">
+            <label class="field"><span>Length</span><select id="fxSeconds"><option value="">Whatever suits it</option><option value="1">1 second</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option></select></label>
+            <div class="field"><span title="More than one lets you compare and keep the best">Takes to choose from</span><div class="seg" id="fxTakes" role="group" aria-label="How many variations"><button type="button" data-v="1" aria-pressed="true">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button></div></div>
+          </div>
+          <label class="check"><input type="checkbox" id="fxLoop"> Can repeat without a seam <span class="hint">for rain, traffic, a room</span></label>
+          <div class="snd-go"><button type="submit" class="btn primary">Make the sound</button><p class="hint" data-cost></p></div>
+        </form>
+        <form class="card snd-card" id="sndMusic" data-kind="music" autocomplete="off" hidden>
+          <div class="field"><label for="muText">What kind of music?</label>
+            <textarea id="muText" rows="5" maxlength="4000" spellcheck="true" placeholder="The mood, the instruments, the pace, where it is for. e.g. Warm, hopeful piano and strings that grow slowly, for a morning by the sea"></textarea></div>
+          <div class="snd-chips" data-examples role="group" aria-label="Examples"></div>
+          <div class="snd-opts">
+            <label class="field"><span>Length</span><select id="muSeconds"><option value="">Whatever suits it</option><option value="15">15 seconds</option><option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option></select></label>
+            <div class="field"><span>Singing</span><div class="seg" id="muSung" role="group" aria-label="Singing"><button type="button" data-v="" aria-pressed="true">None</button><button type="button" data-v="1" aria-pressed="false" title="Write the words to sing, or say what they are about">With singing</button></div></div>
+            <div class="field"><span title="More than one lets you compare and keep the best">Takes to choose from</span><div class="seg" id="muTakes" role="group" aria-label="How many versions"><button type="button" data-v="1" aria-pressed="true">1</button><button type="button" data-v="2" aria-pressed="false">2</button></div></div>
+          </div>
+          <div class="snd-go"><button type="submit" class="btn primary">Make the music</button><p class="hint" data-cost></p></div>
+        </form>
+        <section class="card snd-card" id="sndConnect" hidden></section>
+
+        <section class="card voice-card" id="voiceListCard">
+          <h2>Your voices</h2>
+          <ul id="voiceList" class="voice-list"></ul>
+          <p class="hint" id="voiceEmpty">No voices yet. Make one here, or pick one from ElevenLabs.</p>
+          <details class="hint"><summary>Where they are kept</summary><p id="voiceStorage" class="hint"></p></details>
+        </section>
+        <div class="voices" id="sndVoices">
+          <section class="card voice-card" id="elVoices"></section>
         <section class="card voice-card" id="voiceSetup" hidden>
-          <h2>One-time setup</h2>
-          <p class="hint">Voices need two speech models, about <span id="voiceGb">9</span> GB, downloaded once from Hugging Face into Prompt Maker's data folder. After that they work offline. ComfyUI isn't changed.</p>
+          <h2>Voices made on this computer <span class="count-pill">free</span></h2>
+          <p class="hint">A one-time setup. They need two speech models, about <span id="voiceGb">9</span> GB, downloaded once from Hugging Face into Prompt Maker's data folder. After that they work offline. ComfyUI isn't changed.</p>
           <p class="hint" id="voicePython"></p>
           <div class="row">
             <button type="button" id="voiceInstall" class="btn primary">⬇ Install voices</button>
@@ -809,7 +869,7 @@
         </section>
 
         <section class="card voice-card" id="voiceNew" hidden>
-          <h2>New voice</h2>
+          <h2>Make a voice on this computer <span class="count-pill">free</span></h2>
           <label class="field"><span>What does it sound like?</span>
             <textarea id="vDesc" spellcheck="true" rows="3" placeholder="e.g. A woman in her late twenties from the Midwest: warm, light alto, friendly, smiling as she talks, relaxed pace, close to the microphone"></textarea>
           </label>
@@ -832,12 +892,20 @@
           </div>
         </section>
 
-        <section class="card voice-card" id="voiceListCard" hidden>
-          <h2>Your voices <span id="voiceCount" class="count-pill"></span></h2>
-          <p id="voiceStorage" class="hint"></p>
-          <label class="field voice-try"><span>Say a line</span><textarea id="vTry" rows="4" placeholder="Type something, then Say it on a voice" maxlength="600"></textarea></label>
-          <ul id="voiceList" class="voice-list"></ul>
-          <p class="hint" id="voiceEmpty">No voices yet. Make one above.</p>
+        </div>
+
+        <section class="card snd-card" id="sndList" aria-label="Your sounds">
+          <div class="snd-bar">
+            <h2>Your sounds <span id="sndCount" class="count-pill"></span></h2>
+            <input type="search" id="sndFind" placeholder="Search the words…" aria-label="Find sounds by their words">
+            <div class="seg" id="sndKinds" role="group" aria-label="Show"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="speech" aria-pressed="false">Speech</button><button type="button" data-v="effect" aria-pressed="false">Effects</button><button type="button" data-v="music" aria-pressed="false">Music</button></div>
+            <button type="button" id="sndStars" class="btn small" aria-pressed="false" title="Only the takes you marked as the best">★ Best only</button>
+          </div>
+          <div id="sndMaking" role="status"></div><p id="sndSaid" class="sr-only" role="status"></p>
+          <div id="sndGroups"></div>
+          <p class="hint" id="sndEmpty" hidden></p>
+          <p class="hint" id="sndUse" hidden>To use one in a film: <b>⋯</b> beside it, <b>Download</b>, then add it in your video program. A line somebody says in a MiniMax H3 video is made on Create.</p>
+          <button type="button" id="sndDeleted" class="snd-link" title="What you deleted in the last 30 days, to bring it back">Recently deleted</button>
         </section>
       </div>
     </section>

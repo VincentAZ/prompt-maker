@@ -107,7 +107,7 @@ export function workflowGuide(flow, model) {
     }
   }
   if (maps.video) inputs.push({ label: 'Motion video', detail: 'Add a clip showing the movement. Use Trim to choose the part you want to use.' });
-  if (maps.audio) inputs.push({ label: 'Spoken line', optional: true, detail: 'Under Says a line, choose a voice and type the exact words for the clip.' });
+  if (maps.audio) inputs.push({ label: 'Spoken line', optional: true, detail: 'Under Spoken line, choose a voice and type the exact words for the clip.' });
 
   if (maps.image || maps.video) steps.push('On Create, add the required inputs in the order shown above. You can use Library for a picture you made earlier.');
   steps.push(idea);

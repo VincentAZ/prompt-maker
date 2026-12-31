@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -463,7 +463,27 @@ const steps = {
     await sleep(5000); await shot('flux-edit');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1100, deviceScaleFactor: 1, mobile: false });
   },
-  async voices() { await open(`${DEMO}/#voices`); await js("document.querySelector('#vDesc').value = ''; document.querySelector('#vText').value = ''; 1"); await sleep(1500); await shot('voices'); },
+  // Needs a stand-in for ElevenLabs (tests/mock-elevenlabs.mjs, PROMPT_MAKER_ELEVENLABS): the real one is never asked. The sounds get plain names, so no words of a prompt show.
+  async sounds() {
+    const ask = (path, method, body) => js(`fetch(${JSON.stringify(path)}, { method: '${method}', ${body ? `headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
+    await open(`${DEMO}/#voices`);
+    if (!(await ask('/api/elevenlabs', 'POST', { key: 'good-key-1234' })).connected) throw new Error('start tests/mock-elevenlabs.mjs first');
+    const found = (await ask('/api/elevenlabs/voices', 'GET')).voices[0];
+    const voice = await ask('/api/elevenlabs/voices', 'POST', { id: found.id, owner: found.owner, name: 'Narrator', description: found.description });
+    const make = async (title, star, body) => {
+      const { id } = await ask('/api/sounds', 'POST', { ...body, key: title });
+      let mine = [];
+      for (let i = 0; i < 80 && mine.length < body.takes; i++) { await sleep(250); mine = (await ask('/api/sounds', 'GET')).sounds.filter(s => s.group === id); }
+      for (const s of mine) await ask(`/api/sounds/${s.id}`, 'PATCH', { title, star: s.take === star });
+      return mine.map(s => s.id);
+    };
+    const made = [...await make('Main theme', 1, { kind: 'music', text: 'theme', seconds: 30, takes: 1, instrumental: true }), ...await make('Rain on the roof', 0, { kind: 'effect', text: 'rain', seconds: 5, takes: 2 }), ...await make('Opening line', 2, { kind: 'speech', text: 'A line for the picture in the guide, about this long.', voice: voice.id, takes: 3 })];
+    await js(`localStorage.setItem('pm.sound', JSON.stringify({ tab: 'speech', spVoice: ${JSON.stringify(voice.id)}, spTakes: '3' }))`);
+    await open(`${DEMO}/#voices`); await sleep(1500); await shot('sounds');
+    for (const id of made) { await ask(`/api/sounds/${id}`, 'DELETE'); }
+    await ask(`/api/voice/voices/${voice.id}`, 'DELETE'); await ask('/api/elevenlabs', 'DELETE');
+  },
+  async voices() { await open(`${DEMO}/#voices`); await js("document.querySelector('[data-snd=voices]').click(); document.querySelector('#vDesc').value = ''; document.querySelector('#vText').value = ''; 1"); await sleep(1500); await shot('voices'); },
   async themes() { await open(`${DEMO}/#create`); await js("document.querySelector('#uiThemeButton').click(); document.querySelector('[data-ui-theme-choice=midnight]').click(); document.querySelector('#uiThemeButton').click(); 1"); await sleep(700); await shot('themes'); },
   async ['comfy-setup']() {
     await open(`${CLEAN}/#settings`);

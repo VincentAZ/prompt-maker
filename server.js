@@ -14,6 +14,8 @@ import * as assistant from './lib/assistant.js';
 import * as autostart from './lib/autostart.js';
 import * as services from './lib/services.js';
 import * as voice from './lib/voice.js';
+import * as eleven from './lib/elevenlabs.js';
+import * as sounds from './lib/sounds.js';
 import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
 import * as folders from './lib/folders.js';
@@ -395,7 +397,7 @@ function pickParams(body, model, looks = []) {
 
 // 🎙 The line said in the voice, as a clip the video model follows: { voice: { id, name }, text, file, seconds }.
 async function spokenLine(settings, line) {
-  const r = await voice.say(settings, { voice: line.voice, text: line.text });
+  const r = await sounds.sayLine(settings, { voice: line.voice, text: line.text });
   return { voice: r.voice, text: line.text, file: r.file, seconds: r.seconds };
 }
 
@@ -484,7 +486,6 @@ async function generate(req, res) {
   const model = await store.getModel(body.modelId || '');
   if (!model) throw store.httpError(400, 'Pick a target model first.');
   const params = pickParams(body, model, await store.listLooks());
-  if (params.line) params.line = set?.line?.file ? set.line : await spokenLine(settings, params.line); // (the set's clip is kept)
 
   let imageFile = null;
   let imageDataUrl = null;
@@ -506,9 +507,12 @@ async function generate(req, res) {
   const source = imageDataUrl ? await resolveSource(body.source) : null;
   const chain = chainRef(body.chain);
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
-  if (body.manual === true || model.fixedPrompt) return saveManual(res, { model, params, imageFile, images, video, source, chain, batch });
+  // The line is said last, when nothing else can be missing any more: in an ElevenLabs voice it costs credits.
+  const sayLine = async () => { if (params.line) params.line = set?.line?.file ? set.line : await spokenLine(settings, params.line); }; // (the set's clip is kept)
+  if (body.manual === true || model.fixedPrompt) { await sayLine(); return saveManual(res, { model, params, imageFile, images, video, source, chain, batch }); }
 
   const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
+  await sayLine();
   if (llm.vision === false && brainVideo) brainVideo.sheetDataUrl = null; // a text-only Brain goes by the theme alone
   const seesImages = Boolean(imageDataUrl || brainVideo?.sheetDataUrl);
   const llmModel = llm.id;
@@ -1433,6 +1437,7 @@ const COMFY_OWN = /^(\.|_.*_will_be_put_here$|example\.png$)/;
 async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
+  sounds.stopAll();
   const aside = (await store.listDeleted().catch(() => [])).flatMap(t => t.entry || []), before = [...await store.listHistory(), ...aside];
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
   const copies = await fingerprints(renders);
@@ -1521,6 +1526,7 @@ function aboutDeleted(t, all) {
     const its = new Set(t.renders), there = all.flatMap(e => e.variations.flatMap(v => v.renders || [])).filter(r => its.has(r.id));
     return { id: t.id, kind: 'folder', at: t.at, title: t.folder.name, count: there.length, files: there.slice(0, 4).flatMap(r => (r.files || []).slice(0, 1)).map(({ file, kind }) => ({ file, kind })) };
   }
+  if (t.kind === 'sound') return { id: t.id, kind: 'sound', at: t.at, title: t.sound.title, sound: { kind: t.sound.kind, file: t.sound.file, seconds: t.sound.seconds }, count: 0, files: [] };
   const renders = t.entry.variations.flatMap(v => v.renders || []), files = renders.flatMap(r => r.files || []);
   return { id: t.id, kind: t.kind, at: t.at, entry: t.entry.id, take: t.kind === 'card' ? null : t.entry.variations[0].id, words: (t.entry.variations[0]?.versions.at(-1)?.text || '').slice(0, 160), title: t.entry.theme || '', model: t.entry.modelName || '', takes: t.entry.variations.length, count: renders.length, files: files.slice(0, 4).map(({ file, kind }) => ({ file, kind })) };
 }
@@ -2451,7 +2457,7 @@ async function route(req, res) {
   const m = req.method;
   let match;
   // Your renders, pictures and videos are as private as the API: another website can't fetch them either.
-  if (/^\/(api|renders|videos|images|sketch-pictures)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (/^\/(api|renders|videos|images|sketch-pictures|sounds|voice)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
 
   if (p === '/api/models' && m === 'GET') return sendJson(res, 200, (await store.listModels()).map(x => ({ ...x, family: loras.familyOf(x) })));
   if (p === '/api/models' && m === 'POST') {
@@ -2702,6 +2708,7 @@ async function route(req, res) {
   }
   if (p === '/api/update/check' && m === 'POST') return sendJson(res, 200, await update.check());
   if (p === '/api/update/apply' && m === 'POST') {
+    notWhileMaking();
     const stream = openStream(res);
     let r = null;
     try {
@@ -2715,12 +2722,14 @@ async function route(req, res) {
     return;
   }
   if (p === '/api/services/app/restart' && m === 'POST') {
+    notWhileMaking(await readBody(req));
     sendJson(res, 200, { ok: true, service: await services.underService() });
     return restartApp();
   }
   if ((match = p.match(/^\/api\/services\/(comfy|lms|second|app|all)\/(start|stop)$/)) && m === 'POST') {
     const [, what, action] = match;
     if (what === 'comfy' && comfyUpdating) throw store.httpError(409, 'ComfyUI is updating. Wait for the update to finish.');
+    if (action === 'stop' && (what === 'app' || what === 'all')) notWhileMaking(await readBody(req));
     const settings = await store.getSettings();
     if (what === 'comfy' && action === 'start') return sendJson(res, 200, { ok: true, launch: await services.startComfy(settings) });
     if (what === 'comfy') await services.stopComfy(settings, () => comfyPresent(settings));
@@ -3041,7 +3050,7 @@ async function route(req, res) {
   // 🗑 Recently deleted: what is in it, bringing one back, and deleting for good.
   if (p === '/api/deleted' && m === 'GET') {
     const all = await store.listHistory();
-    return sendJson(res, 200, { days: 30, items: (await store.listDeleted()).filter(t => !t.going && (t.entry || t.folder)).map(t => aboutDeleted(t, all)) }); // (another kind: put there by a newer version)
+    return sendJson(res, 200, { days: 30, items: (await store.listDeleted()).filter(t => !t.going && (t.entry || t.folder || t.sound)).map(t => aboutDeleted(t, all)) }); // (another kind: put there by a newer version)
   }
   // Into Recently deleted: { entry }, with { take, index, was } for one take or { render } for one render. (Its own
   // address, so a page that promises it can come back never reaches a delete that is for good.)
@@ -3150,7 +3159,48 @@ async function route(req, res) {
   if ((match = p.match(/^\/api\/voice\/voices\/([a-f0-9]+)$/)) && m === 'DELETE') return sendJson(res, 200, await voice.deleteVoice(match[1]));
   if (p === '/api/voice/say' && m === 'POST') {
     const body = await readBody(req);
-    return sendJson(res, 200, await voice.say(await store.getSettings(), body));
+    return sendJson(res, 200, await sounds.sayLine(await store.getSettings(), body));
+  }
+  // 🎵 ElevenLabs (lib/elevenlabs.js) and your sounds (lib/sounds.js)
+  if (p === '/api/elevenlabs' && m === 'GET') return sendJson(res, 200, await eleven.status());
+  if (p === '/api/elevenlabs' && m === 'POST') return sendJson(res, 200, await eleven.connect((await readBody(req)).key));
+  if (p === '/api/elevenlabs' && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => eleven.disconnect()));
+  if (p === '/api/elevenlabs/voices' && m === 'GET') {
+    const q = Object.fromEntries(url.searchParams);
+    return sendJson(res, 200, await eleven.findVoices({ ...q, mine: q.mine === '1' }));
+  }
+  if (p === '/api/elevenlabs/voices' && m === 'POST') {
+    const body = await readBody(req), sample = await eleven.sampleOf(String(body.id || '')).catch(() => null);
+    const voiceId = await eleven.takeVoice(body);
+    return sendJson(res, 200, await voice.addOnline({ voiceId, name: body.name, description: body.description, rate: Number(body.rate) || 1, dollars: Number(body.dollars) || 0, sample }));
+  }
+  if ((match = p.match(/^\/api\/elevenlabs\/sample\/([\w-]{4,80})$/)) && m === 'GET') {
+    const bytes = await eleven.sampleOf(match[1]);
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': bytes.length, ...PRIVATE });
+    return res.end(bytes);
+  }
+  if (p === '/api/elevenlabs/design' && m === 'POST') {
+    await sounds.designVoices(await readBody(req));
+    return sendJson(res, 200, await sounds.voiceDesigns());
+  }
+  if (p === '/api/elevenlabs/design' && m === 'GET') return sendJson(res, 200, await sounds.voiceDesigns());
+  if (p === '/api/elevenlabs/design/keep' && m === 'POST') {
+    const body = await readBody(req), clip = await voice.clipPath(body.file), name = String(body.name || '').trim();
+    if (!name) throw store.httpError(400, 'Give the voice a name.');
+    if (!clip || !/^[\w-]{4,80}$/.test(String(body.id || ''))) throw store.httpError(400, 'Hear the voice first, then keep it.');
+    const voiceId = await eleven.keepDesigned({ id: body.id, name, description: body.description });
+    const kept = await voice.addOnline({ voiceId, name, description: body.description, text: body.text, sample: await fs.readFile(clip) });
+    await sounds.designKept(body.id, kept.name);
+    return sendJson(res, 200, kept);
+  }
+  if (p === '/api/sounds' && m === 'GET') return sendJson(res, 200, { sounds: await sounds.list(), making: sounds.making() });
+  if (p === '/api/sounds' && m === 'POST') return sendJson(res, 200, await sounds.make(await store.getSettings(), await readBody(req)));
+  if ((match = p.match(/^\/api\/sounds\/making\/([\w-]{1,60})$/)) && m === 'DELETE') return sendJson(res, 200, { ok: true, job: await sounds.dismiss(match[1]) });
+  if ((match = p.match(/^\/api\/sounds\/([\w-]{1,60})$/)) && m === 'PATCH') return sendJson(res, 200, await sounds.change(match[1], await readBody(req)));
+  if ((match = p.match(/^\/api\/sounds\/([\w-]{1,60})$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(async () => { await sounds.remove(match[1], { aside: aside() }); purgeOld(); return { ok: true, kept: aside() }; }));
+  if (p.startsWith('/sounds/') && m === 'GET') {
+    const file = await sounds.filePath(decodeURIComponent(p.slice('/sounds/'.length)));
+    return file ? serveFile(req, res, file, PRIVATE) : sendJson(res, 404, { error: 'Not found' });
   }
   if (p.startsWith('/voice/') && m === 'GET') {
     const file = await voice.clipPath(decodeURIComponent(p.slice('/voice/'.length)));
@@ -3394,6 +3444,7 @@ async function route(req, res) {
 const moved = await store.init();
 if (moved.length) console.log(`Moved your data out of the app folder into ${store.DATA_DIR}: ${moved.join(', ')}`);
 const swept = await store.sweepOrphans().catch(err => (console.warn(`Couldn't tidy the data folder: ${err.message}`), 0));
+await sounds.recover().catch(err => console.warn(`Couldn't look after your sounds: ${err.message}`));
 const every = await store.allKnown().catch(() => null);
 if (every) voice.sweepClips(every.map(e => e.line?.file).filter(Boolean)).catch(() => {});
 if (swept) console.log(`Removed ${swept} file${swept === 1 ? '' : 's'} no History entry uses anymore.`);
@@ -3426,6 +3477,10 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { voice.stopWorke
 
 // ↻ Restart: under its service the service restarts it; started by hand (npm start, start.sh, start.bat) a fresh
 // copy of this server is started once this one has let go of the port. The answer to the request goes out first.
+// A sound that is being made was ordered already, and may be paid for: nothing stops this program meanwhile unasked.
+function notWhileMaking({ force = false } = {}) {
+  if (!force && sounds.busy()) throw store.httpError(409, 'Something is still being made on the Voices & sound page, and may be lost, with what it costs, if Prompt Maker stops now. Give it a minute.');
+}
 function restartApp() {
   setTimeout(async () => {
     if (await services.underService()) {

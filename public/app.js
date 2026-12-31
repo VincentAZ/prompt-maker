@@ -10,6 +10,7 @@ import { createLibraryFolders } from './library-folders.js';
 import { recentlyDeleted } from './recently-deleted.js';
 import { justified } from './justify.js';
 import { createSaveTo } from './save-to.js';
+import { createSound } from './sound.js';
 import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS } from './batches.js';
 import { createHelp } from './help.js';
 
@@ -883,7 +884,7 @@ const effectiveRole = () => {
 // ---------- navigation ----------
 
 const VIEWS = ['create', 'history', 'gallery', 'sketch', 'pose', 'studio3d', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -927,7 +928,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
   if (name === 'gallery') { updateGenerateLabel(); loadGallery(); }
-  if (name === 'voices') loadVoices();
+  if (name === 'voices') loadVoices().then(() => sound.open()); else sound.stop();
   if (name === 'brains') renderBrains();
   if (name === 'chains') renderChainEditor();
   if (name === 'batches') renderBatch();
@@ -1250,6 +1251,10 @@ async function useScene(image, ratio, kind, source) {
   toast(`${role === 'pose' ? 'Pose' : 'Picture'} added to Create${model !== original ? ', on ' + model.name : ''}.${pageLost}`, Boolean(pageLost));
 }
 
+const sound = createSound({ api, toast, friendly, saved, esc, saveTo: () => saveTo, view: () => isView('voices'), voices: {
+  list: () => voices.list, installed: () => Boolean(voices.status?.installed), stopOthers: stopVoicePlayback,
+  add(v) { if (!voices.list.some(x => x.id === v.id)) voices.list.push(v); renderVoices(); renderLine(); },
+} });
 const videoEditor = createVideoEditor({
   api, esc, toast,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
@@ -1284,7 +1289,8 @@ $('#reelJoin').addEventListener('click', () => {
 
 const voices = { status: null, list: [], heard: null, busy: false, poll: null };
 const voiceById = id => voices.list.find(v => v.id === id);
-const voicesReady = () => Boolean(voices.status?.installed);
+const localVoice = v => v.source !== 'elevenlabs'; // made on this computer: free
+const voicesReady = () => Boolean(voices.status?.installed) || voices.list.some(v => !localVoice(v));
 let voicePlaybackRequest = 0;
 function stopVoicePlayback() {
   voicePlaybackRequest++;
@@ -1322,7 +1328,6 @@ function renderVoices() {
   const ready = Boolean(s.installed);
   $('#voiceSetup').hidden = ready;
   $('#voiceNew').hidden = !ready;
-  $('#voiceListCard').hidden = !ready;
   if (s.gigabytes) $('#voiceGb').textContent = s.gigabytes;
   $('#voicePython').textContent = s.python ? `Runs with ${s.python.includes('/') || s.python.includes('\\') ? 'ComfyUI\'s Python' : s.python} on this computer. A graphics card makes it quick (a few seconds a line); without one it still works, slower.` : '';
   const job = s.installing;
@@ -1337,16 +1342,17 @@ function renderVoices() {
   $('#voiceInstallErr').textContent = s.error || '';
   if (!$('#vLang').options.length) $('#vLang').innerHTML = (s.languages || ['Auto']).map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
   $('#voiceCount').textContent = voices.list.length || '';
-  $('#voiceStorage').textContent = `Saved voices stay on this computer. Names and descriptions: ${s.storage?.voices || `${state.settings?.dataDir}/voice/voices.json`}. Samples: ${s.storage?.samples || `${state.settings?.dataDir}/voice/clips`}.`;
+  $('#voiceStorage').hidden = !voices.list.length;
+  $('#voiceStorage').textContent = `Kept on this computer. Names and descriptions: ${s.storage?.voices || `${state.settings?.dataDir}/voice/voices.json`}. Samples: ${s.storage?.samples || `${state.settings?.dataDir}/voice/clips`}.`;
   $('#voiceEmpty').hidden = voices.list.length > 0;
   const focus = document.activeElement?.closest?.('#voiceList li')?.dataset.id;
   const players = new Map($$('#voiceList li').map(li => [li.dataset.id, $('audio', li)]));
   $('#voiceList').innerHTML = voices.list.map(v => `
     <li data-id="${esc(v.id)}">
-      <span class="vl-name">${v.renaming ? `<input value="${esc(v.name)}" maxlength="60" aria-label="New name"><button type="button" class="btn small primary" data-act="rename-ok">Save</button><button type="button" class="btn small" data-act="rename-no">Cancel</button>` : `🎙 ${esc(v.name)}`}</span>
+      <span class="vl-name">${v.renaming ? `<input value="${esc(v.name)}" maxlength="60" aria-label="New name"><button type="button" class="btn small primary" data-act="rename-ok">Save</button><button type="button" class="btn small" data-act="rename-no">Cancel</button>` : `🎙 ${esc(v.name)}${localVoice(v) ? '' : ' <span class="voice-from">ElevenLabs</span>'}`}</span>
       <span class="vl-acts">
-        <button type="button" class="btn small" data-act="sample" title="Hear its sample">▶ Sample</button>
-        <button type="button" class="btn small primary" data-act="say" title="Say the line in the box above">🗣 Say it</button>
+        <button type="button" class="btn small" data-act="sample" title="Hear its sample" ${v.file ? '' : 'disabled'}>▶ Sample</button>
+        <button type="button" class="btn small primary" data-act="say" title="Write what it should say">🗣 Use it</button>
         <button type="button" class="btn small" data-act="rename" title="Rename">✏</button>
         <button type="button" class="btn small ${v.sure ? 'danger' : ''}" data-act="delete" title="Delete this voice">${v.sure ? 'Sure? 🗑' : '🗑'}</button>
       </span>
@@ -1358,6 +1364,7 @@ function renderVoices() {
     if (old && next && old.getAttribute('src') === next.getAttribute('src')) next.replaceWith(old);
   }
   if (focus) $(`#voiceList li[data-id="${CSS.escape(focus)}"] button`)?.focus({ preventScroll: true });
+  sound.redraw();
 }
 
 async function voiceInstall() {
@@ -1448,20 +1455,10 @@ $('#voiceList').addEventListener('click', async e => {
   if (!v) return;
   const act = b.dataset.act;
   if (act === 'sample') {
-    playVoice(v, { url: `/voice/${encodeURIComponent(v.file)}`, label: `“${v.text}”` });
+    playVoice(v, { url: `/voice/${encodeURIComponent(v.file)}`, label: v.text ? `“${v.text}”` : '' });
   } else if (act === 'say') {
-    const text = $('#vTry').value.trim();
-    if (!text) { $('#vTry').focus(); return toast('Type a line to say first', true); }
-    b.disabled = true;
-    b.textContent = '🗣 Saying it…';
-    const playback = stopVoicePlayback();
-    try {
-      const r = await api('/api/voice/say', { method: 'POST', body: { voice: v.id, text } });
-      if (playback === voicePlaybackRequest && voices.list.includes(v)) playVoice(v, { url: `/voice/${encodeURIComponent(r.file)}`, label: `“${text}” · ${r.seconds}s` });
-    } catch (err) {
-      toast(friendly(err), true);
-    }
-    renderVoices();
+    stopVoicePlayback();
+    sound.use(v);
   } else if (act === 'rename') {
     v.renaming = true;
     renderVoices();
@@ -1501,8 +1498,9 @@ $('#voiceList').addEventListener('keydown', e => {
   if (e.key === 'Escape' && e.target.matches('input')) { e.preventDefault(); $('[data-act="rename-no"]', e.target.closest('li'))?.click(); }
 });
 
-// 🎙 Says a line (your inputs): on a video model whose picked workflow takes a sound file, pick a voice and write the line.
+// 🎙 Spoken line (its own step on Create): on a video model whose picked workflow takes a sound file, pick a voice and write the line.
 // At Generate the server says it in that voice; at Render the clip is the soundtrack the video follows.
+const freeVoice = () => voices.list.find(localVoice); // what is used when none was picked: never one that costs money
 const lineOn = () => currentModel()?.kind === 'video' && Boolean(activeFlow()?.maps?.audio);
 // A workflow of this model that takes a spoken line: one you have, else one that comes with the app (added for you).
 // Returns it, picked, or null. lineOptions remembers per model whether there is one to offer.
@@ -1546,6 +1544,7 @@ const lineSeconds = () => (state.entry?.line?.seconds > 0 && state.entry.line.te
 const leastSeconds = s => Math.ceil((s + 1) * 10) / 10;
 // Under the Duration dial: the length the line sets when it's longer than the dial, so the render's length is no surprise.
 function syncDurationNote() {
+  lineCosts();
   const el = $('#durationNote');
   if (!el) return;
   const s = lineSeconds();
@@ -1573,6 +1572,7 @@ function renderLine() {
   const canSwitch = !on && m?.kind === 'video' && !state.manual && (workflowsFor(m.id).some(f => f.maps?.audio) || lineOptions.get(m.id) === true);
   if (!on && m?.kind === 'video' && !lineOptions.has(m.id) && !workflowsFor(m.id).some(f => f.maps?.audio)) lineAvailable(m);
   $('#lineBlock').hidden = !on && !canSwitch;
+  soonRefreshSummaries();
   $('#lineSwitch').hidden = !canSwitch;
   if (!on) { $('#lineSetup').hidden = true; $('#lineForm').hidden = true; $('#lineHint').hidden = true; return; }
   if (!voices.status && !voicesAsked) { voicesAsked = true; loadVoices().then(() => { voicesAsked = false; renderLine(); }); }
@@ -1582,19 +1582,28 @@ function renderLine() {
   $('#lineHint').hidden = !ready;
   if (!ready) return;
   const sel = $('#lineVoice');
-  const options = `<option value="">No line</option>${voices.list.map(v => `<option value="${esc(v.id)}">🎙 ${esc(v.name)}</option>`).join('')}`;
+  const options = `<option value="">No line</option>${voices.list.map(v => `<option value="${esc(v.id)}">🎙 ${esc(v.name)}${localVoice(v) ? '' : ' (ElevenLabs, uses credits)'}</option>`).join('')}`;
   if (sel.innerHTML !== options) sel.innerHTML = options;
-  if (state.line.voice && !voices.list.some(v => v.id === state.line.voice)) state.line.voice = voices.list[0]?.id || '';
+  if (state.line.voice && !voices.list.some(v => v.id === state.line.voice)) state.line.voice = freeVoice()?.id || '';
   sel.value = state.line.voice;
   if (document.activeElement !== $('#lineText')) $('#lineText').value = state.line.text;
   $('#lineText').disabled = !voices.list.length;
-  $('#lineText').placeholder = voices.list.length ? 'What they say, word for word' : 'Make a voice on the 🎙 Voices page first';
+  $('#lineText').placeholder = voices.list.length ? 'What they say, word for word' : 'Make a voice on the 🎙 Voices & sound page first';
   $('#lineClear').hidden = !state.line.text && !state.line.voice;
   syncDurationNote();
 }
+// Under the line: what happens with it, and what an ElevenLabs voice costs.
+let lineCostTimer = 0;
+function lineCosts() {
+  const v = voices.list.find(x => x.id === state.line?.voice), text = clean(state.line?.text), paid = v && text && !localVoice(v);
+  clearTimeout(lineCostTimer);
+  if (paid) lineCostTimer = setTimeout(() => sound.known().then(() => { if (clean(state.line?.text) === text && state.line.voice === v.id) say(); }, () => {}), 300); // (said before? then it is free)
+  const say = () => { $('#lineHint').textContent = `When you create, the line is said in that voice, and the video follows it (it's made at least as long as the line).${paid ? ` ${sound.lineCost(v, text)}` : ''}`; };
+  say();
+}
 $('#lineVoice').addEventListener('change', () => { setLine({ ...state.line, voice: $('#lineVoice').value }); if ($('#lineVoice').value && !state.line.text) $('#lineText').focus(); });
-$('#lineText').addEventListener('input', () => { state.line.text = $('#lineText').value; saved.set('line', state.line); $('#lineClear').hidden = !state.line.text && !state.line.voice; });
-$('#lineText').addEventListener('change', () => setLine({ voice: state.line.voice || voices.list[0]?.id || '', text: $('#lineText').value }));
+$('#lineText').addEventListener('input', () => { state.line.text = $('#lineText').value; saved.set('line', state.line); lineCosts(); $('#lineClear').hidden = !state.line.text && !state.line.voice; });
+$('#lineText').addEventListener('change', () => setLine({ voice: state.line.voice || freeVoice()?.id || '', text: $('#lineText').value }));
 $('#lineClear').addEventListener('click', () => { setLine({ voice: '', text: '' }); $('#lineText').focus(); });
 $('#lineSwitchBtn').addEventListener('click', async () => {
   const b = $('#lineSwitchBtn');
@@ -4805,11 +4814,12 @@ const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, 
   cover: file => mediaTag(file),
   // (After a move the selection has done its work: left on, the next Delete would take all of it.)
   clearPicked: () => { if (reelSelecting) $('#reelSelect').click(); else clearReelPicked(); } });
-recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted')], api, toast, friendly,
+recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted'), $('#sndDeleted')], api, toast, friendly,
   before: () => (state.busy ? Promise.reject(new Error('Hold on, a prompt is still being written.')) : flushEdits()), // (what you are changing in the takes on the stage)
   gone: ({ kind, entry, take }) => { if (kind === 'card' || kind === 'take') dropEdits(d => isEdit(d, { entry, take })); },
   // The one that came back, on screen.
-  async open({ kind, entry, folder, take, render }) {
+  async open({ kind, entry, folder, take, render, sound: s }) {
+    if (kind === 'sound') { showView('voices', { byUser: true }); return sound.show(s.id); }
     if (kind === 'folder') { showView('gallery', { byUser: true }); return libraryFolders.open(folder.id); }
     const card = state.history.find(e => e.id === entry.id);
     if (kind === 'render') {
@@ -4823,7 +4833,8 @@ recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted')], api, toast
     state.cards.find(c => c.index === at)?.el.scrollIntoView({ block: 'nearest' });
   },
   // Back in the Library, in Saved prompts, and on the stage when its card is open there.
-  async back({ entry }) {
+  async back({ entry, sound: s }) {
+    if (s) return sound.reload();
     await libraryFolders.load();
     if (entry) {
       historyDeletes++; // (a list asked for before this is without it)
@@ -7748,7 +7759,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['holds', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
+const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -9534,9 +9545,12 @@ async function comfyJob(btn, url, body, { start, done, clears }) {
 }
 
 // ↻ Restart Prompt Maker: the server starts again and this page waits for it, then reloads itself.
-async function restartApp({ quiet = false } = {}) { // quiet: the caller's toast already says why
+async function restartApp({ quiet = false, force = false } = {}) { // quiet: the caller's toast already says why
   showView('settings');
-  try { await api('/api/services/app/restart', { method: 'POST' }); } catch (err) { return toast(`Couldn't restart: ${friendly(err)}`, true); }
+  try { await api('/api/services/app/restart', { method: 'POST', body: { force } }); } catch (err) {
+    if (err.status === 409) return toast(err.message, true, { label: 'Restart anyway', run: () => restartApp({ force: true }) }); // (a sound is being made)
+    return toast(`Couldn't restart: ${friendly(err)}`, true);
+  }
   if (!quiet) toast('↻ Restarting Prompt Maker… this page comes back on its own');
   return awaitRestart();
 }
@@ -9649,9 +9663,10 @@ async function serviceAction(btn) {
   if (act === 'model-files') return openModelFiles();
   if (act === 'app-stop' || btn.id === 'stopAllBtn') {
     const all = btn.id === 'stopAllBtn';
-    return confirmClick(btn, all ? 'Click again to stop everything' : 'Click again to stop', async () => {
+    const stopIt = async force => {
       btn.disabled = true;
-      const stopped = await api(`/api/services/${all ? 'all' : 'app'}/stop`, { method: 'POST' }).catch(() => ({}));
+      const stopped = await api(`/api/services/${all ? 'all' : 'app'}/stop`, { method: 'POST', body: { force } }).catch(err => (err.status === 409 ? err : {}));
+      if (stopped.status === 409) { btn.disabled = false; return toast(stopped.message, true, { label: 'Stop anyway', run: () => stopIt(true) }); } // (a sound is being made)
       // Show it stopped right away: the banner turns into "isn't running" (with its Start button) and the rows say so.
       state.stoppedAt = Date.now();
       Object.assign(state, { appDown: true, llmOk: false });
@@ -9661,7 +9676,8 @@ async function serviceAction(btn) {
       if (stopped.left?.length) toast(`■ Prompt Maker stopped, but not everything else did: ${stopped.left.join(' ')}`, true);
       else toast(all ? '■ Stopped everything. Start Prompt Maker again from your app menu.' : '■ Prompt Maker stopped. Start it again with the button above.');
       btn.disabled = false;
-    });
+    };
+    return confirmClick(btn, all ? 'Click again to stop everything' : 'Click again to stop', () => stopIt(false));
   }
   const [what, action] = act.split('-');
   btn.disabled = true;
@@ -15633,7 +15649,7 @@ $('#sComfyTest').addEventListener('click', async () => {
 // Chat with the Brain, which can look at and use the app through tools. The tools run here, through the same
 // functions the buttons use, so everything it does shows up on screen. The conversation lives in the data folder.
 
-const as = { messages: [], plan: null, loaded: false, busy: false, stopped: false, controller: null, running: null, live: null, turnVideos: 0 }; // plan: its to-do list for a long task; turnVideos: video renders this turn started
+const as = { messages: [], plan: null, loaded: false, busy: false, stopped: false, controller: null, running: null, live: null, turnVideos: 0, paid: new Set(), unpaid: new Set() }; // plan: its to-do list for a long task; turnVideos: video renders this turn started
 
 const T = (name, description, properties = {}, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const S = description => ({ type: 'string', description });
@@ -15741,7 +15757,7 @@ const TOOLS = [
     kind: E(['any', 'image', 'video'], 'Only stills or only videos (default any)'),
     job: S('With from job outside a job: the job\'s title'),
   }, ['for']),
-  T('set_line', '🎙 Give the person a line to say, in a kept voice (video models whose picked workflow takes a sound file, like MiniMax H3): at Generate the line is said in that voice and the video follows it, lips in time. Empty text takes the line off. Needs Voices installed (🎙 Voices page) and a kept voice: the state says which there are.', { text: S('What they say, word for word; "" for no line'), voice: S('A kept voice, by name; default the one picked (else the first)') }, ['text']),
+  T('set_line', '🎙 Give the person a line to say, in a kept voice (video models whose picked workflow takes a sound file, like MiniMax H3): at Generate the line is said in that voice and the video follows it, lips in time. Empty text takes the line off. Needs Voices installed (🎙 Voices & sound page) and a kept voice: the state says which there are.', { text: S('What they say, word for word; "" for no line'), voice: S('A kept voice, by name; default the one picked (else the first)') }, ['text']),
   T('make_voice', '🎙 Make and keep a new voice from a description, for set_line (a name already kept is simply used again). Takes a few seconds (longer the first time). Say what it sounds like: age, warmth, accent, pace, mood.', { name: S('A short name, e.g. "Jess"'), description: S('What it sounds like, e.g. "a woman in her late twenties, warm light alto, soft Midwestern lilt, relaxed pace"'), text: S('A sentence it says as its sample; default a friendly greeting'), language: S('English, German, … ; default auto') }, ['name', 'description']),
   T('join_videos', '🎬 Join videos into one, in order (a new "Joined video" render in 🎞 Your renders and the Library). In a job (from job, the default there): the best video of each run so far, in the runs\' order (the highest rated, else the newest), so a job can end with one film of its cuts. Else: the videos shown in 🎞 Your renders in their order, or render ids.', { from: E(['job', 'shown', 'ids'], 'Which videos: the job\'s best per run; the ones shown in Your renders (their order); or render_ids'), render_ids: { type: 'array', items: { type: 'string' }, description: 'With from ids: render ids (look_at shows them), in order' }, title: S('A name for the joined video') }),
   T('show_render', 'Open a render full screen in the lightbox for the user.', { take: I('Take number; default 1'), render: I('1 = newest render of that take') }),
@@ -15885,11 +15901,14 @@ function forgetSeenImages() {
 }
 
 // Asks the user on screen, in the conversation (for what can't be undone).
-function confirmInChat(question, yes, { no = 'Keep it', detail = '' } = {}) {
-  return new Promise(resolve => {
-    as.confirm = { question, yes, no, detail, resolve };
+// One at a time, and always in sight. job: the job it is for, whose Stop and Pause answer it (with null).
+function confirmInChat(question, yes, { no = 'Keep it', detail = '', job = null } = {}) {
+  const ask = () => new Promise(resolve => {
+    as.confirm = { question, yes, no, detail, job, resolve };
     renderAssistantLog();
+    if ($('#assistant').hidden) openAssistant(true, { focus: false });
   });
+  return as.asking = (as.asking || Promise.resolve()).then(ask);
 }
 
 // The models a name fits: the one it names exactly, else those whose name holds every word of it ("krea t2i" is
@@ -15902,6 +15921,42 @@ function modelsLike(q) {
   const byWords = words.length ? state.models.filter(m => words.every(w => squash(m.name).includes(w) || squash(m.id).includes(w))) : [];
   if (byWords.length) return byWords;
   return state.models.filter(m => squash(m.name).includes(s) || squash(m.id).includes(s) || s.includes(squash(m.id)));
+}
+// A line in an ElevenLabs voice uses credits the first time it is said. The assistant asks before that: once for a line,
+// once for a whole job.
+async function okToPayLine() {
+  const text = clean(state.line?.text).slice(0, 600), v = lineOn() && text && voices.list.find(x => x.id === state.line.voice);
+  if (!v || localVoice(v)) return;
+  const job = jobs.current, key = job ? `${job.id} ${v.id}` : `${v.id} ${text}`, no = () => new Error(`The user said no to paying for a line said by “${v.name}”. Ask whether they want a free voice, or no line.`);
+  if (as.paid.has(key)) return;
+  if (job && as.unpaid.has(key)) throw no();
+  const { sounds } = await api('/api/sounds');
+  if (sounds.some(s => s.kind === 'speech' && s.voice?.id === v.id && clean(s.text) === text)) return; // (said before: that take is used, for nothing)
+  await sound.known().catch(() => {});
+  const yes = await confirmInChat(job ? `The job “${job.title}” says lines with “${v.name}”, an ElevenLabs voice. Each new line uses credits. ${sound.lineCost(v, text)} That is this one. Go ahead for the whole job?` : `Say “${text}” with “${v.name}”, an ElevenLabs voice? ${sound.lineCost(v, text)}`, '🎙 Go ahead', { no: 'No', job: job?.id });
+  if (yes === null) throw new Error('Stopped.');
+  if (!yes) { as.unpaid.add(key); throw no(); }
+  as.paid.add(key);
+}
+// The paid voices in a list of { voice (a name), text }: Map of the voice → the words it says.
+function paidVoices(lines) {
+  const out = new Map();
+  for (const { voice, text } of lines) {
+    const v = clean(text) && voices.list.find(x => squash(x.name) === squash(voice));
+    if (v && !localVoice(v)) out.set(v, new Set([...(out.get(v) || []), clean(text)]));
+  }
+  return out;
+}
+// A job asks before it starts, so nothing waits for an answer in the middle of the night. (The user pressed Run on a
+// shot list that says it: that is a yes.)
+async function okToPayJob(job, { asked = false } = {}) {
+  if (!voices.status) await loadVoices();
+  const said = job.runs.flatMap(r => r.steps).filter(st => st.tool === 'set_line').map(st => st.args), now = voices.list.find(v => v.id === state.line?.voice);
+  if (!said.length && lineOn() && now && job.runs.some(r => r.steps.some(st => st.tool === 'generate'))) said.push({ voice: now.name, text: state.line.text }); // (the line that is on Create goes along)
+  for (const [v] of paidVoices(said)) {
+    if (!asked && !(await confirmInChat(`The job “${job.title}” says lines with “${v.name}”, an ElevenLabs voice. Each new line uses credits: about one a character. Go ahead for the whole job?`, '🎙 Go ahead', { no: 'No' }))) throw new Error(`The user said no to a job that pays for lines said by “${v.name}”, so it wasn't started. Ask whether they want a free voice, or no lines.`);
+    as.paid.add(`${job.id} ${v.id}`);
+  }
 }
 // Video renders take minutes each. In a chat turn, a couple go ahead; more than that is asked on screen first
 // (a job is the place for many). Jobs and stills aren't asked.
@@ -15955,7 +16010,7 @@ function assistantState() {
     model: m && { name: m.name, kind: m.kind, ...(m.motionVideo ? { characterAnimation: true } : {}) },
     theme: $('#theme').value,
     ...(state.manual ? {} : { look: state.look === 'none' ? 'none: no camera or light of the Brain\'s own' : state.look ? lookName(state.look) : 'brain picks', ...(state.looks.length ? { own_looks: state.looks.map(l => l.name) } : {}), ...(adultLooksOn() ? { adult_looks: [...ADULT_LOOKS].map(lookPlain) } : {}) }),
-    ...(lineOn() ? { line: state.line.text && state.line.voice ? { voice: voiceById(state.line.voice)?.name || state.line.voice, text: state.line.text, ...(lineSeconds() ? { clip_seconds: lineSeconds(), video_at_least: `${leastSeconds(lineSeconds())}s: the render is made at least as long as the line, whatever the duration dial says` } : {}) } : voicesReady() ? 'none (set_line gives the person a line to say in a kept voice)' : 'voices not installed (🎙 Voices page)' } : {}),
+    ...(lineOn() ? { line: state.line.text && state.line.voice ? { voice: voiceById(state.line.voice)?.name || state.line.voice, text: state.line.text, ...(lineSeconds() ? { clip_seconds: lineSeconds(), video_at_least: `${leastSeconds(lineSeconds())}s: the render is made at least as long as the line, whatever the duration dial says` } : {}) } : voicesReady() ? 'none (set_line gives the person a line to say in a kept voice)' : 'voices not installed (🎙 Voices & sound page)' } : {}),
     ...(m?.characterSheet && state.image && !state.manual ? { character_sheet: state.sheet.trim() || 'not written yet: Generate writes it from the image first (your inputs, the user can edit it)' } : {}),
     ...(state.manual ? { own_prompt: 'on: the user\'s ✍️ switch under Your idea. Generate sends the theme word for word as the prompt (no Brain) and renders it, and dials.takes is how many renders. Only the user switches it' } : {}),
     image: state.image ? { role: effectiveRole(), from: state.image.source ? takeLabel(state.image.source) : 'uploaded' } : null,
@@ -16056,6 +16111,7 @@ function describeControl(el) {
     const opts = [...el.options].map(o => clean(o.textContent));
     line += ` = “${clean(el.selectedOptions[0]?.textContent)}”${opts.length > 1 ? ` (options: ${opts.slice(0, 15).join(' | ')}${opts.length > 15 ? ` | …${opts.length - 15} more` : ''})` : ''}`;
   } else if (type === 'checkbox' || type === 'radio') line += el.checked ? ' = on' : ' = off';
+  else if (type === 'password') line += el.value ? ' (filled in; only the user sees it)' : ' (empty; the user types it)';
   else if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
     const max = el.tagName === 'TEXTAREA' ? 120 : 60;
     line += ` = “${clean(el.value).slice(0, max)}${clean(el.value).length > max ? '…' : ''}”`;
@@ -16655,6 +16711,7 @@ const TOOL_IMPL = {
     })));
     if (units.length > 1000) throw new Error(`That's ${units.length} items: more than a job takes (1000). Use fewer pictures (limit) or runs.`);
     const job = { id: crypto.randomUUID(), title: String(title || 'Job').slice(0, 80), request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: 'queued', folder: where, into, runs: list, units };
+    await okToPayJob(job);
     jobs.list.unshift(job);
     await saveJob(job);
     const waiting = jobs.current && jobs.current !== job;
@@ -16671,6 +16728,7 @@ const TOOL_IMPL = {
     const ask = saved.get('jobsAsk', true);
     const job = { id: crypto.randomUUID(), title: shot.title, request: asked.slice(0, 600), createdAt: new Date().toISOString(), status: ask ? 'draft' : 'queued', shot, into, runs: [], units: [], picks: {} };
     shotIntoJob(job);
+    if (!ask) await okToPayJob(job);
     jobs.list.unshift(job);
     await saveJob(job);
     const sheet = sheetWords(job.runs);
@@ -17146,17 +17204,18 @@ const TOOL_IMPL = {
     if (m?.kind !== 'video') throw new Error(`${m?.name || 'This model'} makes images: a spoken line needs a video model like MiniMax H3.`);
     if (!activeFlow()?.maps?.audio && !(await ensureLineWorkflow(m))) throw new Error(`No workflow of ${m.name} takes a spoken line (a Load Audio node). MiniMax H3's own one does: pick that model.`);
     if (!voices.status) await loadVoices();
-    if (!voicesReady()) throw new Error('Voices aren\'t installed: the user installs them with one click on the 🎙 Voices page.');
+    if (!voicesReady()) throw new Error('Voices aren\'t installed: the user installs them with one click on the 🎙 Voices & sound page.');
     const s = squash(which);
-    const v = s ? voices.list.find(x => squash(x.name) === s) || voices.list.find(x => squash(x.name).includes(s)) : voices.list.find(x => x.id === state.line.voice) || voices.list[0];
-    if (!v) throw new Error(which ? `No voice like “${which}”. The voices are: ${voices.list.map(x => x.name).join(', ') || 'none yet (make_voice)'}.` : 'There are no voices yet: make one with make_voice, or on the 🎙 Voices page.');
+    const v = s ? voices.list.find(x => squash(x.name) === s) || voices.list.find(x => localVoice(x) && squash(x.name).includes(s)) : voices.list.find(x => x.id === state.line.voice) || freeVoice();
+    if (!v) throw new Error(which ? `No voice like “${which}”. The voices are: ${voices.list.map(x => x.name).join(', ') || 'none yet (make_voice)'}.` : voices.list.length ? `Name the voice: ${voices.list.map(x => x.name).join(', ')} (ElevenLabs: each line uses credits).` : 'There are no voices yet: make one with make_voice, or on the 🎙 Voices & sound page.');
     setLine({ voice: v.id, text: line });
     return { summary: `🎙 ${v.name} says “${line}” (said at Generate; the video follows it)` };
   },
   make_voice: async ({ name, description, text, language }) => {
     if (!voices.status) await loadVoices();
-    if (!voicesReady()) throw new Error('Voices aren\'t installed: the user installs them with one click on the 🎙 Voices page.');
+    if (!voices.status?.installed) throw new Error('Voices aren\'t installed: the user installs them with one click on the 🎙 Voices & sound page.');
     const had = voices.list.find(v => v.name.toLowerCase() === clean(name).toLowerCase()); // a job run twice keeps its voice
+    if (had && !localVoice(had)) throw new Error(`“${had.name}” is one of the user's ElevenLabs voices, and stays. Give the new voice another name, or have “${had.name}” say the line (set_line).`);
     // The same name with the same description is the same voice; a new description is a new voice under that name
     // (the old one is let go), so "make Sarah: late thirties, calming" isn't answered with an earlier, different Sarah.
     if (had && squash(had.description) === squash(description)) return { summary: `🎙 The voice “${had.name}” is already there (${had.description.slice(0, 80)}); using it`, voice: had.name };
@@ -17170,7 +17229,7 @@ const TOOL_IMPL = {
     voices.list.push(v);
     if (isView('voices')) renderVoices();
     renderLine();
-    return { summary: had ? `🎙 Remade the voice “${v.name}” for its new description (${clean(description).slice(0, 80)}); the earlier “${had.name}” (${had.description.slice(0, 60)}) is gone` : `🎙 Made and kept the voice “${v.name}” (${d.seconds}s sample; the user can hear it on the Voices page)`, voice: v.name };
+    return { summary: had ? `🎙 Remade the voice “${v.name}” for its new description (${clean(description).slice(0, 80)}); the earlier “${had.name}” (${had.description.slice(0, 60)}) is gone` : `🎙 Made and kept the voice “${v.name}” (${d.seconds}s sample; the user can hear it on the Voices & sound page)`, voice: v.name };
   },
   set_auto_render: ({ on, renders_per_take }) => {
     const m = currentModel();
@@ -17195,6 +17254,7 @@ const TOOL_IMPL = {
     const auto = m && (state.manual || saved.get(autoRenderKey(m.id), false)) && workflowsFor(m.id).length > 0 && !chainOn();
     if (auto && state.manual) await okToRenderVideos(state.manualRenders, `Generate would render your own prompt${state.manualRenders > 1 ? ` ${state.manualRenders} times` : ''} right away (✍️ your own prompt is on)`);
     else if (auto) await okToRenderVideos(state.variations * state.chain.renders, `Generate would also render ${state.variations} take${state.variations > 1 ? 's' : ''}${state.chain.renders > 1 ? ` ×${state.chain.renders}` : ''} right away (auto-render is on for ${m.name})`);
+    await okToPayLine();
     const before = state.entry;
     await generate(undefined, folder);
     if (!state.entry?.id || state.entry === before) throw new Error(stageError() || 'Nothing was generated.');
@@ -17300,9 +17360,10 @@ const TOOL_IMPL = {
     const el = screenControl(control);
     const name = controlName(el);
     if (el.tagName === 'A' && el.origin !== location.origin) throw new Error('That link goes to a website: tell the user to open it.');
-    const ask = risky(el);
+    const risk = risky(el), costs = el.dataset.costs, ask = risk || costs; // costs: what it uses of an account the user pays for
+    if (['generateBtn', 'galleryCreate'].includes(el.id)) await okToPayLine();
     const what = el.dataset.armed ? clean(el.dataset.armLabel) : name; // armed: its name is the "Sure?" it shows now
-    if (ask && !(await confirmInChat(`Press “${what}”${sectionName(el) ? ` (${sectionName(el)})` : ''}?${el.dataset.armed ? ` It asks: “${name}”.` : ''} It may delete, reset or remove something for good.`, 'Yes, press it'))) {
+    if (ask && !(await confirmInChat(`Press “${what}”${sectionName(el) ? ` (${sectionName(el)})` : ''}?${el.dataset.armed ? ` It asks: “${name}”.` : ''} ${risk ? 'It may delete, reset or remove something for good.' : costs}`, 'Yes, press it', risk ? {} : { no: 'No' }))) {
       return { summary: `Didn't press “${what}”: the user said no`, declined: true };
     }
     if (!el.isConnected) throw new Error('The screen changed while the user was asked, and that control isn\'t there now. Look again with see_screen.');
@@ -17320,6 +17381,7 @@ const TOOL_IMPL = {
       throw new Error(`“${name}” isn't a box to type in: ${el.tagName === 'SELECT' ? 'use choose' : 'use press'}.`);
     }
     if (el.readOnly) throw new Error(`“${name}” can't be typed in.`);
+    if (el.type === 'password') throw new Error(`“${name}” is a secret: the user types it.`);
     el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
     el.value = String(text ?? '');
@@ -18158,7 +18220,11 @@ const spanWords = s => {
   if (m < 60) return `about ${m} minute${m === 1 ? '' : 's'}`;
   return `about ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 };
-function shotTimeText(shot) {
+// What its lines cost, when a voice is paid for.
+const shotCostText = shot => [...paidVoices((shot.scenes || []).map(sc => sc.video?.line).filter(l => l?.text).map(l => ({ voice: l.voice || shot.voice?.name || '', text: l.text })))]
+  .map(([v, lines]) => ` “${v.name}” is an ElevenLabs voice: ${lines.size === 1 ? 'its line uses' : `its ${lines.size} lines use`} about ${[...lines].join('').length.toLocaleString('en')} credits.`).join('');
+const shotTimeText = shot => shotTimeOnly(shot) + shotCostText(shot);
+function shotTimeOnly(shot) {
   const { seconds, counted, missing } = shotEstimate(shot);
   if (!counted) return `No estimate of how long it takes yet: nothing has rendered here on ${missing.length ? missing.join(' or ') : 'its models'}.`;
   const span = spanWords(seconds);
@@ -18246,7 +18312,7 @@ async function runShotForm(job, el, { then = 'run' } = {}) {
   $('form[data-shot]', el)?.remove(); // drawn afresh from the saved list
   renderJobsList();
   drawJobs();
-  if (then === 'run') runJobs();
+  if (then === 'run') { await okToPayJob(job, { asked: true }).catch(() => {}); runJobs(); }
 }
 
 // Boot: a job that was running when the page went away stops at the item it was on (marked to check).
@@ -18361,6 +18427,7 @@ async function jobStep(job, u, tool, args) {
 
 function jobAction(job, action) {
   job = jobs.list.find(j => j.id === job.id) || job; // the list may have been reloaded since
+  if (['pause', 'stop'].includes(action) && as.confirm?.job === job.id) { const { resolve } = as.confirm; as.confirm = null; resolve(null); renderAssistantLog(); }
   const mine = jobs.current === job;
   if (action === 'pause') {
     if (!mine) throw new Error('That job isn\'t running.');
@@ -18638,6 +18705,7 @@ const PANEL_SUMMARY = {
     const bg = !$('#wfpBackground').hidden && activeFlow()?.background;
     return `${state.image ? '🧍 Character attached' : 'No character'} · ${state.video ? `🕺 Motion video${state.video.seconds ? ` ${secsLabel(state.video.seconds)}` : ''}` : 'no motion video'}${bg ? ` · 🏞️ background from your ${bg.value}` : ''}`;
   },
+  'create-line': () => { const t = clean(state.line?.text), v = voices.list.find(x => x.id === state.line?.voice); return t && v ? `🎙 ${v.name}: “${shorten(t)}”` : ''; },
   'create-dials': () => [
     !$('#aspectField').hidden && $('#aspect').value, !$('#resolutionField').hidden && $('#resolution').value,
     durationValue(),

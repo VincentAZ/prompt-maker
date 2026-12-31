@@ -424,7 +424,7 @@ main:has(#view-create.active) { padding: 20px 28px; }
 .director-steps .quick-model-choice #quickModelName { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .director-steps .quick-model-choice .field { margin-top: 5px; }
 .director-steps .prompt-options { margin-top: 0; }
-.director-steps [data-panel="create-image"].collapsed > .panel-summary { display: none; }
+.director-steps [data-panel="create-image"].collapsed > .panel-summary, .director-steps .collapsed > .panel-summary:empty { display: none; }
 .director-steps .theme { min-height: 100px; }
 .director-steps [data-panel="create-dials"] { gap: 8px; }
 .director .dials, .director .dials.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
@@ -640,4 +640,4 @@ dialog#workflowHelp { width: min(600px, calc(100vw - 24px)); }
 }
 /* The whole size has to be readable: 1024×1024, not 1024×102. */
 @media (max-width: 1500px) { .director #resolution { font-size: 13px; letter-spacing: -.01em; padding-left: 10px; padding-right: 26px; } }
-@media (max-width: 480px) { .director #resolution { font-size: 12px; padding: 0 22px 0 9px; } .director-steps .task-choices { gap: 4px; } .director-steps .task-choice { font-size: 8.5px; letter-spacing: -.02em; padding-inline: 0; } }
+@media (max-width: 480px) { .director #resolution { font-size: 12px; padding: 0 22px 0 9px; min-height: 43px; } .director-steps .task-choices { gap: 4px; } .director-steps .task-choice { font-size: 8.5px; letter-spacing: -.02em; padding-inline: 0; } }

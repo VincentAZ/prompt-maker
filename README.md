@@ -55,11 +55,11 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.
 - **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and join them. The film above is four of these.
-- **A voice for your character.** Describe a voice in plain words, hear it, keep it by name and have your character say a line in a video.
+- **A voice for your character, and sound for your video.** Describe a voice in plain words, hear it, keep it by name and have your character say a line in a video. Connect your ElevenLabs account for studio voices, sound effects and music.
 - **Your best work stays findable.** Library folders group your artwork without moving files on disk; drag pictures into them or use Move to. Library also lets you rate it from 💀 to 💎, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them together (one .zip on another device). On the computer running Prompt Maker, **📁 Save to…** copies them as separate files into a folder you choose. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
 - **A creative partner when you need one.** Open **Ask** for an Assistant that looks at your renders, helps you choose, plans a task of several steps and ticks it off, can run a batch, and turns a script of scenes into a shot list you check on the Jobs page, then makes the stills, the clips and the film while you do other things. It starts closed and remembers your preference. On small screens, **Create / Results** keeps your work one click away, including beside Ask on a laptop.
 - **Several pictures at once.** A workflow that takes more than one picture (a person and a place with Krea 2 Character, pictures to combine with Qwen Image Edit, two views of the same person for MiniMax H3 Reference) gives **Add an image** a named slot per picture.
-- **Runs on your own computer.** No account, no telemetry. It talks only to your own LM Studio and ComfyUI, so your client's unreleased work stays on your machine. The one exception is a Cloud Brain you add yourself, with your own key, and it asks before using it.
+- **Runs on your own computer.** No account, no telemetry. It talks only to your own LM Studio and ComfyUI, so your client's unreleased work stays on your machine. The only exceptions are the ones you add yourself, with your own key: a Cloud Brain, which asks before it is used, and ElevenLabs for voices, sound effects and music, which gets only the words you ask to be made.
 
 <div align="center">
 
@@ -68,6 +68,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.120.0 — Voices & sound, with ElevenLabs.** Connect your ElevenLabs account and make **speech** in thousands of studio voices, **sound effects** from a description, and **music** as long as you need it. You see about what it costs before you click. Make a few takes, listen, and star the best; everything stays in **Your sounds**. The free voices on your own computer are still there, on the same page. [How it works](docs/guide.md#voices). Restart Prompt Maker once after updating.
 
 **1.119.0 — Deleted the wrong one? Bring it back.** Pictures, videos, prompts and folders you delete now wait in **🗑 Recently deleted** for 30 days, and come back to where they were. An **edit to a prompt** is kept too, when a save fails or the page reloads before you saved it. In the **Library** the pictures fill each row from side to side, whatever their shape. [How it works](docs/guide.md#recently-deleted). Restart Prompt Maker once after updating.
 
