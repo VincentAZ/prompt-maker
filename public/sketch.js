@@ -1,0 +1,538 @@
+// The canvas is always the finished PNG at its real size. Selection marks live
+// outside it, and thumbnails use the same painter at a smaller scale.
+const frames = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768] };
+const inks = { Charcoal: '#202731', Blue: '#245aca', Green: '#14734e', Red: '#bf3241', Purple: '#8544ac', Gold: '#f3b63e' };
+const tools = {
+  select: ['Select', 'M5 3l15 10-7 1-3 7z'],
+  pen: ['Pen', 'M3 21l1-5L17 3l4 4L8 20zM14 6l4 4'],
+  text: ['Text', 'M5 7V4h14v3M12 4v16M8 20h8'],
+  rectangle: ['Rectangle', 'M3 5h18v14H3z'],
+  ellipse: ['Oval', 'M2 12a10 8 0 1 0 20 0a10 8 0 1 0-20 0'],
+  triangle: ['Triangle', 'M12 3L2 20h20z'],
+  line: ['Line', 'M4 20L20 4'],
+  arrow: ['Arrow', 'M3 18L20 5M10 4l10 1-1 10'],
+};
+const shapes = ['rectangle', 'ellipse', 'triangle', 'line', 'arrow'];
+const segment = kind => kind === 'line' || kind === 'arrow';
+const closed = kind => shapes.includes(kind) && !segment(kind);
+const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+
+function pathOf({ kind, x, y, w, h, points, weight }) {
+  const p = new Path2D();
+  if (kind === 'pen') {
+    for (let i = 0; i < points.length; i += 2) p.lineTo(x + points[i] * w, y + points[i + 1] * h);
+    if (points.length === 2) p.lineTo(x + .01, y);
+  } else if (segment(kind)) {
+    p.moveTo(x, y);
+    p.lineTo(x + w, y + h);
+    if (kind === 'arrow') {
+      const size = Math.min(24 + weight * 2, Math.hypot(w, h) / 2);
+      for (const angle of [-.53, .53]) {
+        const a = Math.atan2(h, w) + angle;
+        p.moveTo(x + w, y + h);
+        p.lineTo(x + w - size * Math.cos(a), y + h - size * Math.sin(a));
+      }
+    }
+  } else if (kind === 'ellipse') p.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  else if (kind === 'triangle') {
+    p.moveTo(x + w / 2, y);
+    p.lineTo(x + w, y + h);
+    p.lineTo(x, y + h);
+    p.closePath();
+  } else p.rect(x, y, w, h);
+  return p;
+}
+
+function paint(canvas, page, scale = 1) {
+  const [width, height] = frames[page.frame];
+  if (canvas.width !== width * scale) canvas.width = width * scale;
+  if (canvas.height !== height * scale) canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const item of page.items) {
+    const { kind, x, y, w, h, ink, weight, label } = item;
+    const filled = closed(kind) && item.fill;
+    if (kind !== 'text') {
+      const path = pathOf(item);
+      ctx.strokeStyle = ctx.fillStyle = ink;
+      ctx.lineWidth = weight;
+      if (filled) ctx.fill(path);
+      ctx.stroke(path);
+    }
+    if (!label) continue;
+    const triangle = kind === 'triangle';
+    const free = kind === 'text';
+    const space = w * (free ? 1 : triangle ? .51 : .8);
+    ctx.fillStyle = filled ? (ink === inks.Gold ? inks.Charcoal : '#fff') : ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 100px sans-serif';
+    const size = Math.min(h * (free ? .84 : triangle ? .29 : .46), 100 * space / ctx.measureText(label).width);
+    ctx.font = `bold ${size}px sans-serif`;
+    ctx.fillText(label, x + w / 2, y + h * (triangle ? .73 : .52), space);
+  }
+}
+
+const toolButton = kind => `<button class="btn small" data-tool="${kind}">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${tools[kind][1]}"/></svg>${tools[kind][0]}</button>`;
+
+export function createSketch(root, { api, toast, slots, use }) {
+  root.innerHTML = `
+    <header class="page-head sk-row">
+      <div><h1>Sketch</h1><p>Make a rough picture that shows what goes where.</p></div>
+      <div class="sk-row">
+        <button class="btn" id="skDownload">↓ Download PNG</button>
+        <select id="skSlot" aria-label="Picture to use on Create" hidden></select>
+        <button class="btn primary" id="skUse">Use on Create →</button>
+      </div>
+    </header>
+    <div class="sk-row sk-save"><span id="skStatus" role="status">Opening sketches…</span><button class="btn small" id="skRetry" hidden>Try again</button></div>
+    <div id="skEditor" hidden>
+      <div class="sk-work">
+        <div class="sk-board">
+          <div class="sk-row sk-bar">
+            <select id="skFrame" aria-label="Frame"><option value="square">Square</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
+            <span id="skSize"></span>
+            <div class="sk-row">
+              <button class="btn small" id="skUndo" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button>
+              <button class="btn small" id="skRedo" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button>
+              <button class="btn small" id="skClear">Clear</button>
+            </div>
+          </div>
+          <div class="sk-mat">
+            <div id="skPaper">
+              <canvas id="skCanvas" tabindex="0" aria-label="Drawing" aria-describedby="skTip skKeys"></canvas>
+              <div id="skSelection" hidden><i></i><i></i></div>
+            </div>
+          </div>
+          <div class="sk-row sk-bottom">
+            <span id="skTip" aria-live="polite"></span>
+            <button class="btn small" id="skEdit">Add label</button>
+            <button class="btn small danger" id="skDelete">Delete</button>
+          </div>
+        </div>
+        <aside class="sk-tools" aria-label="Drawing tools">
+          <div class="sk-three">${['select', 'pen', 'text'].map(toolButton).join('')}</div>
+          <div><h2>Shapes</h2><p>Drag onto the paper or click to add.</p>
+            <div class="sk-shapes">${shapes.map(toolButton).join('')}</div>
+          </div>
+          <div><h2>Colour</h2><div class="sk-inks">${Object.entries(inks).map(([name, ink]) => `<button data-ink="${ink}" title="${name}" aria-label="${name}" style="--swatch: ${ink}"></button>`).join('')}</div></div>
+          <div><h2>Line width</h2><div class="sk-three">${[4, 9, 18].map((weight, i) => `<button class="btn small" data-weight="${weight}" aria-label="${['Thin','Medium','Thick'][i]}"><i style="height:${weight / 2}px"></i></button>`).join('')}</div></div>
+          <div class="sk-two"><button class="btn small" data-fill="false">Outline</button><button class="btn small" data-fill="true">Filled</button></div>
+          <details><summary>Keyboard controls</summary><p id="skKeys">Focus the paper. Use [ and ] to select a mark, arrows to move and Shift + arrows to resize. Enter adds or edits a label. Delete removes a mark. Escape deselects.</p></details>
+        </aside>
+      </div>
+      <div class="sk-row sk-shelf"><h2>Your sketches</h2>
+        <button class="btn small" id="skNew">＋ New</button><button class="btn small" id="skCopy">Make a copy</button>
+        <button class="btn small danger" id="skRemove">Delete sketch</button>
+      </div>
+      <div id="skPages"></div>
+    </div>
+    <dialog id="skDialog" class="modal" aria-labelledby="skQuestion" data-not-assistant>
+      <form method="dialog">
+        <h2 id="skQuestion"></h2>
+        <input id="skWords" aria-label="Words" maxlength="100" autocomplete="off" placeholder="Type here">
+        <div class="sk-row"><button class="btn" type="button" id="skCancel">Cancel</button><button class="btn primary" id="skOK">Done</button></div>
+      </form>
+    </dialog>`;
+  const $ = selector => root.querySelector(selector);
+  const canvas = $('#skCanvas');
+  const dialog = $('#skDialog');
+  const words = $('#skWords');
+  const frame = $('#skFrame');
+  const useButton = $('#skUse');
+  const status = $('#skStatus');
+  let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
+  let tool = 'pen', selected = -1, gesture = null;
+  let style = { ink: inks.Charcoal, weight: 9, fill: false };
+  const undo = [], redo = [];
+  const page = () => pages[current];
+  const pick = () => page().items[selected];
+
+  // Keep just the latest pending edit while a write is on its way.
+  async function save() {
+    dirty = true;
+    if (saving) return;
+    saving = true;
+    $('#skRetry').hidden = true;
+    status.textContent = 'Saving…';
+    try {
+      while (dirty) {
+        dirty = false;
+        const saved = await api('/api/sketches', { method: 'PUT', body: { pages, current, revision } });
+        revision = saved.revision;
+      }
+      status.textContent = 'Saved';
+    } catch (err) {
+      dirty = true;
+      status.textContent = `Not saved. ${err.message}`;
+      $('#skRetry').hidden = false;
+    } finally { saving = false; }
+  }
+  window.addEventListener('beforeunload', e => { if (dirty || saving) e.preventDefault(); });
+
+  function updateSlots() {
+    const choices = slots();
+    const slot = $('#skSlot');
+    if (choices.length === slot.length && choices.every((name, i) => slot.options[i].text === name)) return;
+    slot.hidden = choices.length < 2;
+    slot.replaceChildren(...choices.map((name, i) => new Option(name, i)));
+  }
+  async function open() {
+    updateSlots();
+    $('#skSlot').value = '0';
+    if (pages || loading) return;
+    loading = true;
+    $('#skRetry').hidden = true;
+    $('#skDownload').disabled = useButton.disabled = true;
+    try {
+      const book = await api('/api/sketches');
+      ({ pages, current, revision } = book);
+      $('#skEditor').hidden = false;
+      status.textContent = 'Saves automatically';
+      thumbnails();
+      refresh();
+    } catch (err) {
+      status.textContent = `Couldn’t open your sketches. ${err.message}`;
+      $('#skRetry').hidden = false;
+    } finally { loading = false; }
+  }
+  $('#skRetry').onclick = () => pages ? save() : open();
+
+  function thumbnails() {
+    $('#skPages').replaceChildren(...pages.map((p, index) => {
+      const button = document.createElement('button');
+      button.setAttribute('aria-label', `Sketch ${index + 1}`);
+      button.setAttribute('aria-pressed', index === current);
+      const thumb = document.createElement('canvas');
+      paint(thumb, p, 1 / 8);
+      button.append(thumb);
+      button.onclick = () => { if (index !== current) switchPage(index); };
+      return button;
+    }));
+  }
+
+  function switchPage(index) {
+    current = index;
+    selected = -1;
+    undo.length = redo.length = 0;
+    tool = 'pen';
+    thumbnails();
+    refresh();
+    save();
+    canvas.focus();
+  }
+
+  function commit(next, index = selected) {
+    undo.push(page());
+    if (undo.length > 60) undo.shift();
+    redo.length = 0;
+    apply(next, index);
+  }
+  function apply(next, index) {
+    pages[current] = next;
+    selected = index;
+    paint($('#skPages').children[current].firstChild, next, 1 / 8);
+    refresh();
+    save();
+  }
+  function history(from, to) {
+    if (!from.length || gesture) return;
+    to.push(page());
+    apply(from.pop(), -1);
+  }
+  function replace(item) {
+    commit({ ...page(), items: page().items.with(selected, item) });
+  }
+  function remove() {
+    if (pick()) commit({ ...page(), items: page().items.filter((_, i) => i !== selected) }, -1);
+  }
+  function add(item) {
+    tool = 'select';
+    commit({ ...page(), items: [...page().items, item] }, page().items.length);
+    canvas.focus();
+  }
+
+  function draw(drawing = page(), index = selected) {
+    paint(canvas, drawing);
+    const box = $('#skSelection');
+    const item = drawing.items[index];
+    box.hidden = !item;
+    if (!item) return;
+    const { x, y, w, h } = item;
+    Object.assign(box.style, {
+      left: `${100 * Math.min(x, x + w) / canvas.width}%`,
+      top: `${100 * Math.min(y, y + h) / canvas.height}%`,
+      width: `${100 * Math.abs(w) / canvas.width}%`,
+      height: `${100 * Math.abs(h) / canvas.height}%`,
+    });
+    box.classList.toggle('sk-reverse', (w < 0) !== (h < 0));
+  }
+  function refresh() {
+    const item = pick();
+    draw();
+    const empty = !page().items.length;
+    $('#skPaper').style.setProperty('--ratio', canvas.width / canvas.height);
+    frame.value = page().frame;
+    $('#skSize').textContent = `${canvas.width} × ${canvas.height}`;
+    $('#skUndo').disabled = !undo.length;
+    $('#skRedo').disabled = !redo.length;
+    $('#skDelete').disabled = !item;
+    $('#skEdit').disabled = !(closed(item?.kind) || item?.kind === 'text');
+    $('#skEdit').textContent = item?.kind === 'text' ? 'Edit text' : item?.label ? 'Edit label' : 'Add label';
+    $('#skClear').disabled = $('#skDownload').disabled = $('#skCopy').disabled = empty;
+    $('#skRemove').disabled = empty && pages.length === 1;
+    useButton.disabled = empty || sending;
+    canvas.style.cursor = tool === 'pen' ? 'crosshair' : tool === 'text' ? 'text' : 'default';
+    $('#skTip').textContent = tool === 'pen' ? 'Draw on the paper. Pick Select to move a mark.'
+      : tool === 'text' ? 'Click the paper or press Enter to type.'
+      : item ? `${tools[item.kind][0]} · Drag to move, pull a dot to resize.` : 'Click a mark to move or change it.';
+    for (const b of root.querySelectorAll('[data-tool], [data-ink], [data-weight], [data-fill]')) {
+      const [key, value] = Object.entries(b.dataset)[0];
+      b.setAttribute('aria-pressed', value === String(key === 'tool' ? tool : (item || style)[key]));
+      if (key === 'weight') b.disabled = item?.kind === 'text' || tool === 'text';
+      if (key === 'fill') b.disabled = Boolean(item && !closed(item.kind)) || tool === 'text';
+    }
+  }
+
+  function ask(title, action, initial = null) {
+    $('#skQuestion').textContent = title;
+    words.hidden = initial === null;
+    words.value = initial || '';
+    $('#skOK').textContent = words.hidden ? title.split(' ')[0] : 'Done';
+    dialog.returnValue = '';
+    dialog.onclose = () => { if (dialog.returnValue === 'ok') action(words.value.trim()); };
+    $('#skOK').value = 'ok';
+    dialog.showModal();
+    if (words.hidden) $('#skCancel').focus();
+    else { words.focus(); words.select(); }
+  }
+  $('#skCancel').onclick = () => dialog.close();
+  function editLabel() {
+    if ($('#skEdit').disabled) return;
+    const item = pick();
+    ask($('#skEdit').textContent, label => {
+      if (label === item.label) return;
+      if (label || item.kind !== 'text') replace({ ...item, label });
+      else remove();
+    }, item.label);
+  }
+  function makeItem(kind, x, y) {
+    const w = kind === 'text' ? 300 : 240;
+    const h = segment(kind) ? 0 : kind === 'text' ? 80 : 164;
+    return { kind, ...style, x: x - w / 2, y: y - h / 2, w, h, label: '' };
+  }
+  function writeAt(x, y) {
+    ask('Add text', label => { if (label) add({ ...makeItem('text', x, y), label }); }, '');
+  }
+  frame.onchange = () => {
+    const [width, height] = frames[frame.value];
+    const sx = width / canvas.width, sy = height / canvas.height;
+    const items = page().items.map(o => ({ ...o, x: o.x * sx, w: o.w * sx, y: o.y * sy, h: o.h * sy }));
+    commit({ frame: frame.value, items });
+  };
+  $('#skUndo').onclick = () => history(undo, redo);
+  $('#skRedo').onclick = () => history(redo, undo);
+  $('#skDelete').onclick = remove;
+  $('#skEdit').onclick = editLabel;
+  $('#skClear').onclick = () => ask('Clear this sketch?', () => commit({ ...page(), items: [] }, -1));
+  $('#skRemove').onclick = () => ask('Delete this sketch?', () => {
+    pages.splice(current, 1);
+    if (!pages.length) pages.push({ frame: 'square', items: [] });
+    switchPage(Math.min(current, pages.length - 1));
+  });
+  function newPage(copy) {
+    if (pages.length >= 100) return toast('Delete a sketch first to make room for another.', true);
+    // Edits always replace a page, so copies can share the original until then.
+    pages.push(copy ? page() : { frame: page().frame, items: [] });
+    switchPage(pages.length - 1);
+  }
+  $('#skNew').onclick = () => newPage(false);
+  $('#skCopy').onclick = () => newPage(true);
+  $('#skDownload').onclick = () => {
+    const link = document.createElement('a');
+    link.download = `sketch-${current + 1}.png`;
+    link.href = canvas.toDataURL();
+    link.click();
+  };
+  useButton.onclick = async () => {
+    sending = useButton.disabled = true;
+    try { await use(canvas.toDataURL(), canvas.width / canvas.height, Number($('#skSlot').value)); }
+    catch (err) { toast(err.message, true); }
+    finally { sending = false; refresh(); }
+  };
+
+  $('.sk-tools').onclick = e => {
+    const button = e.target.closest('button');
+    if (!button || gesture) return;
+    const { tool: kind, ink, weight, fill } = button.dataset;
+    if (shapes.includes(kind)) return add(makeItem(kind, canvas.width / 2, canvas.height / 2));
+    if (kind) {
+      tool = kind;
+      selected = -1;
+      canvas.focus();
+    } else {
+      const changes = ink ? { ink } : weight ? { weight: Number(weight) } : { fill: fill === 'true' };
+      style = { ...style, ...changes };
+      if (pick()) return replace({ ...pick(), ...changes });
+    }
+    refresh();
+  };
+
+  // Positions are in paper pixels. Only a mark's own path moves or stretches,
+  // including for a pen stroke, whose points are fractions of its original box.
+  const scale = () => canvas.width / canvas.getBoundingClientRect().width;
+  function position(e) {
+    const rect = canvas.getBoundingClientRect();
+    return [Math.round((e.clientX - rect.left) * canvas.width / rect.width), Math.round((e.clientY - rect.top) * canvas.height / rect.height)];
+  }
+  function handle(x, y) {
+    if (!pick()) return null;
+    const o = pick();
+    const start = Math.hypot(x - o.x, y - o.y);
+    const end = Math.hypot(x - o.x - o.w, y - o.y - o.h);
+    if (Math.min(start, end) > 13 * scale()) return null;
+    return start < end ? 'start' : 'end';
+  }
+  function hit(x, y) {
+    const ctx = canvas.getContext('2d');
+    return page().items.findLastIndex(o => {
+      const path = pathOf(o);
+      ctx.lineWidth = o.weight + 12 * scale();
+      return ((closed(o.kind) || o.kind === 'text') && ctx.isPointInPath(path, x, y)) || ctx.isPointInStroke(path, x, y);
+    });
+  }
+  function transform(o, action, dx, dy) {
+    const { x, y, w, h } = o;
+    if (action === 'move') {
+      // Keep the centre on the paper while allowing the edges to be cropped.
+      return { ...o, x: clamp(x + dx, -w / 2, canvas.width - w / 2),
+        y: clamp(y + dy, -h / 2, canvas.height - h / 2) };
+    }
+    const start = action === 'start';
+    const min = segment(o.kind) ? -1536 : 16;
+    const width = dx ? clamp(w + (start ? -dx : dx), min, 1536) : w;
+    const height = dy ? clamp(h + (start ? -dy : dy), min, 1536) : h;
+    if (segment(o.kind) && Math.hypot(width, height) < 16) return o;
+    const resized = { ...o, x: start ? x + w - width : x, y: start ? y + h - height : y, w: width, h: height };
+    return transform(resized, 'move', 0, 0);
+  }
+  function stroke(points) {
+    let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const [px, py] of points) {
+      x = Math.min(x, px); y = Math.min(y, py);
+      right = Math.max(right, px); bottom = Math.max(bottom, py);
+    }
+    const w = Math.max(1, right - x), h = Math.max(1, bottom - y);
+    const fraction = n => Math.round(n * 10000) / 10000;
+    return { ...style, kind: 'pen', label: '', x, y, w, h, points: points.flatMap(([px, py]) => [fraction((px - x) / w), fraction((py - y) / h)]) };
+  }
+
+  // Pointer capture lets a shape start in the palette and end on the paper
+  // with a mouse, stylus or finger. A plain button activation places it centrally.
+  let dragged = false;
+  root.addEventListener('click', e => {
+    if (dragged && e.detail && e.target.closest('[data-tool]')) e.stopPropagation();
+    dragged = false;
+  }, true);
+  root.onpointerdown = e => {
+    if (gesture || e.button !== 0 || !e.isPrimary) return;
+    dragged = false;
+    const button = e.target.closest('[data-tool]');
+    const kind = button?.dataset.tool;
+    if (e.target !== canvas && !shapes.includes(kind)) return;
+    const [x, y] = position(e);
+    let action = kind ? 'place' : tool;
+    if (action === 'select') {
+      action = handle(x, y);
+      if (!action) {
+        selected = hit(x, y);
+        refresh();
+        if (selected < 0) return;
+        action = 'move';
+      }
+    }
+    (button || canvas).setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, action, kind, x, y, points: [[x, y]] };
+  };
+  function track(e, done) {
+    const [x, y] = position(e);
+    const { action, kind, points } = gesture;
+    const dx = x - gesture.x, dy = y - gesture.y;
+    const inside = x >= 0 && y >= 0 && x < canvas.width && y < canvas.height;
+    if (action === 'text') {
+      if (done && inside) writeAt(x, y);
+    } else if (action === 'place') {
+      if (Math.hypot(dx, dy) > 8 * scale()) dragged = true;
+      if (!inside) return draw();
+      const item = makeItem(kind, x, y);
+      if (done) add(item);
+      else draw({ ...page(), items: [...page().items, item] }, page().items.length);
+    } else if (action === 'pen') {
+      const [px, py] = points.at(-1);
+      if (px !== x || py !== y) points.push([clamp(x, -256, canvas.width + 256), clamp(y, -256, canvas.height + 256)]);
+      const item = stroke(points);
+      if (done) commit({ ...page(), items: [...page().items, item] });
+      else draw({ ...page(), items: [...page().items, item] });
+    } else {
+      const item = transform(pick(), action, dx, dy);
+      if (!done) draw({ ...page(), items: page().items.with(selected, item) });
+      else if (dx || dy) replace(item);
+      else draw();
+    }
+  }
+  root.onpointermove = e => {
+    if (gesture?.id === e.pointerId) track(e, false);
+    else if (pages && !gesture && e.target === canvas && tool === 'select') {
+      const [x, y] = position(e);
+      canvas.style.cursor = handle(x, y) ? (pick().w * pick().h < 0 ? 'nesw-resize' : 'nwse-resize')
+        : hit(x, y) >= 0 ? 'move' : 'default';
+    }
+  };
+  root.onpointerup = e => {
+    if (gesture?.id !== e.pointerId) return;
+    track(e, true);
+    gesture = null;
+  };
+  root.onlostpointercapture = root.onpointercancel = e => {
+    if (gesture?.id !== e.pointerId) return;
+    gesture = null;
+    draw();
+  };
+  canvas.ondblclick = () => { if (tool === 'select') editLabel(); };
+
+  root.onkeydown = e => {
+    if (dialog.open || !pages || gesture || e.target.matches('input, select')) return;
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) history(redo, undo);
+      else history(undo, redo);
+      return;
+    }
+    if (e.target !== canvas) return;
+    const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+    if (key === 'escape') {
+      tool = 'select';
+      selected = -1;
+      refresh();
+    } else if ((key === '[' || key === ']') && page().items.length) {
+      const count = page().items.length;
+      tool = 'select';
+      selected = key === ']' ? (selected + 1) % count : (Math.max(selected, 0) + count - 1) % count;
+      refresh();
+    } else if (key === 'enter') {
+      if (tool === 'text') writeAt(canvas.width / 2, canvas.height / 2);
+      else editLabel();
+    } else if (key === 'delete' || key === 'backspace') remove();
+    else if (arrows[key] && pick()) {
+      const [dx, dy] = arrows[key];
+      replace(transform(pick(), e.shiftKey ? 'end' : 'move', dx * 8, dy * 8));
+    } else return;
+    e.preventDefault();
+  };
+  return { open, updateSlots };
+}

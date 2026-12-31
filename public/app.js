@@ -2,6 +2,7 @@
 import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
+import { createSketch } from './sketch.js';
 import { createVideoEditor } from './video-editor.js';
 import { createLibraryFolders } from './library-folders.js';
 import { createSaveTo } from './save-to.js';
@@ -844,8 +845,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'sketch', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -874,12 +875,13 @@ function showView(name, { push = true, byUser = false } = {}) {
   placeReel(name);
   const hash = name === 'help' && sub ? `#help/${sub}` : `#${name}`; // (a help page has its own address)
   $('#studioPage').textContent = VIEW_LABELS[name];
-  $('#studioGroup').textContent = ['create', 'gallery', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
+  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
   setNavigation(false);
   if (push && location.hash !== hash) history.pushState(null, '', hash);
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
+  if (name === 'sketch') sketch.open();
   if (name === 'history') loadHistory();
   if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
@@ -954,6 +956,40 @@ async function joinVideos(items, title) {
   if (isView('gallery')) loadGallery(); else renderReel();
   return r;
 }
+const sketch = createSketch($('#view-sketch'), {
+  api, toast,
+  slots: () => pictureSlots().slice(0, 1 + $$('#extraSlots .xslot').length).map((s, i) => s.label || `Picture ${i + 1}`),
+  use: async (image, ratio, slot) => {
+    const model = currentModel();
+    const workflow = activeFlow()?.id;
+    if (model?.noImage) throw new Error(`${model.name} takes words only. Pick a model on Create that accepts a picture.`);
+    // Keep the exact PNG. The ordinary file picker converts uploads to JPEG.
+    const { file } = await api('/api/images', { method: 'POST', body: { image } });
+    const files = slot && await Promise.all(state.extras.map(x => x?.stored || x?.file || null));
+    if (!isView('sketch') || model?.id !== currentModel()?.id || workflow !== activeFlow()?.id || (slot && !pictureSlots()[slot])) {
+      throw new Error('Create changed. Check the model and try again.');
+    }
+    if (slot) {
+      files[slot - 1] = file;
+      setExtras(files);
+      renderWorkflowWarning();
+    } else {
+      if (rolesFor(model).includes('reference')) {
+        state.imageRole = 'reference';
+        saved.set('imageRole', 'reference');
+      }
+      setImage({ file, ratio });
+      matchImageAspect();
+    }
+    showView('create', { byUser: true });
+    setCreateWorkspace('create');
+    setPanel($('[data-panel="create-image"]'), false, false);
+    const target = slot ? $(`#extraSlots [data-slot="${slot - 1}"]`) : $('#dropzone');
+    target.scrollIntoView({ block: 'center' });
+    toast('Sketch added to Create');
+  },
+});
+
 const videoEditor = createVideoEditor({
   api, esc,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
@@ -2652,6 +2688,7 @@ function renderRole() {
   try { renderLine(); } catch (err) { console.error('line block:', err); } // never in the way of the rest of your inputs
   $('#turnaroundBtn').hidden = paired || m?.kind !== 'image';
   renderExtraSlots();
+  if (isView('sketch')) sketch.updateSlots(); // workflows can arrive after a reload on Sketch
   $('#themeOpt').textContent = m?.fixedPrompt ? 'not needed' : state.manual ? 'sent word for word' : hasImage || (motion && state.video) ? 'optional' : '';
   $('#surpriseBtn').hidden = wordForWord(m); // (no Brain writes, so no idea to surprise it with)
   themePlaceholder();
@@ -7255,6 +7292,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
+  $('#wipeWhat').textContent += ' All your sketches will be deleted too.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';

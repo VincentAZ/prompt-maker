@@ -47,6 +47,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 ## What you get
 
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
+- **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
@@ -65,6 +66,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.108.0 — Sketch what goes where.** The new **Sketch** tab is a sheet of paper in the shape you pick. Draw with a pen, drag boxes, ovals, triangles, lines and arrows onto it, label them (*window*, *dog*) and add text, then **Use on Create** puts the sketch in **Add an image** as a reference. Your sketches are kept, to open again, copy or download. [Sketch](docs/guide.md#sketch).
 
 **1.107.0 — Make more of your best pictures, sort them into folders, save copies where you want.** In the **Library**, pick several pictures or videos and click **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** group your work: drag pictures in, or use **Move to…**; the files on disk don't move. **📁 Save to…** copies the ones you picked, as separate files, into a folder you choose. And the order menu has **Best rated first**: your 💎 ones on top, the ones you haven't rated last. [Your renders and the Library](docs/guide.md#5-your-renders-and-the-library).
 

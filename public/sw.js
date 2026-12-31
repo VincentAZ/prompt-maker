@@ -1,8 +1,8 @@
 // Keeps a copy of the app's page, so it still opens when Prompt Maker's server is off. The page then shows
 // "Prompt Maker's server isn't running" with a Start button, and reconnects once the server is back.
 // Network first: while the server is up, every load is fresh (and refreshes the copy).
-const CACHE = 'prompt-maker-shell-v12';
-const SHELL = ['/', '/app.js', '/picture-roles.js', '/workflow-help.js', '/recipe.js', '/batches.js', '/help.js', '/video-editor.js', '/library-folders.js', '/save-to.js', '/app.css', '/studio.css', '/library-folders.css', '/save-to.css', '/themes.css', '/ui-theme.js', '/window-prefs.js', '/fonts/studio-sans.ttf', '/icon.svg', '/icons/prompt-maker.ico', '/icons/prompt-maker-32.png', '/icons/prompt-maker-16.png', '/shape-sample.svg', '/fonts/bricolage.woff2', '/fonts/jetbrains-mono.woff2'];
+const CACHE = 'prompt-maker-shell-v13';
+const SHELL = ['/', '/app.js', '/picture-roles.js', '/workflow-help.js', '/recipe.js', '/batches.js', '/help.js', '/video-editor.js', '/sketch.js', '/sketch.css', '/library-folders.js', '/save-to.js', '/app.css', '/studio.css', '/library-folders.css', '/save-to.css', '/themes.css', '/ui-theme.js', '/window-prefs.js', '/fonts/studio-sans.ttf', '/icon.svg', '/icons/prompt-maker.ico', '/icons/prompt-maker-32.png', '/icons/prompt-maker-16.png', '/shape-sample.svg', '/fonts/bricolage.woff2', '/fonts/jetbrains-mono.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
