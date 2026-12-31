@@ -1,6 +1,11 @@
 // The canvas is always the finished PNG at its real size. Selection marks live
 // outside it, and thumbnails use the same painter at a smaller scale.
-const frames = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768] };
+import { PRESETS, figuresOf, markOf, startingBody, upgraded } from './pose-figure.js';
+
+// portrait2 and landscape2 are the Pose tab's sizes: a sketch made from a pose keeps the pose picture's shape.
+const frames = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768], tall: [768, 1344], wide: [1344, 768], portrait2: [832, 1248], landscape2: [1248, 832] };
+const frameNames = { square: 'Square', portrait: 'Portrait', landscape: 'Landscape', tall: 'Tall', wide: 'Wide', portrait2: 'Portrait 2:3', landscape2: 'Landscape 3:2' };
+const fromPose = ['portrait2', 'landscape2']; // offered only on a sketch that has one, or has people in it
 const inks = { Charcoal: '#202731', Blue: '#245aca', Green: '#14734e', Red: '#bf3241', Purple: '#8544ac', Gold: '#f3b63e' };
 const tools = {
   select: ['Select', 'M5 3l15 10-7 1-3 7z'],
@@ -11,11 +16,14 @@ const tools = {
   triangle: ['Triangle', 'M12 3L2 20h20z'],
   line: ['Line', 'M4 20L20 4'],
   arrow: ['Arrow', 'M3 18L20 5M10 4l10 1-1 10'],
+  person: ['Person', ''],
 };
 const shapes = ['rectangle', 'ellipse', 'triangle', 'line', 'arrow'];
 const segment = kind => kind === 'line' || kind === 'arrow';
 const closed = kind => shapes.includes(kind) && !segment(kind);
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+
+const BIGGEST = 2048; // how wide or tall a person can be made (the server keeps marks within 4096)
 
 function pathOf({ kind, x, y, w, h, points, weight }) {
   const p = new Path2D();
@@ -39,8 +47,27 @@ function pathOf({ kind, x, y, w, h, points, weight }) {
     p.lineTo(x + w, y + h);
     p.lineTo(x, y + h);
     p.closePath();
-  } else p.rect(x, y, w, h);
+  } else p.rect(x, y, w, h); // (a person too: its box is what is picked)
   return p;
+}
+
+// A person is a flat mannequin: limbs kept as fractions of the mark's box, the farthest first, so a nearer limb
+// covers the one behind it. Outline: the paper shows through. Filled: solid, with a thin gap where limbs cross.
+function paintPerson(ctx, { x, y, w, h, ink, weight, fill, limbs }) {
+  const edge = Math.max(2, weight * .55);
+  ctx.lineCap = 'round';
+  for (const [x1, y1, x2, y2, wide] of limbs) {
+    const ax = x + x1 * w, ay = y + y1 * h, bx = x + x2 * w, by = y + y2 * h, width = Math.max(wide * h, 2);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax === bx && ay === by ? bx + .01 : bx, by);
+    for (const [colour, line] of fill ? [['#fff', width + edge], [ink, width]] : [[ink, width], ['#fff', width - 2 * edge]]) {
+      if (line <= 0) continue;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = line;
+      ctx.stroke();
+    }
+  }
 }
 
 function paint(canvas, page, scale = 1) {
@@ -55,6 +82,18 @@ function paint(canvas, page, scale = 1) {
   for (const item of page.items) {
     const { kind, x, y, w, h, ink, weight, label } = item;
     const filled = closed(kind) && item.fill;
+    if (kind === 'person') {
+      paintPerson(ctx, item);
+      if (label) { // a name under their feet
+        const size = clamp(h * .07, 20, 48);
+        ctx.fillStyle = ink;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `bold ${size}px sans-serif`;
+        ctx.fillText(label, x + w / 2, y + h + size * .75, Math.max(w, 320));
+      }
+      continue;
+    }
     if (kind !== 'text') {
       const path = pathOf(item);
       ctx.strokeStyle = ctx.fillStyle = ink;
@@ -94,7 +133,7 @@ export function createSketch(root, { api, toast, slots, use }) {
       <div class="sk-work">
         <div class="sk-board">
           <div class="sk-row sk-bar">
-            <select id="skFrame" aria-label="Frame"><option value="square">Square</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
+            <select id="skFrame" aria-label="Frame"></select>
             <span id="skSize"></span>
             <div class="sk-row">
               <button class="btn small" id="skUndo" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button>
@@ -110,6 +149,9 @@ export function createSketch(root, { api, toast, slots, use }) {
           </div>
           <div class="sk-row sk-bottom">
             <span id="skTip" aria-live="polite"></span>
+            <button class="btn small" id="skPose" hidden>Change pose</button>
+            <button class="btn small" id="skBack" title="Draw this behind the other marks">Send to back</button>
+            <button class="btn small" id="skFront" title="Draw this over the other marks">Bring to front</button>
             <button class="btn small" id="skEdit">Add label</button>
             <button class="btn small danger" id="skDelete">Delete</button>
           </div>
@@ -118,6 +160,9 @@ export function createSketch(root, { api, toast, slots, use }) {
           <div class="sk-three">${['select', 'pen', 'text'].map(toolButton).join('')}</div>
           <div><h2>Shapes</h2><p>Drag onto the paper or click to add.</p>
             <div class="sk-shapes">${shapes.map(toolButton).join('')}</div>
+          </div>
+          <div><h2>People</h2><p>Drag a person onto the paper or click to add. To change a person’s pose, select them and choose Change pose.</p>
+            <div class="sk-people" id="skPeople"></div>
           </div>
           <div><h2>Colour</h2><div class="sk-inks">${Object.entries(inks).map(([name, ink]) => `<button data-ink="${ink}" title="${name}" aria-label="${name}" style="--swatch: ${ink}"></button>`).join('')}</div></div>
           <div><h2>Line width</h2><div class="sk-three">${[4, 9, 18].map((weight, i) => `<button class="btn small" data-weight="${weight}" aria-label="${['Thin','Medium','Thick'][i]}"><i style="height:${weight / 2}px"></i></button>`).join('')}</div></div>
@@ -146,7 +191,7 @@ export function createSketch(root, { api, toast, slots, use }) {
   const useButton = $('#skUse');
   const status = $('#skStatus');
   let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
-  let tool = 'pen', selected = -1, gesture = null;
+  let tool = 'pen', selected = -1, gesture = null, reposing = false, oldServer = false;
   let style = { ink: inks.Charcoal, weight: 9, fill: false };
   const undo = [], redo = [];
   const page = () => pages[current];
@@ -168,12 +213,39 @@ export function createSketch(root, { api, toast, slots, use }) {
       status.textContent = 'Saved';
     } catch (err) {
       dirty = true;
-      status.textContent = `Not saved. ${err.message}`;
+      status.textContent = oldServer ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
       $('#skRetry').hidden = false;
     } finally { saving = false; }
   }
   window.addEventListener('beforeunload', e => { if (dirty || saving) e.preventDefault(); });
 
+  // The People palette: the starting poses, then everyone in your saved poses as they are seen there.
+  let people = [];
+  function showPeople(saved = []) {
+    people = [...Object.entries(PRESETS).map(([id, [name]]) => ({ name, mark: markOf(startingBody(id)) })),
+      ...saved.flatMap((pose, index) => figuresOf(pose).map((mark, i, all) => ({ name: `Your pose ${index + 1}${all.length > 1 ? `, person ${i + 1}` : ''}`, mark })))].filter(p => p.mark);
+    $('#skPeople').replaceChildren(...people.map((p, index) => {
+      const button = document.createElement('button');
+      button.className = 'btn small';
+      button.dataset.person = index;
+      button.title = p.name;
+      button.setAttribute('aria-label', p.name);
+      const thumb = document.createElement('canvas');
+      thumb.width = Math.max(1, Math.round(60 * p.mark.w / p.mark.h));
+      thumb.height = 60;
+      paintPerson(thumb.getContext('2d'), { x: 0, y: 0, w: thumb.width, h: 60, ink: inks.Charcoal, weight: 2, fill: true, limbs: p.mark.limbs });
+      button.append(thumb);
+      return button;
+    }));
+  }
+  async function loadPeople() {
+    if (!people.length) showPeople();
+    try {
+      const { pages: poses } = await api('/api/poses');
+      oldServer = poses.some(pose => !Array.isArray(pose.people)); // the page is newer than the running app: people can't be saved until it restarts
+      showPeople(poses.map(upgraded).filter(pose => Array.isArray(pose.people)));
+    } catch { /* the starting poses are still there */ }
+  }
   function updateSlots() {
     const choices = slots();
     const slot = $('#skSlot');
@@ -181,10 +253,15 @@ export function createSketch(root, { api, toast, slots, use }) {
     slot.hidden = choices.length < 2;
     slot.replaceChildren(...choices.map((name, i) => new Option(name, i)));
   }
-  async function open() {
+  let opening = null;
+  function open() {
     updateSlots();
     $('#skSlot').value = '0';
-    if (pages || loading) return;
+    loadPeople();
+    if (pages) return Promise.resolve();
+    return opening ||= load().finally(() => { opening = null; });
+  }
+  async function load() {
     loading = true;
     $('#skRetry').hidden = true;
     $('#skDownload').disabled = useButton.disabled = true;
@@ -276,12 +353,20 @@ export function createSketch(root, { api, toast, slots, use }) {
     draw();
     const empty = !page().items.length;
     $('#skPaper').style.setProperty('--ratio', canvas.width / canvas.height);
+    if (item?.kind !== 'person') reposing = false;
+    const offered = Object.keys(frames).filter(id => !fromPose.includes(id) || id === page().frame || page().items.some(o => o.kind === 'person'));
+    if (offered.join() !== [...frame.options].map(o => o.value).join()) frame.replaceChildren(...offered.map(id => new Option(frameNames[id], id)));
     frame.value = page().frame;
     $('#skSize').textContent = `${canvas.width} × ${canvas.height}`;
     $('#skUndo').disabled = !undo.length;
     $('#skRedo').disabled = !redo.length;
     $('#skDelete').disabled = !item;
-    $('#skEdit').disabled = !(closed(item?.kind) || item?.kind === 'text');
+    $('#skPose').hidden = item?.kind !== 'person';
+    $('#skPose').setAttribute('aria-pressed', String(reposing));
+    $('#skBack').hidden = $('#skFront').hidden = !item || page().items.length < 2;
+    $('#skBack').disabled = selected === 0;
+    $('#skFront').disabled = selected === page().items.length - 1;
+    $('#skEdit').disabled = !(closed(item?.kind) || item?.kind === 'text' || item?.kind === 'person');
     $('#skEdit').textContent = item?.kind === 'text' ? 'Edit text' : item?.label ? 'Edit label' : 'Add label';
     $('#skClear').disabled = $('#skDownload').disabled = $('#skCopy').disabled = empty;
     $('#skRemove').disabled = empty && pages.length === 1;
@@ -289,12 +374,14 @@ export function createSketch(root, { api, toast, slots, use }) {
     canvas.style.cursor = tool === 'pen' ? 'crosshair' : tool === 'text' ? 'text' : 'default';
     $('#skTip').textContent = tool === 'pen' ? 'Draw on the paper. Pick Select to move a mark.'
       : tool === 'text' ? 'Click the paper or press Enter to type.'
+      : reposing ? 'Click a pose under People.'
+      : item?.kind === 'person' ? 'Person · Drag to move, pull a dot to resize.'
       : item ? `${tools[item.kind][0]} · Drag to move, pull a dot to resize.` : 'Click a mark to move or change it.';
     for (const b of root.querySelectorAll('[data-tool], [data-ink], [data-weight], [data-fill]')) {
       const [key, value] = Object.entries(b.dataset)[0];
       b.setAttribute('aria-pressed', value === String(key === 'tool' ? tool : (item || style)[key]));
       if (key === 'weight') b.disabled = item?.kind === 'text' || tool === 'text';
-      if (key === 'fill') b.disabled = Boolean(item && !closed(item.kind)) || tool === 'text';
+      if (key === 'fill') b.disabled = Boolean(item && !closed(item.kind) && item.kind !== 'person') || tool === 'text';
     }
   }
 
@@ -325,19 +412,51 @@ export function createSketch(root, { api, toast, slots, use }) {
     const h = segment(kind) ? 0 : kind === 'text' ? 80 : 164;
     return { kind, ...style, x: x - w / 2, y: y - h / 2, w, h, label: '' };
   }
+  // People are one size whatever their pose: a standing person from the palette is a little over half the paper's
+  // height, and someone lying down is as long as that. Limbs are round sticks, as wide on paper from any side, so
+  // the widest (the body) says how big a person is drawn.
+  const widest = mark => Math.max(...mark.limbs.map(l => l[4]));
+  function makePerson(mark, x, y) {
+    let h = canvas.height * .56 * widest(people[0].mark) / widest(mark), w = h * mark.w / mark.h;
+    const fit = Math.min(1, canvas.width * .94 / w, canvas.height * .94 / h);
+    [w, h] = [Math.round(w * fit), Math.round(h * fit)];
+    return { kind: 'person', ...style, x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, label: '', limbs: mark.limbs };
+  }
+  // The pose of the selected person is swapped for another: they keep their feet, their size and their look.
+  function repose(mark) {
+    // (never bigger than can be saved: a close-up from Pose changed to someone standing would be many papers tall)
+    const tall = item => item.h * widest(item) / widest(mark), wide = item => tall(item) * mark.w / mark.h;
+    const item = pick(), fit = Math.min(1, BIGGEST / tall(item), BIGGEST / wide(item)), h = Math.round(tall(item) * fit), w = Math.round(wide(item) * fit);
+    reposing = false;
+    replace(transform({ ...item, x: Math.round(item.x + (item.w - w) / 2), y: item.y + item.h - h, w, h, limbs: mark.limbs }, 'move', 0, 0));
+  }
+  // A mark drawn behind the others, or over them: a wall behind the people, a table in front of them.
+  function layer(to) {
+    const items = page().items.filter((_, index) => index !== selected);
+    items.splice(to < 0 ? items.length : 0, 0, pick());
+    commit({ ...page(), items }, to < 0 ? items.length - 1 : 0);
+  }
   function writeAt(x, y) {
     ask('Add text', label => { if (label) add({ ...makeItem('text', x, y), label }); }, '');
   }
   frame.onchange = () => {
     const [width, height] = frames[frame.value];
     const sx = width / canvas.width, sy = height / canvas.height;
-    const items = page().items.map(o => ({ ...o, x: o.x * sx, w: o.w * sx, y: o.y * sy, h: o.h * sy }));
+    // A person keeps their proportions: the middle moves, and the size comes back when the shape does (never past
+    // what can be saved).
+    const grown = Math.sqrt(sx * sy), sized = o => Math.min(grown, Math.max(1, BIGGEST / Math.max(o.w, o.h)));
+    const items = page().items.map(o => (o.kind === 'person'
+      ? (even => ({ ...o, x: (o.x + o.w / 2) * sx - o.w * even / 2, y: (o.y + o.h / 2) * sy - o.h * even / 2, w: o.w * even, h: o.h * even }))(sized(o))
+      : { ...o, x: o.x * sx, w: o.w * sx, y: o.y * sy, h: o.h * sy }));
     commit({ frame: frame.value, items });
   };
   $('#skUndo').onclick = () => history(undo, redo);
   $('#skRedo').onclick = () => history(redo, undo);
   $('#skDelete').onclick = remove;
   $('#skEdit').onclick = editLabel;
+  $('#skPose').onclick = () => { reposing = !reposing; refresh(); };
+  $('#skBack').onclick = () => layer(0);
+  $('#skFront').onclick = () => layer(-1);
   $('#skClear').onclick = () => ask('Clear this sketch?', () => commit({ ...page(), items: [] }, -1));
   $('#skRemove').onclick = () => ask('Delete this sketch?', () => {
     pages.splice(current, 1);
@@ -349,6 +468,20 @@ export function createSketch(root, { api, toast, slots, use }) {
     // Edits always replace a page, so copies can share the original until then.
     pages.push(copy ? page() : { frame: page().frame, items: [] });
     switchPage(pages.length - 1);
+  }
+  // People sent from the Pose tab: a sketch of the pose picture's shape with them in it, ready to draw around.
+  // An empty sketch is used as it is; otherwise a new one is added.
+  async function addPage(frameId, marks) {
+    await open();
+    if (!pages) throw new Error('Couldn’t open your sketches. Open Sketch and try again.');
+    const items = marks.map(mark => ({ kind: 'person', ink: inks.Charcoal, weight: 9, fill: false, x: mark.x, y: mark.y, w: mark.w, h: mark.h, label: '', limbs: mark.limbs }));
+    const made = { frame: frameId, items };
+    if (page().items.length) {
+      if (pages.length >= 100) throw new Error('Delete a sketch first to make room for another.');
+      pages.push(made);
+      current = pages.length - 1;
+    } else pages[current] = made;
+    switchPage(current);
   }
   $('#skNew').onclick = () => newPage(false);
   $('#skCopy').onclick = () => newPage(true);
@@ -368,7 +501,8 @@ export function createSketch(root, { api, toast, slots, use }) {
   $('.sk-tools').onclick = e => {
     const button = e.target.closest('button');
     if (!button || gesture) return;
-    const { tool: kind, ink, weight, fill } = button.dataset;
+    const { tool: kind, ink, weight, fill, person } = button.dataset;
+    if (person) return reposing && pick()?.kind === 'person' ? repose(people[person].mark) : add(makePerson(people[person].mark, canvas.width / 2, canvas.height / 2));
     if (shapes.includes(kind)) return add(makeItem(kind, canvas.width / 2, canvas.height / 2));
     if (kind) {
       tool = kind;
@@ -402,7 +536,17 @@ export function createSketch(root, { api, toast, slots, use }) {
     return page().items.findLastIndex(o => {
       const path = pathOf(o);
       ctx.lineWidth = o.weight + 12 * scale();
-      return ((closed(o.kind) || o.kind === 'text') && ctx.isPointInPath(path, x, y)) || ctx.isPointInStroke(path, x, y);
+      if ((closed(o.kind) || o.kind === 'text' || o.kind === 'person') && ctx.isPointInPath(path, x, y)) return true;
+      if (ctx.isPointInStroke(path, x, y)) return true;
+      // A person is also picked by a limb that reaches out of their box (a close-up from Pose, moved).
+      return o.kind === 'person' && o.limbs.some(([x1, y1, x2, y2, wide]) => {
+        const limb = new Path2D();
+        limb.moveTo(o.x + x1 * o.w, o.y + y1 * o.h);
+        limb.lineTo(o.x + x2 * o.w + .01, o.y + y2 * o.h);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(wide * o.h, 2) + 8 * scale();
+        return ctx.isPointInStroke(limb, x, y);
+      });
     });
   }
   function transform(o, action, dx, dy) {
@@ -413,6 +557,11 @@ export function createSketch(root, { api, toast, slots, use }) {
         y: clamp(y + dy, -h / 2, canvas.height - h / 2) };
     }
     const start = action === 'start';
+    if (o.kind === 'person') { // a person keeps their proportions: the side pulled furthest sets the size
+      const fx = (w + (start ? -dx : dx)) / w, fy = (h + (start ? -dy : dy)) / h;
+      const by = clamp(Math.abs(fx - 1) > Math.abs(fy - 1) ? fx : fy, Math.min(1, 48 / h), Math.max(1, BIGGEST / Math.max(w, h)));
+      return transform({ ...o, x: start ? x + w - w * by : x, y: start ? y + h - h * by : y, w: w * by, h: h * by }, 'move', 0, 0);
+    }
     const min = segment(o.kind) ? -1536 : 16;
     const width = dx ? clamp(w + (start ? -dx : dx), min, 1536) : w;
     const height = dy ? clamp(h + (start ? -dy : dy), min, 1536) : h;
@@ -435,15 +584,16 @@ export function createSketch(root, { api, toast, slots, use }) {
   // with a mouse, stylus or finger. A plain button activation places it centrally.
   let dragged = false;
   root.addEventListener('click', e => {
-    if (dragged && e.detail && e.target.closest('[data-tool]')) e.stopPropagation();
+    if (dragged && e.detail && e.target.closest('[data-tool], [data-person]')) e.stopPropagation();
     dragged = false;
   }, true);
   root.onpointerdown = e => {
     if (gesture || e.button !== 0 || !e.isPrimary) return;
     dragged = false;
-    const button = e.target.closest('[data-tool]');
-    const kind = button?.dataset.tool;
-    if (e.target !== canvas && !shapes.includes(kind)) return;
+    const button = e.target.closest('[data-tool], [data-person]');
+    const mark = people[button?.dataset.person]?.mark;
+    const kind = mark ? 'person' : button?.dataset.tool;
+    if (e.target !== canvas && !shapes.includes(kind) && !mark) return;
     const [x, y] = position(e);
     let action = kind ? 'place' : tool;
     if (action === 'select') {
@@ -456,7 +606,7 @@ export function createSketch(root, { api, toast, slots, use }) {
       }
     }
     (button || canvas).setPointerCapture(e.pointerId);
-    gesture = { id: e.pointerId, action, kind, x, y, points: [[x, y]] };
+    gesture = { id: e.pointerId, action, kind, mark, x, y, points: [[x, y]] };
   };
   function track(e, done) {
     const [x, y] = position(e);
@@ -468,7 +618,7 @@ export function createSketch(root, { api, toast, slots, use }) {
     } else if (action === 'place') {
       if (Math.hypot(dx, dy) > 8 * scale()) dragged = true;
       if (!inside) return draw();
-      const item = makeItem(kind, x, y);
+      const item = gesture.mark ? makePerson(gesture.mark, x, y) : makeItem(kind, x, y);
       if (done) add(item);
       else draw({ ...page(), items: [...page().items, item] }, page().items.length);
     } else if (action === 'pen') {
@@ -534,5 +684,5 @@ export function createSketch(root, { api, toast, slots, use }) {
     } else return;
     e.preventDefault();
   };
-  return { open, updateSlots };
+  return { open, updateSlots, addPage };
 }

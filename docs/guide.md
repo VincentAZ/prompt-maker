@@ -342,13 +342,16 @@ On a video model the look also picks the camera's move (a slow push in for Intim
 
 ### Sketch
 
+To arrange people and objects in a space you can view from different sides, try [3D scene](#3d-scene).
+
 Open **Workspace → Sketch** to show what goes where. For example, drag a rectangle to the left of the paper, choose **Add label** and type *window*. Place a second box for a chair. The labels move and resize with the boxes.
 
-1. Pick **Square**, **Portrait** or **Landscape**. Changing the frame stretches the drawing to fit. Only the part on the white paper goes into the picture.
+1. Pick **Square**, **Portrait**, **Landscape**, **Tall** or **Wide**. Changing the frame stretches the drawing to fit; people keep their proportions. Only the part on the white paper goes into the picture. A sketch made from a pose keeps that picture's shape, and a sketch with people in it also offers the pose shapes **Portrait 2:3** and **Landscape 3:2**.
 2. Draw with the **Pen**, or drag a rectangle, oval, triangle, line or arrow from **Shapes**. A click places a shape in the middle. Choose **Text** and click where the words should go. Pick a colour, line width and **Outline** or **Filled**.
-3. Choose **Select**, then click a mark. Drag it to move it, pull a blue dot to resize it or use **Delete** to remove it. You can select a whole pen stroke this way. Double-click a box to change its label. **Undo** and **Redo** step through edits. **Clear** asks first.
-4. Choose **Use on Create** to put the picture in **Add an image**. If your workflow takes several pictures, pick the destination beside the button first. This replaces any picture in that spot. Pick a model that accepts pictures and a Brain that can see. In **Your idea**, tell it what the sketch means, for example *Use the boxes for placement and leave out the words and outlines.*
-5. **Download PNG** saves the same picture with a white background. Square is 1024 × 1024, portrait is 768 × 1024 and landscape is 1024 × 768.
+3. Under **People**, drag a starting pose or a person from your saved poses onto the paper, or click one to add them. A person is a mark: select them to move, resize (their proportions stay the same), change their colour, choose **Outline** or **Filled**, add a label or delete them. The label appears as a name under their feet. People are drawn one size whatever their pose, so someone sitting is shorter than someone standing. To change a person's pose, select them, choose **Change pose**, then click a pose under **People**: they keep their size and where their feet are.
+4. Choose **Select**, then click a mark. Drag it to move it, pull a blue dot to resize it or use **Delete** to remove it. You can select a whole pen stroke this way. Double-click a box to change its label. A new mark is drawn over the ones before it: **Send to back** puts the selected mark behind the others (a wall behind the people) and **Bring to front** puts it over them (a table in front of them). **Undo** and **Redo** step through edits. **Clear** asks first.
+5. Choose **Use on Create** to put the picture in **Add an image**. If your workflow takes several pictures, pick the destination beside the button first. This replaces any picture in that spot. Pick a model that accepts pictures and a Brain that can see. In **Your idea**, tell it what the sketch means, for example *Use the boxes for placement and leave out the words and outlines.*
+6. **Download PNG** saves the same picture with a white background. Square is 1024 × 1024, portrait is 768 × 1024, landscape is 1024 × 768, tall is 768 × 1344 and wide is 1344 × 768.
 
 Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Undo starts fresh when you switch sketches or reload. **Delete sketch** asks before removing the editable drawing. Pictures already sent to Create stay separate.
 
@@ -358,16 +361,21 @@ Prompt Maker saves edits automatically. Under **Your sketches**, click a small p
 
 ### Pose
 
-Open **Workspace → Pose** to set how a person stands, sits or moves, then make a picture of someone in that pose. You pose a simple figure. What goes to the model is a stick figure on black, the kind of picture pose models were trained on. The model that follows it is **MOSS Image Pose**.
+Open **Workspace → Pose** to set how up to six people stand, sit or move, then make a picture of them in those poses. You pose simple figures. What goes to the model is stick figures on black, the kind of picture pose models were trained on. The model that follows it is **MOSS Image Pose**.
 
-1. **Start with a pose.** Choose **Standing**, **Sitting**, **Legs crossed**, **Kneeling**, **Walking**, **Reaching**, **Hands on hips** or **Waving**. Choosing one replaces the pose on screen (**Undo** brings it back).
-2. **Drag the dots.** Drag a hand or a foot and the elbow or knee follows. Drag an elbow or a knee to swing the upper arm or the thigh. Drag the head or the upper body to tilt them. Drag the **hips** to crouch or sit: the feet stay where they are. The diamond on the floor moves the **whole figure**. Left and right are the figure's own, as in *her left hand*.
-3. **Turn your view.** Drag the black background to look from another side, or press **Front**, **Side** or **Back**. Hold Shift and drag to slide the view, use **−** and **＋** to make the figure smaller or bigger, and **Fit** to show all of it. The view is part of the picture: a figure seen from behind makes a person seen from behind.
-4. **Use the side view for near and far.** The small **From the side** picture shows the same pose from the side. Drag a dot there to bring a hand or a foot nearer or farther, which the big picture cannot show.
-5. **Fine-tune one part.** Click a dot, then open **Exact turns**. Each slider says what it does (**Forward / back**, **Out / in**, **Twist**, **Bend**, **Nod**, **Lean**, **Turn**) with its axis (X, Y or Z) beside it. The hips also have **Left / right**, **Up / down** and **Near / far** for the whole figure. **Straighten** resets the part.
-6. **Hands** can be **Relaxed**, **Open**, a **Fist** or **Pointing**. **Mirror** swaps the figure's left and right.
-7. **Pick the shape of the picture**: **Square** (1024 × 1024), **Portrait** (832 × 1248), **Tall** (768 × 1344), **Landscape** (1248 × 832) or **Wide** (1344 × 768). The finished picture has the same size.
-8. Choose **Use on Create**. Create switches to **MOSS Image Pose** if the model there does not follow poses, and the figure goes into **Pose**. In **Your idea**, say who the person is, what they wear and where they are, then make the picture as usual.
+1. **Choose your people.** The **People** row has a button for each person (**Person 1**, and so on), plus **＋ Add**, **Copy** and **Remove** (their full names are Add person, Copy person and Remove person). Pick a person with their button or by clicking their body. The dots appear on the picked person. A new person stands beside the others, and a close-up opens up to show them.
+2. **Start with a pose.** Choose **Standing**, **Sitting**, **Legs crossed**, **Kneeling**, **Walking**, **Reaching**, **Hands on hips** or **Waving**. Choosing one replaces the picked person's pose (**Undo** brings it back).
+3. **Drag the dots.** Drag a hand or a foot and the elbow or knee follows. Drag an elbow or a knee to swing the upper arm or the thigh. Drag the head or the upper body to tilt them. Drag the **hips** to crouch or sit: the feet stay where they are while the legs can reach. The dots at the shoulders and at the top of the legs are for picking, not dragging: move them with their sliders. Drag the diamond on the floor to slide the person across it. Left and right are the person's own, as in *her left hand*.
+4. **Turn your view.** Drag the black background to look from another side, or press **Front**, **Side** or **Back**. Hold Shift and drag to slide the view. Use **−** and **＋** to zoom, or Ctrl + mouse wheel (or a pinch) to zoom where you point, up to 12×: a face or a hand can fill the picture. **Fit** shows everyone whole, however far apart they stand. Zooming in looks at the person under the pointer (with **＋**, the person nearest the middle of the picture), wherever in the room they stand, and turning the view then turns around them. The view is part of the picture: a figure seen from behind asks for a person seen from behind.
+5. **Use the side view for near and far.** The small **From the side** picture shows the picked person. Drag a dot there to bring a hand or a foot nearer or farther, which is hard to judge in the big picture.
+6. **Fine-tune one part.** Click a dot. Its sliders appear under **Fine adjustments**. Each slider says what it does (**Forward / back**, **Out / in**, **Twist**, **Bend**, **Nod**, **Lean**, **Turn**) with its axis (X, Y or Z) beside it. The hips have **Nod**, **Lean**, **Turn** and **Up / down**. Pick the floor diamond for **Facing**, **Left / right**, **Near / far** and **Height** (50 to 150%, so you can place a child beside an adult). **Straighten** resets the part's turns; on the floor diamond it resets **Facing**.
+7. **Hands** can be **Relaxed**, **Open**, a **Fist** or **Pointing**. **Mirror** swaps the picked person's left and right. These and the sliders work on the picked person.
+8. **Pick the shape of the picture**: **Square** (1024 × 1024), **Portrait** (832 × 1248), **Tall** (768 × 1344), **Landscape** (1248 × 832) or **Wide** (1344 × 768). The finished picture has the same size.
+9. Choose **Use on Create**. If the model on Create does not follow poses, Create switches to the first one that does (**MOSS Image Pose**). The figures go into the picture spot, which is named **Pose** on that model. In **Your idea**, say who the people are, what they wear and where they are, then make the picture as usual.
+
+**Add a setting in Sketch →** makes a sketch the same shape as the pose picture, with the people in it as simple bodies, as they are in the picture: a close-up arrives as the close-up. Draw a room or a place around them (use **Send to back** there to put a wall behind them). The sketch is a reference picture for models that take one; MOSS Image Pose follows the stick figures only.
+
+To arrange posed people with objects in a room or street and choose your view, try [3D scene](#3d-scene). It can also use poses saved here.
 
 **Try the same pose with different models.** With **MOSS Image Pose** selected, open **Fine-tune → Rendering → Image model**. Choose **8-bit** or **Full** under **MOSS SFT**, **MOSS Base**, **Dirty-Moss V3**, **V2** or **V1**. The choice is saved as soon as you click. **8-bit** uses less graphics memory. Start with **MOSS SFT 8-bit** for pose matching. The [pose LoRA](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora) was trained on SFT. Base and Dirty-Moss may follow the pose less closely.
 
@@ -376,19 +384,48 @@ Open **Workspace → Pose** to set how a person stands, sits or moves, then make
 - **↓** means the model or the file that reads your words needs a download. Pick that option to see the missing files. Prompt Maker pairs the files for you and reuses anything ComfyUI already has. Dirty-Moss downloads need a free Civitai account, which you can connect in **Model files**.
 - To compare models, use **Keep it** beside the last seed, then change just the image model. Your pose, sampler and LoRAs stay in place. A queued render keeps the model you chose when you started it. **Render again** in the Library uses the model that made the picture by default.
 
-**Say the pose in words too.** The figure is flat, so it cannot always show which leg is in front or which way a hand turns. Under the picture, Pose writes the pose in a few words (*sitting with legs crossed, facing the camera*). With **Add these words to Your idea** ticked, **Use on Create** puts them in Your idea for you. Add what matters that the words miss, such as *left knee raised*. A Brain that can see also describes the pose from the figure.
+<img src="screenshots/pose.png" alt="Pose: a figure sitting with legs crossed on a black picture, a small side view beside it, starting poses and sliders for the left elbow on the right, and your poses below" width="900">
 
-**Guides.** **Show floor** and **Show seat** draw a floor and a seat to pose against. So do the faint body and the dots. None of them are in the picture that is sent: only the stick figure is.
+**Say the pose in words too.** A figure is flat, so it cannot always show which leg is in front or which way a hand turns. Under the picture, Pose describes the people in the picture from left to right, up to three people (*two people: on the left, standing, facing the camera; on the right, sitting, facing the camera*). It also says how the picture is framed, such as *from the knees up*, *from the hips up*, *from the waist up*, *head and shoulders* or *close-up of the face*, and it leaves out what the picture leaves out: a close-up of a face says nothing of the legs. With **Add these words to Your idea** ticked, **Use on Create** puts them in Your idea for you. Read them first and add what they miss, such as *left knee raised*. Sending another pose replaces the first pose's words, and with the box unticked they are taken out. A Brain that can see describes the pose from the figure when it writes your prompt. Read what it wrote: it can get a detail wrong.
 
-**Keep it in the picture.** A part outside the frame is left out of the stick figure, and the model cannot follow what it cannot see. Pose warns you under the picture. Press **Fit**, or move the figure.
+**Guides.** **Show floor** and **Show seat** draw a floor and a seat to pose against. **Show seat** belongs to the picked person. The faint bodies and the dots help you pose too. None of them are in the picture that is sent: only the stick figures are.
+
+**What is in the picture is exactly what is sent.** A close-up sends the close-up; a limb that leaves the picture is drawn up to the edge. Parts outside it cannot be followed. When something is outside, a note says: “Parts outside the picture won’t be sent. Zoom out or choose Fit to include more.” A picture with nobody in it (zoomed in between two limbs) isn't sent: Pose asks you to choose **Fit** first.
 
 **Download PNG** saves the stick figure, for use in other tools.
 
-Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. Wait for **Saved** before closing. Undo starts fresh when you switch poses or reload. **Delete pose** asks first. Pictures already sent to Create stay separate.
+Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. If a save fails, the line under the title says so, with **Try again**. Undo starts fresh when you switch poses or reload. **Delete pose** asks first. Pictures already sent to Create stay separate.
 
 **Keyboard.** With the picture focused, use `[` and `]` to pick a body part and the arrow keys to move it (Shift for bigger steps). Escape lets go of it. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
 
-**What to expect.** In test renders the model followed arms, legs, sitting, kneeling, walking and a back view from the figure. It follows the body, not the face: a turned head works, an expression does not. One person at a time. To take the pose from a photo of a real person, use a workflow with a pose detector in place of this tab.
+**What to expect.** In test renders of one person the model followed arms, legs, sitting, kneeling, walking and a back view from the figure. It follows the body, not the face: a turned head works, an expression does not. Several people in one picture, close-ups and people of different heights have not been test-rendered yet. Results vary, so make a few and keep the best. To take the pose from a photo of a real person, use a workflow with a pose detector in place of this tab.
+
+### 3D scene
+
+Open **Workspace → 3D scene** to arrange people and objects in a room or a street, look at them from where you like, and use that picture on Create.
+
+<img src="screenshots/3d-scene.png" alt="3D scene: two people at a café table in a room, objects to add on the left and the picked person's properties on the right" width="900">
+
+1. **Start from** a ready scene: **Café table**, **Living room** or **Street**. Each opens as a new scene you can change.
+2. **Add to your scene.** Search for a person or object, or choose a kind. Click one to add it, or drag it onto the picture: it lands where you drop it, on the floor or on a table, and a **Picture on the wall** dropped on a wall hangs there. There are 100 objects: **Furniture** (Dining chair, Sofa), **Home** (Floor lamp, Rug), **Kitchen** (Mug, Kettle), **Rooms and buildings** (Wall, Wall with window), **Outside** (Street lamp, Traffic light), **Vehicles** (Car, Bicycle), **Work and school** (Desk, Laptop), **Music** (Guitar, Piano), **Play and sport** (Soccer ball, Skateboard) and **Everyday** (Suitcase, Umbrella).
+3. **Arrange things.** Click a person or object in the picture or under **Things in your scene** to pick it. Drag it to move it, or choose **Move**, **Turn** or **Size** and drag the handles. **Frame it** brings your choice into view; **Place on floor** puts it on the floor. Use **Make a copy** or **Delete** on the picked thing, and **Undo** or **Redo** to step through changes.
+4. **Properties** lets you change the picked thing's **Name** and **Colour**, and enter numbers for **Position**, **Turn** and **Size**. A person has **Height** instead of Size, in percent (100 % is their usual height), plus **Pose**, **Left hand** and **Right hand**. Choose a pose from **Starting poses** or **Your poses** from the Pose tab. Choose **Pose this person** to drag the dots, or pick a body part and adjust its sliders. While posing, a drag that misses the dots turns your view.
+5. **Choose your view.** Drag the background to turn the camera, or drag with the right mouse button anywhere (handy when a person fills the picture). Hold Shift and drag to slide it. Scroll to zoom in on what you point at, or use **−** and **＋**: you can go right up to a face or a hand, and it stops just short of it. The camera can go down near the floor and look up. Under **Camera**, **Lens** offers **Wide**, **Normal** and **Close-up**.
+6. **Light** offers **Morning**, **Noon**, **Evening** and **Night**. Open **Adjust the light** to change **Direction**, **Height of the sun** and **Brightness**.
+7. Choose the picture's shape above it: **Square**, **Portrait**, **Tall**, **Landscape** or **Wide**.
+
+Scenes are saved automatically: choose one from **Scene**, change its name in the box, or use **New** to start another. **Delete scene** asks first. Wait for **Saved** before closing; if saving fails, use **Try again**. Undo starts fresh when you switch scenes.
+
+**Your view is exactly what is sent.** What is in the picture, and from where you look at it, is what Create gets, close-ups too; handles and posing dots are left out. Choose the kind of picture beside **Use on Create**:
+
+- **Picture** sends the scene as a reference picture for a model that takes one, like a sketch. In **Your idea**, say what the picture shows and what you want made from it.
+- **Only the poses** sends the people as stick figures for **MOSS Image Pose**, without the room. The picture then shows those stick figures as they will be sent; **Scene** goes back to arranging, and **Stick figures** shows them again. The choice beside **Use on Create** still decides what is sent or downloaded.
+
+**Use on Create** puts the picture in Create and switches to a suitable model if needed. **Download PNG** saves the chosen kind of picture.
+
+**Keyboard.** Focus the picture: arrows turn the view, Shift + arrows slide it, + / − zoom, W / E / R show Move / Turn / Size, F frames your choice, Delete removes it and Escape hides handles; while posing, [ / ] pick a dot and arrows move it. Ctrl+Z undoes and Ctrl+Shift+Z redoes (⌘ on a Mac).
+
+**What to expect.** The 3D scene picture is a rough guide, like a sketch. Pictures made from a 3D scene have not been test-rendered yet, and neither have several people sent with Only the poses.
 
 ### Voices
 

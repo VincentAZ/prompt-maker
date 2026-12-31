@@ -115,10 +115,16 @@ async function frozenAt() {
 }
 
 async function js(expr) {
-  const r = await Promise.race([
-    cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }),
-    sleep(30000).then(async () => { throw new Error(`The page froze. Stuck in: ${await frozenAt()}`); }),
-  ]);
+  // Only a pending evaluation may pause the page. A losing Promise.race
+  // timeout used to interrupt unrelated test steps 30 seconds later.
+  let timer, r;
+  try {
+    r = await Promise.race([
+      cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 30000); }),
+    ]);
+  } finally { clearTimeout(timer); }
+  if (!r) throw new Error(`The page froze. Stuck in: ${await frozenAt()}`);
   if (r.exceptionDetails) throw new Error(`JS error in test expression: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}\n  ${expr.slice(0, 200)}`);
   return r.result.value;
 }
@@ -301,6 +307,12 @@ async function goto(url) {
 
 async function toastText(expected = '', timeout = 8000) {
   return waitFor(`(() => { const t = document.querySelector("#toast"); return !t.hidden && t.textContent.includes(${q(expected)}) && t.textContent; })()`, `toast "${expected}"`, timeout);
+}
+// A toast that is on screen, or was a moment ago: one that the next toast replaced at once (a save's "Settings
+// saved" by "ComfyUI is connected") is gone before toastText can see it.
+async function toasted(expected, timeout = 8000) {
+  const since = Date.now() - 3000;
+  return waitFor(`(window.__toasts || []).findLast(t => t.at > ${since} && t.text.includes(${q(expected)}))?.text || false`, `toast "${expected}"`, timeout);
 }
 async function reloadPage() {
   await js('document.documentElement.dataset.ready = ""');
@@ -576,7 +588,7 @@ esac
   await startApp();
 
   const chrome = spawn('google-chrome', [
-    '--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${path.join(tmp, 'chrome')}`,
+    '--headless=new', '--enable-unsafe-swiftshader', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${path.join(tmp, 'chrome')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*',
     '--window-size=1440,900', '--hide-scrollbars', 'about:blank',
   ], { stdio: 'ignore' });
@@ -1800,7 +1812,7 @@ esac
     await fs.writeFile(path.join(comfyDir, 'main.py'), '');
     await type('#sComfyFolder', comfyDir);
     await click('#settingsForm button[type="submit"]');
-    await toastText('Settings saved');
+    await toasted('Settings saved'); // (replaced at once by "ComfyUI is connected")
 
     // Started some other way (here: not a ComfyUI process at all), it's left alone, with a clear message.
     await click('.svc[data-svc="comfy"] [data-act="comfy-stop"]');
@@ -3522,6 +3534,18 @@ esac
     const total = await count('#reelGrid > .reel-cell');
     await ctrlClick(0);
     await ctrlClick(1);
+    // Delete on another tab is that tab's: it does not reach the renders picked here.
+    const here = await js('location.hash');
+    await click('.tabs [data-view="sketch"]');
+    await waitFor('document.querySelector("#view-sketch.active #skCanvas")?.offsetWidth > 0', 'Sketch is open');
+    await js('document.querySelector("#skCanvas").focus(); 1');
+    await press('Delete');
+    await press('Delete');
+    await sleep(300);
+    await js(`location.hash = ${q(here)}; 1`);
+    await waitFor('document.querySelector("#reelGrid")?.checkVisibility()', 'back at the renders');
+    eq(await count('#reelGrid > .reel-cell.going'), 0, 'Delete in Sketch did not delete the picked renders');
+    assert(!(await js('document.querySelector("#reelSelDelete").disabled')), 'and they are still picked');
     await press('Delete');
     await press('Delete');
     await toastText('Deleting 2 renders');
@@ -10531,6 +10555,434 @@ esac
       loras.pop();
       await viewport(1440, 900);
     }
+  });
+
+  await test('Pose tab poses people by dragging, saves them, sends what is on screen to Create on the pose model, and people to Sketch', async () => {
+    const before = problems.length;
+    await goto(`${APP}/#create`);
+    await click('.model-card[data-id="krea2-raw"]');
+    await js('document.querySelector("#theme").value = ""; document.querySelector("#theme").dispatchEvent(new Event("input", { bubbles: true })); 1');
+    await click('.tabs [data-view="pose"]');
+    await waitFor('document.querySelector("#poCanvas").offsetWidth && !document.querySelector("#poEditor").hidden', 'figure ready');
+    const saved = async () => {
+      await waitFor('document.querySelector("#poStatus").textContent === "Saved"', 'pose saved');
+      const book = await fetch(APP + '/api/poses').then(r => r.json());
+      return book.pages[book.current];
+    };
+    // Where a body part's dot is on screen, in the big picture or the side view, for one of the people.
+    const dot = (part, side = false, who = 0) => js(`(async () => {
+      const m = await import('/pose-figure.js');
+      const book = await (await fetch('/api/poses')).json(), p = book.pages[book.current], one = p.people[${who}];
+      const cam = m.camera(p, ${side} ? { size: [520, 700], view: m.fitted({ ...p, view: [p.view[0] + 90, 0, 1, 0, 0] }, [520, 700], [one]).view } : undefined);
+      const at = m.onPicture(cam, m.putter(one.place)(m.PARTS[${q(part)}].at(m.solve(one.body))));
+      const r = document.querySelector(${side} ? '#poSideCanvas' : '#poCanvas').getBoundingClientRect();
+      return { x: r.left + at[0] * r.width / cam.W, y: r.top + at[1] * r.height / cam.H };
+    })()`);
+    const body = (pose, who = 0) => pose.people[who].body;
+    const drag = async (from, by) => {
+      const to = { x: from.x + by[0], y: from.y + by[1] };
+      const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+      for (const [type, pos] of [['mouseMoved', from], ['mousePressed', from], ['mouseMoved', mid], ['mouseMoved', to], ['mouseReleased', to]]) {
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: type === 'mouseMoved' && pos === from ? 'none' : 'left', buttons: type === 'mouseReleased' || (type === 'mouseMoved' && pos === from) ? 0 : 1, clickCount: 1 });
+      }
+    };
+    const size = () => js('(r => [Math.round(r.width), Math.round(r.height)].join())(document.querySelector("#poCanvas").getBoundingClientRect())');
+
+    await click('#view-pose [data-preset="standing"]');
+    const standing = body(await saved());
+    const view = (await saved()).view;
+    eq(await text('#poWords'), 'standing, facing the camera', 'the pose in words');
+    assert(await js('document.querySelector("#poUndo").disabled === false'), 'a starting pose can be undone');
+    const shown = await size();
+
+    // A hand: the elbow follows, and the picture keeps its size when the sliders appear.
+    await drag(await dot('lWrist'), [40, -220]);
+    let pose = body(await saved());
+    eq(await text('#poPartName'), 'Left wrist', 'the dragged part is picked');
+    assert(pose.turn.lElbow[0] < -20 && JSON.stringify(pose.turn.lShoulder) !== JSON.stringify(standing.turn.lShoulder), `the arm bent to follow (${pose.turn.lElbow})`);
+    assert((await text('#poWords')).includes('left arm raised'), 'the words follow the pose');
+    // The hips: the figure crouches and both feet stay.
+    await drag(await dot('hips'), [0, 70]);
+    pose = body(await saved());
+    assert(pose.at[1] < standing.at[1] - .08 && pose.turn.lKnee[0] > 20 && pose.turn.rKnee[0] > 20, `crouched (${pose.at[1]})`);
+    eq(await size(), shown, 'the picture did not change size under the drag');
+    assert(await js('document.querySelectorAll("#poSliders .po-slider").length') === 4, 'the hips have three turns and their height');
+    // The side view moves a hand nearer.
+    const z = (await js(`(async () => { const m = await import('/pose-figure.js'); const b = await (await fetch('/api/poses')).json(); return m.solve(b.pages[b.current].people[0].body).at.rWrist[2]; })()`));
+    await drag(await dot('rWrist', true), [-28, 0]);
+    await saved();
+    const z2 = (await js(`(async () => { const m = await import('/pose-figure.js'); const b = await (await fetch('/api/poses')).json(); return m.solve(b.pages[b.current].people[0].body).at.rWrist[2]; })()`));
+    assert(Math.abs(z2 - z) > .05, `the side view moved the hand nearer or farther (${z} to ${z2})`);
+    // A slider.
+    await js(`(() => { for (let i = 0; i < 20 && document.querySelector('#poPartName').textContent !== 'Head'; i++) { document.querySelector('#poCanvas').focus(); document.querySelector('#poCanvas').dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true })); } })()`);
+    eq(await text('#poPartName'), 'Head', '] steps through the body parts');
+    await js(`(() => { const i = document.querySelector('#poSliders input'); i.value = 20; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    eq(body(await saved()).turn.head[0], 20, 'the Nod slider turned the head');
+    // Turning the view is not an edit: Undo skips it and keeps it.
+    const box = await js('(r => ({ x: r.left + 24, y: r.top + 30 }))(document.querySelector("#poCanvas").getBoundingClientRect())');
+    await drag(box, [90, 0]);
+    assert((await saved()).view[0] !== view[0], 'dragging the background turns the view');
+    await js('document.querySelector("#poCanvas").focus(); 1');
+    await press('z', { ctrl: true });
+    pose = await saved();
+    assert(body(pose).turn.head[0] === 0 && pose.view[0] !== view[0], 'Undo takes back the slider and keeps the view');
+    await click('#view-pose [data-view="0"]');
+    // The floor handle slides the person along the floor, and their pose stays.
+    const stood = await saved();
+    await drag(await dot('base'), [60, 0]);
+    pose = await saved();
+    assert(pose.people[0].place.at[0] > stood.people[0].place.at[0] + .05 && pose.people[0].place.at[1] === 0, `moved along the floor (${pose.people[0].place.at})`);
+    eq(JSON.stringify(body(pose)), JSON.stringify(body(stood)), 'the pose itself is unchanged');
+    assert(await js('document.querySelectorAll("#poSliders .po-slider").length') === 4, 'a person has Facing, Left / right, Near / far and Height');
+    await press('z', { ctrl: true });
+
+    // A second person: they stand beside the first, take their own starting pose, and a click on a body picks it.
+    await click('#poAdd');
+    pose = await saved();
+    eq(pose.people.length, 2, 'two people');
+    const beside = JSON.stringify(pose.people[1].place);
+    eq(await js('[...document.querySelectorAll("#poPeople button")].map(b => b.textContent + b.getAttribute("aria-pressed")).join()'), 'Person 1false,Person 2true', 'the new person is picked');
+    await click('#view-pose [data-preset="kneeling"]');
+    pose = await saved();
+    assert(body(pose, 1).at[1] < .7 && body(pose, 0).at[1] === body(stood).at[1], 'the starting pose went to person 2 only');
+    eq(JSON.stringify(pose.people[1].place), beside, 'and they stayed where they stood');
+    assert(/^two people: on the left, .*; on the right, kneeling/.test(await text('#poWords')), `words for two (${await text('#poWords')})`);
+    await shot('pose-two-people');
+    const chest = await dot('chest', false, 0);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: chest.x + 14, y: chest.y + 30, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: chest.x + 14, y: chest.y + 30, button: 'left', buttons: 0, clickCount: 1 });
+    await waitFor('document.querySelector("#poPeople button[aria-pressed=true]")?.textContent === "Person 1"', 'a click on the other body picks that person');
+    // People go to Sketch as marks, in a sketch of the pose picture's shape. A pose from the palette swaps theirs.
+    await click('#poSketch');
+    await waitFor('document.querySelector("#view-sketch.active") && document.querySelector("#skStatus").textContent === "Saved"', 'the people are in Sketch');
+    let drawing = await fetch(APP + '/api/sketches').then(r => r.json());
+    let paper = drawing.pages[drawing.current];
+    eq([paper.frame, paper.items.map(o => o.kind).join()].join(), 'portrait2,person,person', 'a sketch the shape of the pose picture, with both people');
+    eq(await js('[document.querySelector("#skCanvas").width, document.querySelector("#skCanvas").height].join()'), '832,1248', 'at the pose picture’s size');
+    assert(await js('document.querySelectorAll("#skPeople button").length') >= 10, 'the palette has the starting poses and your poses');
+    await click('#view-sketch [data-tool="select"]');
+    const mark = paper.items[0];
+    const onPaper = await js(`(r => ({ x: r.left + ${mark.x + mark.w / 2} * r.width / 832, y: r.top + ${mark.y + mark.h * .3} * r.height / 1248 }))(document.querySelector('#skCanvas').getBoundingClientRect())`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...onPaper, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...onPaper, button: 'left', buttons: 0, clickCount: 1 });
+    await waitFor('!document.querySelector("#skSelection").hidden', 'a person is selected like any mark');
+    const sketched = async () => {
+      await waitFor('document.querySelector("#skStatus").textContent === "Saved"', 'sketch saved');
+      const book = await fetch(APP + '/api/sketches').then(r => r.json());
+      return book.pages[book.current];
+    };
+    const widest = o => Math.max(...o.limbs.map(l => l[4])) * o.h;
+    assert(await js('!document.querySelector("#skPose").hidden && !document.querySelector("#skFront").disabled && document.querySelector("#skBack").disabled'), 'a person has Change pose; the first mark is at the back');
+    await click('#skPose');
+    eq(await text('#skTip'), 'Click a pose under People.');
+    await click('#skPeople button:nth-child(8)');
+    paper = await sketched();
+    assert(JSON.stringify(paper.items[0].limbs) !== JSON.stringify(mark.limbs) && paper.items.length === 2, 'the selected person took the new pose');
+    assert(Math.abs(widest(paper.items[0]) / widest(mark) - 1) < .02 && Math.abs(paper.items[0].y + paper.items[0].h - mark.y - mark.h) < 2, `and kept their size and their feet (${widest(paper.items[0])} from ${widest(mark)})`);
+    // A click on a pose always adds a person, whatever is selected, and people are one size in every pose.
+    await click('#skPeople button:nth-child(1)');
+    await click('#skPeople button:nth-child(2)');
+    paper = await sketched();
+    eq(paper.items.length, 4, 'two clicks add two people');
+    const [standing2, sitting2] = paper.items.slice(2);
+    assert(Math.abs(widest(sitting2) / widest(standing2) - 1) < .03 && sitting2.h < standing2.h * .9, `someone sitting is drawn shorter than someone standing (${sitting2.h}, ${standing2.h})`);
+    // A wall drawn after the people covers them until it is sent to the back.
+    await click('#view-sketch [data-fill="true"]');
+    await click('#view-sketch [data-tool="rectangle"]');
+    paper = await sketched();
+    eq(paper.items.at(-1).kind, 'rectangle');
+    await click('#skBack');
+    paper = await sketched();
+    eq(paper.items.map(o => o.kind).join(), 'rectangle,person,person,person,person', 'Send to back puts the wall behind the people');
+    assert(await js('document.querySelector("#skBack").disabled && !document.querySelector("#skFront").disabled'), 'it stays selected, now at the back');
+    await press('z', { ctrl: true });
+    await press('z', { ctrl: true });
+    // Another shape and back: people come back the size they were, and the pose picture's shape stays on offer.
+    const was = (await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join();
+    await js(`(s => { s.value = 'wide'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#skFrame')); 1`);
+    await sketched();
+    assert(await js('[...document.querySelector("#skFrame").options].some(o => o.value === "portrait2")'), 'Portrait 2:3 is still offered on a sketch with people');
+    await js(`(s => { s.value = 'portrait2'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#skFrame')); 1`);
+    eq((await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join(), was, 'the people are the size they were');
+    await shot('sketch-people');
+    // Back in Pose, the second person is removed again.
+    await click('.tabs [data-view="pose"]');
+    await click('#poPeople button:nth-child(2)');
+    await click('#poDrop');
+    pose = await saved();
+    eq(pose.people.length, 1, 'one person again');
+    assert(await js('document.querySelector("#poDrop").disabled && !document.querySelector("#poAdd").disabled'), 'the last person stays');
+    // Fit, then Undo: the person who comes back is whole in the picture.
+    await click('#view-pose [data-preset="sitting"]');
+    await click("#poFit");
+    await js('document.querySelector("#poCanvas").focus(); 1');
+    await press('z', { ctrl: true });
+    eq(await text('#poTip'), 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.', 'nobody is cut off after Undo');
+    assert(!(await text('#poWords')).includes('from the'), `whole after Undo (${await text('#poWords')})`);
+    // The seat is a guide: it is not in the picture.
+    const plain = await js('document.querySelector("#poCanvas").toDataURL()');
+    await click('#view-pose [data-guide="seat"]');
+    assert(body(await saved()).seat === true, 'the seat is remembered');
+    eq(await js('document.querySelector("#poCanvas").toDataURL()'), plain, 'the seat is not in the picture that is sent');
+    // Another pose, a copy, and a restart.
+    await click('#poCopy');
+    await click('#view-pose [data-preset="crossed"]');
+    assert((await text('#poWords')).startsWith('sitting with legs crossed'), `the copy becomes another pose (${await text('#poWords')})`);
+    await saved();
+    eq(await js('document.querySelectorAll("#poPages button").length'), 2, 'two poses');
+    await restartApp();
+    await goto(`${APP}/#pose`);
+    await waitFor('document.querySelectorAll("#poPages button").length === 2', 'poses survived a restart');
+    assert((await text('#poWords')).startsWith('sitting with legs crossed'), 'the last pose opens');
+    // Zoomed in, what is on screen is what is sent: a close-up, not the whole body.
+    const whole = await js('document.querySelector("#poCanvas").toDataURL()');
+    await click('#view-pose [data-zoom="1"]');
+    assert((await saved()).view[2] > pose.view[2], 'the ＋ button zooms in');
+    // Ctrl + wheel zooms where the pointer is: on the head, the head stays put and the legs leave the picture.
+    const face = await dot('head');
+    await js(`document.querySelector('#poCanvas').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -420, clientX: ${face.x}, clientY: ${face.y}, bubbles: true, cancelable: true })); 1`);
+    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => b.pages[b.current].view[2] > 2.6)`, 'zoomed with the wheel');
+    pose = await saved();
+    assert(pose.view[2] > 2.6, `zoomed past where the old limit was (${pose.view[2]})`);
+    const face2 = await dot('head');
+    assert(Math.hypot(face2.x - face.x, face2.y - face.y) < 8, `the head stayed under the pointer (${JSON.stringify([face, face2])})`);
+    assert(/(from the (waist|hips) up|head and shoulders|close-up of the face)$/.test(await text('#poWords')), `the words say the framing (${await text('#poWords')})`);
+    assert((await text('#poTip')).includes('won’t be sent'), 'a plain note says the rest is not sent');
+    assert(!/legs|sitting with/.test(await text('#poWords')), `the words leave out what the picture leaves out (${await text('#poWords')})`);
+    // A close-up goes to Sketch as the close-up, and is saved there. One more person opens the picture up again.
+    await click('#poSketch');
+    await waitFor('document.querySelector("#view-sketch.active") && document.querySelector("#skStatus").textContent === "Saved"', 'the close-up is in Sketch');
+    const closeUp = await fetch(APP + '/api/sketches').then(r => r.json()).then(b => b.pages[b.current]);
+    assert(closeUp.items.length === 1 && closeUp.items[0].x >= 0 && closeUp.items[0].x + closeUp.items[0].w <= 832 && closeUp.items[0].limbs.some(l => l[3] > 1.5), `the mark is the part on the paper, of a body that reaches off it (${JSON.stringify([closeUp.items[0].x, closeUp.items[0].y, closeUp.items[0].w, closeUp.items[0].h])})`);
+    await shot('sketch-close-up');
+    // Changed to someone standing, the close-up person is as big as can be saved, no bigger (found by Astra).
+    const near = closeUp.items[0];
+    await click('#view-sketch [data-tool="select"]');
+    const onNear = await js(`(r => ({ x: r.left + ${near.x + near.w / 2} * r.width / 832, y: r.top + ${near.y + near.h / 2} * r.height / 1248 }))(document.querySelector('#skCanvas').getBoundingClientRect())`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...onNear, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...onNear, button: 'left', buttons: 0, clickCount: 1 });
+    await waitFor('!document.querySelector("#skSelection").hidden && !document.querySelector("#skPose").hidden', 'the close-up person is selected');
+    await click('#skPose');
+    await click('#skPeople button:nth-child(1)');
+    const upright = (await sketched()).items[0];
+    assert(JSON.stringify(upright.limbs) !== JSON.stringify(near.limbs) && upright.h > 1248 && upright.h <= 2048 && upright.w <= 2048, `standing, cropped by the paper, and saved (${upright.w} × ${upright.h})`);
+    await click('.tabs [data-view="pose"]');
+    await click('#poAdd');
+    pose = await saved();
+    assert(pose.people.length === 2 && pose.view[2] <= 2.6 && !(await text('#poTip')).includes('won’t be sent'), 'adding a person to a close-up shows everyone');
+    await js('document.querySelector("#poCanvas").focus(); 1');
+    await press('z', { ctrl: true });
+    pose = await saved();
+    assert(pose.people.length === 1 && pose.view[2] <= 2.6, 'Undo takes the person away');
+    const face3 = await dot('head');
+    await js(`document.querySelector('#poCanvas').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -420, clientX: ${face3.x}, clientY: ${face3.y}, bubbles: true, cancelable: true })); 1`);
+    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => b.pages[b.current].view[2] > 2.6)`, 'zoomed in again');
+    // Use on Create: the pose model is picked, the exact PNG arrives, the words go into Your idea.
+    const sent = await js('document.querySelector("#poCanvas").toDataURL()');
+    assert(sent !== whole, 'the picture is the close-up');
+    await shot('pose-close-up');
+    const told = await text('#poWords');
+    assert(told && !/legs/.test(told), `the words are of the close-up (${told})`);
+    await click('#poUse');
+    await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 832', 'Create has the pose');
+    eq(await js('document.querySelector("#imagePreview").naturalHeight'), 1248, 'at the pose picture’s size');
+    eq(await value('#targetSelect'), 'moss-image-pose', 'Create switched to the model that follows poses');
+    eq(await text('#imageStepTitle'), 'Pose', 'the picture is the pose');
+    eq(await value('#theme'), told, 'the pose words are in Your idea');
+    const src = await js('document.querySelector("#imagePreview").src');
+    assert(src.endsWith('.png'), 'stored as PNG');
+    eq(Buffer.from(await (await fetch(src)).arrayBuffer()).toString('base64'), sent.split(',')[1], 'Create has the very picture Pose drew');
+    // A second pose replaces the first one's words instead of piling up.
+    await js('document.querySelector("#theme").value += ", a dancer in a green dress"; document.querySelector("#theme").dispatchEvent(new Event("input", { bubbles: true })); 1');
+    await click('.tabs [data-view="pose"]');
+    await click('#view-pose [data-preset="waving"]');
+    await click('#poFit'); // (a close-up chosen on purpose stays one until Fit)
+    await saved();
+    await click('#poUse');
+    await waitFor('document.querySelector("#view-create.active") && document.querySelector("#theme").value.includes("right arm raised")', 'the new words arrived');
+    const idea = await value('#theme');
+    assert(!idea.includes('close-up') && !idea.includes('legs crossed') && idea.includes('a dancer in a green dress'), `the old pose words went, the rest stayed (${idea})`);
+    // Delete asks first.
+    await click('.tabs [data-view="pose"]');
+    await click('#poRemove');
+    await click('#poCancel');
+    eq(await js('document.querySelectorAll("#poPages button").length'), 2, 'Cancel keeps the pose');
+    await click('#poRemove');
+    await click('#poDialog button[value="ok"]');
+    await waitFor('document.querySelectorAll("#poPages button").length === 1', 'the pose is deleted');
+    assert(await js('document.querySelector("#poRemove").disabled'), 'the last pose stays');
+    // Zoomed in on the gap between two limbs the picture shows nobody: it is not sent, Pose says what to do.
+    await waitFor('document.querySelector("#poStatus").textContent.startsWith("Save")', 'saved');
+    await click('.tabs [data-view="create"]');
+    eq(await js(`(async () => {
+      const m = await import('/pose-figure.js'), book = await (await fetch('/api/poses')).json();
+      const r = await fetch('/api/poses', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages: [{ ...m.newPose(), view: [0, 4, 10.068, 0, .015, .006] }] }) });
+      return r.status;
+    })()`), 200, 'a view between the legs is saved');
+    await click('.tabs [data-view="pose"]');
+    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => b.pages[0].view[2] > 10) && document.querySelector("#view-pose.active #poCanvas")?.offsetWidth > 0`, 'Pose shows it');
+    await sleep(400);
+    await click('#poUse');
+    await toastText('Nobody is in the picture');
+    assert(await js('Boolean(document.querySelector("#view-pose.active"))'), 'nothing was sent to Create');
+    await click('#poFit');
+    assert((await saved()).view[2] < 2, 'Fit brings them back');
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('3D scene drops and moves things, saves the camera and sends both pictures to Create', async () => {
+    const before = problems.length;
+    await goto(`${APP}/#create`);
+    await click('.model-card[data-id="krea2-raw"]');
+    const ready = () => waitFor('document.querySelector("#scCanvas")?.offsetWidth && !document.querySelector("#scUse").disabled', '3D picture ready', 15000);
+    await click('.tabs [data-view="studio3d"]');
+    await ready();
+    const saved = async () => {
+      await waitFor('document.querySelector("#scStatus").textContent === "Saved"', 'scene saved');
+      const book = await fetch(APP + '/api/scenes').then(r => r.json());
+      return book.pages[book.current];
+    };
+    const point = (x, y) => js(`(() => {
+      const r = document.querySelector('#scCanvas').getBoundingClientRect();
+      return { x: r.left + r.width * ${x}, y: r.top + r.height * ${y} };
+    })()`);
+    const drag = async (from, to) => {
+      assert(!from.err, from.err);
+      for (const [type, pos] of [['mousePressed', from], ['mouseMoved', { x: from.x + 12, y: from.y }],
+        ['mouseMoved', to], ['mouseMoved', to], ['mouseReleased', to]]) {
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await sleep(45);
+      }
+    };
+    eq(await js('document.querySelectorAll("#scLibrary button").length'), 101, 'a person and 100 objects');
+    eq(await js('document.querySelectorAll("#scStarters button").length'), 3, 'three ready scenes');
+    const poses = await fetch(APP + '/api/poses').then(r => r.json());
+    const people = poses.pages.flatMap(p => p.people);
+    await waitFor(`document.querySelectorAll('#scPose option[value^="saved-"]').length === ${people.length}`, 'each saved person is available');
+    await js('document.querySelector("#scCanvas").focus()');
+    for (let i = 0; i < 3; i++) await press('ArrowDown');
+    const low = await saved();
+    assert(low.camera.from[1] < low.camera.target[1], 'looking up at the person');
+    await drag(await point(.5, .45), await point(.58, .55));
+    const slid = await saved();
+    assert(slid.items[0].position[0] > .05, 'low drag moved the person sideways');
+    eq(slid.items[0].position[1], 0, 'low drag kept the person on the floor');
+    await click('#scUndo');
+    await click('#scUndo');
+    await saved();
+    const zoomToFace = async y => {
+      const face = await point(.5, y);
+      await js(`(() => {
+        const canvas = document.querySelector('#scCanvas');
+        for (let i = 0; i < 10; i++) canvas.dispatchEvent(new WheelEvent('wheel', {
+          clientX: ${face.x}, clientY: ${face.y}, deltaY: -900, cancelable: true
+        }));
+      })()`);
+      const { camera } = await saved();
+      assert(camera.from[1] > 1.6, 'zoom travels toward the face under the pointer');
+      await click('#scUndo');
+      const restored = await saved();
+      eq(restored.camera.from.join(), '0,1.4,4', 'one undo reverses the wheel burst');
+      eq(restored.camera.target.join(), '0,0.9,0', 'undo restores the original turning point');
+      return camera.from[2];
+    };
+    const near = await zoomToFace(.128);
+    assert(near > .14 && near < .22, 'stopped just outside the face');
+    await choose('#scAxes [aria-label="Position Z"]', '-3');
+    const back = await zoomToFace(.188);
+    assert(Math.abs(back + 3 - near) < .03, 'just as close to the face three metres farther back');
+    await click('#scUndo');
+    await saved();
+    await click('#scStarters button:first-child');
+    const cafe = await saved();
+    // Aim at the side of the left cup, just below its rim.
+    await drag(await locate('#scLibrary [data-add="cup-and-saucer"]'), await point(.441, .549));
+    const served = await saved();
+    eq(served.items.length, cafe.items.length + 1, 'another cup landed');
+    const cup = served.items.at(-1);
+    eq(cup.prop, 'cup-and-saucer', 'dropped a cup');
+    assert(Math.abs(cup.position[1] - .74) < .001, 'cup beside the first cup rests on the table');
+    await choose('#scPages', '0');
+    await choose('#scFrame', 'landscape');
+    eq((await saved()).frame, 'landscape', 'scene shape saved before adding items');
+    await drag(await locate('#scLibrary [data-add="person"]'), await point(.27, .9));
+    await drag(await locate('#scLibrary [data-add="dining-chair"]'), await point(.75, .9));
+    const placed = await saved();
+    eq(placed.items.map(i => i.prop || i.kind).join(), 'person,person,dining-chair', 'both drops landed');
+    assert(placed.items[1].position[0] < 0 && placed.items[2].position[0] > 0, 'landed on opposite sides');
+    await drag(await point(.5, .45), await point(.56, .45));
+    const moved = await saved();
+    assert(moved.items[0].position[0] > .05, 'dragging the person moved them');
+    await click('#scIn');
+    const zoomed = await saved();
+    assert(zoomed.camera.from[2] < moved.camera.from[2], 'zoomed in');
+    await reloadPage();
+    await ready();
+    eq(await value('#scFrame'), 'landscape', 'the shape reopened');
+    eq(await js('document.querySelectorAll("#scList button").length'), 3, 'the people and object reopened');
+    eq(await value('#scAxes [aria-label="Position X"]'), String(Number(moved.items[0].position[0].toFixed(4))), 'move survived reload');
+    await click('#scDelete');
+    eq((await saved()).items.length, 2, 'deleted the picked person');
+    await press('z', { ctrl: true });
+    eq((await saved()).items.length, 3, 'Ctrl+Z after clicking Delete restores the person');
+    eq(await value('#scHeight input'), '100', 'normal height');
+    await js('document.querySelector("#scHeight input").select()');
+    await cdp.send('Input.insertText', { text: '120' });
+    const corner = await point(.04, .04);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await cdp.send('Input.dispatchMouseEvent', { type, ...corner, button: 'left', clickCount: 1 });
+    }
+    eq((await saved()).items[0].scale.join(), '1.2,1.2,1.2', 'height keeps the same scale on all axes');
+    await choose('#scHeight input', '100');
+    await choose('#scPose', 'saved-' + (people.length - 1));
+    const copied = (await saved()).items[0].body;
+    eq(JSON.stringify(copied.turn), JSON.stringify(people.at(-1).body.turn), 'copied only the body');
+    assert(!('seat' in copied) && !('place' in copied), 'the seat and placement stay in Pose');
+    await choose('#scPose', 'waving');
+    await choose('#view-studio3d [data-sc-hand="1"]', 'point');
+    eq((await saved()).items[0].body.hands[1], 'point', 'the hand choice is saved');
+    await click('#scPosing');
+    assert(await visible('#scGuides'), 'pose dots are visible while editing');
+    const check = async pose => {
+      const old = await js('document.querySelector("#imagePreview").src');
+      await click('#scUse');
+      await waitFor(`document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 1248 && document.querySelector("#imagePreview").src !== ${q(old)}`, 'Create has the new PNG', 15000);
+      const info = await js(`(async () => {
+        const img = document.querySelector('#imagePreview');
+        await img.decode();
+        const ctx = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+        let ink = 0, black = 0;
+        for (let i = 0; i < data.length; i += 16) {
+          if (data[i] + data[i+1] + data[i+2] < 12) black++;
+          if (Math.max(data[i], data[i+1], data[i+2]) - Math.min(data[i], data[i+1], data[i+2]) > 45) ink++;
+        }
+        return { width: img.naturalWidth, height: img.naturalHeight, png: img.src.endsWith('.png'), ink, black };
+      })()`);
+      eq(info.width, 1248, 'camera width');
+      eq(info.height, 832, 'camera height');
+      assert(info.png && info.ink > 250, 'a nonblank PNG');
+      eq(info.black > 180000, pose, 'only the pose picture has a black background');
+    };
+    await check(false);
+    await click('.tabs [data-view="studio3d"]');
+    await ready();
+    await choose('#scKindOut', 'pose');
+    await waitFor('document.querySelector("#scPreview").width === 1248', 'pose preview has the camera shape');
+    assert(await js(`['width', 'height', 'x', 'y'].every(k =>
+      document.querySelector('#scPreview').getBoundingClientRect()[k] === document.querySelector('#scCanvas').getBoundingClientRect()[k])`), 'stick figures fill the picture');
+    await click('#scShowScene');
+    assert(!(await visible('#scPreview')), 'back to the scene');
+    await click('#scShowPoses');
+    assert(await visible('#scPreview'), 'back to the pose picture');
+    await drag(await locate('#scLibrary [data-add="person"]'), await point(.85, .85));
+    eq((await saved()).items.length, 4, 'library drop while viewing stick figures');
+    assert(!(await visible('#scPreview')), 'dropping opens the scene for arranging');
+    eq(await value('#scKindOut'), 'pose', 'looking at the scene keeps the export choice');
+    await check(true);
+    eq(await text('#imageStepTitle'), 'Pose', 'Create uses the guide as a pose');
+    assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
   await test('no console errors', async () => {

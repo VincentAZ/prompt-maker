@@ -11,7 +11,7 @@
       "In Pose, arrange the figure and send it to Create. The finished picture keeps the size of the pose picture.",
       "Start with MOSS SFT 8-bit. To compare models, pick 8-bit or Full under MOSS SFT, MOSS Base or Dirty-Moss V3, V2 or V1. The pose guide was trained on SFT, so other models may follow it less closely.",
       "In Your idea, describe the person, their clothes and the setting. Put any words you want in the picture in quotation marks.",
-      "Click Write prompt, then Render, or turn off Review prompt first and click Make image. The Brain describes the pose for you. If you write your own prompt, describe the pose in one or two sentences too.",
+      "Click Write prompt, then Render, or turn off Review prompt first and click Make image. A Brain that can see describes the pose for you. Read what it wrote. If you write your own prompt, describe the pose in one or two sentences too.",
       "Compare the takes side by side and keep the best."
     ],
     "tryThese": [

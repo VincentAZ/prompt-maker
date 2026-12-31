@@ -131,6 +131,7 @@ if (names.includes('desktop-shortcut')) {
   for (const folder of ['comfy', 'venv/bin']) await fs.mkdir(path.join(shotComfy, folder), { recursive: true });
   for (const file of ['main.py', 'venv/bin/python', '.prompt-maker-setup']) await fs.writeFile(path.join(shotComfy, file), '');
 }
+// screenshots.mjs launches Chrome with --enable-unsafe-swiftshader for the 3D scene.
 const shots = spawn(process.execPath, ['tests/screenshots.mjs', ...names], { cwd: ROOT, env: { ...process.env, OUT: path.join(BASE, 'shots'), CDP_PORT: '9445', SHOT_COMFY_DIR: shotComfy, SHOT_LM_URL: `http://127.0.0.1:${MOCK}`, CHROME_DIR: path.join(BASE, 'chrome') }, stdio: 'inherit' });
 const code = await new Promise(r => shots.on('close', r));
 for (const p of servers) p.kill('SIGTERM');

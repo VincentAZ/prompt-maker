@@ -1,7 +1,7 @@
-// The Pose tab. The big canvas is always the finished PNG at its real size: a stick figure on black, the way
-// pose-control models see a person. What helps while posing (the floor, the seat, a faint body, the handles) is
+// The Pose tab. The big canvas is always the finished PNG at its real size: stick figures on black, the way
+// pose-control models see people. What is on that canvas is exactly what is sent: zoom in and only that part goes. What helps while posing (the floor, the seat, a faint body, the handles) is
 // drawn on a second canvas on top, and is never sent.
-import { FRAMES, FRAME_NAMES, HANDS, PARTS, PART_ORDER, PRESETS, SEAT, ZOOM, camera, drag, fitted, inRoom, inWords, mirrored, newPose, onPicture, paint, setSlider, sliderValue, solve, startFrom } from './pose-figure.js';
+import { FRAMES, FRAME_NAMES, HANDS, MOST_PEOPLE, PARTS, PAN, PART_ORDER, PLACE, PRESETS, SEAT, ZOOM, addPerson, anyoneShown, camera, cutOff, drag, fitted, inRoom, inWords, lookFrom, marksOf, mirrored, moved, newPose, onPicture, onPictureLimbs, paint, putter, setSlider, sliderValue, solve, startFrom, unputter, upgraded, withPerson, zoomedAt } from './pose-figure.js';
 
 const SIDE = [520, 700]; // the side view's own picture, drawn small
 const AXIS = ['X', 'Y', 'Z'];
@@ -10,18 +10,21 @@ const TIPS = {
   Wrist: 'Drag it: the elbow follows. Out of reach? Move it closer, or turn the shoulder.',
   Ankle: 'Drag it: the knee follows. Out of reach? Move it closer, or turn the hip.',
   Elbow: 'Drag it to swing the upper arm.', Knee: 'Drag it to swing the thigh.',
-  Shoulder: 'Move it with the sliders, or drag the elbow or the hand.', Hip: 'Move it with the sliders, or drag the knee or the foot.',
+  Shoulder: 'It has no drag of its own: use its sliders, or drag the elbow or the hand.', Hip: 'It has no drag of its own: use its sliders, or drag the knee or the foot.',
   head: 'Drag it to nod or tilt the head.', chest: 'Drag it to bend or lean the upper body.',
-  hips: 'Drag the hips to crouch or sit: the feet stay where they are.', base: 'Drag it to move the whole figure in the picture.',
+  hips: 'Drag the hips to crouch or sit: the feet stay where they are while the legs can reach.', base: 'Drag it to move this person across the floor.',
 };
 const tipFor = part => TIPS[part] || TIPS[part.slice(1)];
+const FIXED = /^[lr](Shoulder|Hip)$/; // dots to pick, not to drag
+const SKETCH_FRAME = { square: 'square', portrait: 'portrait2', tall: 'tall', landscape: 'landscape2', wide: 'wide' }; // Sketch's names for the same sizes
 
-export function createPose(root, { api, toast, use }) {
+export function createPose(root, { api, toast, use, sketch }) {
   root.innerHTML = `
     <header class="page-head sk-row">
-      <div><h1>Pose</h1><p>Pose a figure to guide the person in your picture.</p></div>
+      <div><h1>Pose</h1><p>Pose one person or several, then choose Use on Create to make a picture of them in that pose.</p></div>
       <div class="sk-row">
         <button class="btn" id="poDownload">↓ Download PNG</button>
+        <button class="btn" id="poSketch" title="Makes a sketch with these people in it, so you can draw a room or a place around them. A sketch is a reference picture for models that take one. MOSS Image Pose follows the stick figures only.">Add a setting in Sketch →</button>
         <button class="btn primary" id="poUse">Use on Create →</button>
       </div>
     </header>
@@ -35,7 +38,7 @@ export function createPose(root, { api, toast, use }) {
             <div class="sk-row">
               <button class="btn small" id="poUndo" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button>
               <button class="btn small" id="poRedo" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button>
-              <button class="btn small" id="poMirror" title="Swap the figure's left and right">⇄ Mirror</button>
+              <button class="btn small" id="poMirror" title="Swap this person's left and right">⇄ Mirror</button>
             </div>
           </div>
           <div class="sk-mat po-mat">
@@ -48,35 +51,39 @@ export function createPose(root, { api, toast, use }) {
             <div id="poSide">
               <span>From the side</span>
               <div><canvas id="poSideCanvas" aria-label="The pose seen from the side"></canvas><canvas id="poSideGuides" aria-hidden="true"></canvas></div>
-              <small>Drag here to move a hand or foot nearer or farther.</small>
+              <small>Drag a dot here to move it nearer or farther.</small>
             </div>
           </div>
-          <div class="sk-row sk-bottom"><span id="poTip" aria-live="polite"></span></div>
+          <div class="sk-row sk-bottom"><span id="poTip" aria-live="polite"></span><span id="poNote"></span></div>
           <div class="sk-row sk-bottom po-words">
             <label for="poSay"><input type="checkbox" id="poSay" checked> Add these words to Your idea</label>
             <span id="poWords"></span>
           </div>
         </div>
         <aside class="sk-tools po-tools" aria-label="Pose tools">
-          <div><h2>Start with a pose</h2><p>Choosing one replaces this pose.</p>
+          <div><h2>People</h2><p>Click a person in the picture to pick them. Up to ${MOST_PEOPLE}.</p>
+            <div class="po-people" id="poPeople" role="group" aria-label="People in this pose"></div>
+            <div class="sk-three po-views"><button class="btn small" id="poAdd" aria-label="Add person" title="Add a person">＋ Add</button><button class="btn small" id="poTwin" aria-label="Copy person" title="Add a copy of the picked person">Copy</button><button class="btn small danger" id="poDrop" aria-label="Remove person" title="Remove the picked person">Remove</button></div>
+          </div>
+          <div><h2>Start with a pose</h2><p id="poPresetNote">Choosing one replaces this person’s pose.</p>
             <div class="sk-shapes po-presets">${Object.entries(PRESETS).map(([id, [name]]) => `<button class="btn small" data-preset="${id}">${name}</button>`).join('')}</div>
           </div>
           <div id="poPart">
-            <h2 id="poPartName">Pick a body part</h2><p id="poPartNote">Click a dot on the figure. Left and right are the figure’s own.</p>
-            <details id="poExact" open><summary>Exact turns</summary><div id="poSliders"></div>
+            <h2 id="poPartName">Pick a body part</h2><p id="poPartNote">Click a dot on the person. Left and right are the person’s own.</p>
+            <details id="poExact" open><summary>Fine adjustments</summary><div id="poSliders"></div>
               <button class="btn small" id="poStraighten">Straighten</button></details>
           </div>
           <div><h2>Hands</h2>
             <div class="po-pair">${['Left', 'Right'].map((side, i) => `<label>${side} hand<select data-hand="${i}">${Object.entries(HANDS).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>`).join('')}</div>
           </div>
-          <div><h2>View</h2><p>Drag the background to turn your view. Hold Shift to slide it.</p>
+          <div><h2>View</h2><p>Drag the background to turn your view. Hold Shift to slide it. What you see in the picture is what is sent.</p>
             <div class="sk-three po-views"><button class="btn small" data-view="0">Front</button><button class="btn small" data-view="90">Side</button><button class="btn small" data-view="180">Back</button></div>
-            <div class="sk-three po-views"><button class="btn small" data-zoom="-1" aria-label="Smaller" title="Smaller">−</button><button class="btn small" data-zoom="1" aria-label="Bigger" title="Bigger">＋</button><button class="btn small" id="poFit" title="Show the whole figure">Fit</button></div>
+            <div class="sk-three po-views"><button class="btn small" data-zoom="-1" aria-label="Zoom out" title="Zoom out">−</button><button class="btn small" data-zoom="1" aria-label="Zoom in" title="Zoom in (Ctrl + wheel zooms where you point)">＋</button><button class="btn small" id="poFit" title="Show everyone, whole">Fit</button></div>
           </div>
           <div><h2>Guides</h2><p>Guides only: they are not in the picture.</p>
             <div class="po-pair"><label><input type="checkbox" data-guide="floor"> Show floor</label><label><input type="checkbox" data-guide="seat"> Show seat</label></div>
           </div>
-          <details><summary>Keyboard controls</summary><p id="poKeys">Focus the picture. Use [ and ] to pick a body part and the arrows to move it (Shift for bigger steps). Escape lets go of it.</p></details>
+          <details><summary>Keyboard controls</summary><p id="poKeys">Focus the picture. Use [ and ] to pick a body part and the arrows to move it (Shift for bigger steps). Tab reaches the People buttons to pick someone else. Escape lets go of a part. Ctrl and the mouse wheel (or a pinch) zoom where you point.</p></details>
         </aside>
       </div>
       <div class="sk-row sk-shelf"><h2>Your poses</h2>
@@ -96,9 +103,15 @@ export function createPose(root, { api, toast, use }) {
   const status = $('#poStatus');
   const useButton = $('#poUse');
   let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
-  let picked = null, hover = null, gesture = null, shown = null, sideShot = null;
+  let who = 0, picked = null, hover = null, gesture = null, shown = null, oldServer = false;
   const undo = [], redo = [];
   const page = () => pages[current];
+  // The picked person, and a page with them changed.
+  const person = (p = page()) => p.people[Math.min(who, p.people.length - 1)];
+  const change = (p, next) => withPerson(p, Math.min(who, p.people.length - 1), next);
+  const withBody = (p, body) => change(p, { ...person(p), body });
+  // The app page can be newer than the app that serves it, until Prompt Maker restarts: old poses are read here too.
+  const take = book => { oldServer = book.pages.some(p => p.rig === 1); return { ...book, pages: book.pages.map(upgraded) }; };
 
   // Keep just the latest pending edit while a write is on its way.
   async function save() {
@@ -116,23 +129,37 @@ export function createPose(root, { api, toast, use }) {
       status.textContent = 'Saved';
     } catch (err) {
       dirty = true;
-      status.textContent = `Not saved. ${err.message}`;
+      status.textContent = oldServer ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
       $('#poRetry').hidden = false;
     } finally { saving = false; }
   }
   window.addEventListener('beforeunload', e => { if (dirty || saving) e.preventDefault(); });
 
   async function open() {
-    if (pages) return draw();
+    if (pages && (dirty || saving || gesture || loading)) return draw();
     if (loading) return;
+    if (pages) { // another window may have changed them: take the latest while nothing here is unsaved
+      loading = true;
+      try {
+        const book = await api('/api/poses');
+        if (book.revision !== revision && !dirty && !saving) {
+          ({ pages, current, revision } = take(book));
+          picked = shown = null;
+          who = 0;
+          undo.length = redo.length = 0;
+          thumbnails();
+        }
+      } catch { /* the next save says so */ } finally { loading = false; }
+      return refresh();
+    }
     loading = true;
     $('#poRetry').hidden = true;
-    $('#poDownload').disabled = useButton.disabled = true;
+    $('#poDownload').disabled = useButton.disabled = $('#poSketch').disabled = true;
     try {
       const book = await api('/api/poses');
-      ({ pages, current, revision } = book);
+      ({ pages, current, revision } = take(book));
       $('#poEditor').hidden = false;
-      $('#poDownload').disabled = useButton.disabled = false;
+      $('#poDownload').disabled = useButton.disabled = $('#poSketch').disabled = false;
       status.textContent = 'Saves automatically';
       thumbnails();
       refresh();
@@ -157,7 +184,8 @@ export function createPose(root, { api, toast, use }) {
   }
   function switchPage(index) {
     current = index;
-    picked = null;
+    picked = shown = null;
+    who = 0;
     undo.length = redo.length = 0;
     thumbnails();
     refresh();
@@ -167,7 +195,7 @@ export function createPose(root, { api, toast, use }) {
 
   // An edit to the body can be undone. The view, the picture's shape and the guides change in place.
   function commit(next) {
-    undo.push(page());
+    undo.push({ page: page(), whole: !cutOff(page()) });
     if (undo.length > 60) undo.shift();
     redo.length = 0;
     apply(next);
@@ -181,20 +209,34 @@ export function createPose(root, { api, toast, use }) {
   }
   function history(from, to) {
     if (!from.length || gesture) return;
-    to.push(page());
+    const { page: back, whole } = from.pop();
+    to.push({ page: page(), whole: !cutOff(page()) });
     const { frame, view, floor } = page();
-    apply({ ...from.pop(), frame, view, floor }); // the body comes back; where you look from stays
+    // The people come back and where you look from stays. When everyone was whole in the picture before the change
+    // and is whole now, they are whole again after it is taken back: a standing person in a sitting person's
+    // view has no head. A close-up chosen on purpose stays a close-up.
+    const next = { ...back, frame, view, floor };
+    if (!next.people[who]) { who = next.people.length - 1; picked = null; }
+    apply(whole && !cutOff(page()) && cutOff(next) ? fitted(next) : next);
+  }
+  // A change that may push someone out of the picture: the view fits again only when it did, and only when
+  // everyone was in the picture before (a close-up chosen on purpose stays a close-up).
+  function commitFitting(next) {
+    commit(cutOff(next) && !cutOff(page()) ? fitted(next) : next);
   }
 
   // ---------- drawing ----------
-  const sideOf = p => fitted({ ...p, view: [p.view[0] + 90, 0, 1, 0, 0] }, SIDE).view;
-  const shots = p => ({ main: undefined, side: { size: SIDE, view: gesture?.side || sideOf(p) } });
+  // The side view shows the picked person: six people overlap there. The others are faint.
+  const sideOf = p => fitted({ ...p, view: [p.view[0] + 90, 0, 1, 0, 0] }, SIDE, [person(p)]).view;
+  const shots = p => ({ main: undefined, side: { size: SIDE, view: gesture?.side || sideOf(p), people: [person(p)] } });
   const ports = { main: [canvas, $('#poGuides')], side: [$('#poSideCanvas'), $('#poSideGuides')] };
-  // Where each handle is in a view, in that view's picture pixels, with how far away it is.
+  // Where each handle of the picked person is in a view, in that view's picture pixels, with how far away it is.
   function handles(p, cam) {
-    const s = solve(p);
-    return PART_ORDER.map(part => ({ part, spot: onPicture(cam, PARTS[part].at(s)) })).filter(h => h.spot);
+    const one = person(p), s = solve(one.body), put = putter(one.place);
+    return PART_ORDER.map(part => ({ part, spot: onPicture(cam, put(PARTS[part].at(s))) })).filter(h => h.spot);
   }
+  // Each person's faint body in a view: its limbs on the picture.
+  const bodies = (p, cam) => p.people.map(one => onPictureLimbs(one.body, cam, putter(one.place)));
   function guides(overlay, cam, p, port) {
     const box = overlay.getBoundingClientRect();
     const dense = Math.min(devicePixelRatio || 1, 2);
@@ -210,40 +252,47 @@ export function createPose(root, { api, toast, use }) {
     ctx.lineCap = ctx.lineJoin = 'round';
     if (p.floor) {
       ctx.beginPath();
-      for (let i = -4; i <= 4; i++) { line([i / 2, 0, -2], [i / 2, 0, 2]); line([-2, 0, i / 2], [2, 0, i / 2]); }
+      for (let i = -8; i <= 8; i++) { line([i / 2, 0, -4], [i / 2, 0, 4]); line([-4, 0, i / 2], [4, 0, i / 2]); }
       ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = px; ctx.stroke();
     }
-    if (p.seat) {
-      const [x1, x2] = SEAT.x, [z1, z2] = SEAT.z, y = SEAT.top;
-      const top = [[x1, y, z1], [x2, y, z1], [x2, y, z2], [x1, y, z2]];
-      const flat = top.map(c => onPicture(cam, c));
-      if (flat.every(Boolean)) {
-        ctx.beginPath(); flat.forEach((c, i) => (i ? ctx.lineTo(c[0], c[1]) : ctx.moveTo(c[0], c[1]))); ctx.closePath();
-        ctx.fillStyle = 'rgba(255,255,255,.09)'; ctx.fill();
+    const mine = Math.min(who, p.people.length - 1);
+    p.people.forEach((one, index) => {
+      const put = putter(one.place);
+      if (one.body.seat) { // where this person stands, whichever way they face
+        const [x1, x2] = SEAT.x, [z1, z2] = SEAT.z, y = SEAT.top;
+        const top = [[x1, y, z1], [x2, y, z1], [x2, y, z2], [x1, y, z2]].map(put);
+        const flat = top.map(c => onPicture(cam, c));
+        if (flat.every(Boolean)) {
+          ctx.beginPath(); flat.forEach((c, i) => (i ? ctx.lineTo(c[0], c[1]) : ctx.moveTo(c[0], c[1]))); ctx.closePath();
+          ctx.fillStyle = 'rgba(255,255,255,.09)'; ctx.fill();
+        }
+        ctx.beginPath();
+        top.forEach((c, i) => { line(c, top[(i + 1) % 4]); line(c, [c[0], one.place.at[1], c[2]]); });
+        ctx.strokeStyle = 'rgba(255,255,255,.34)'; ctx.lineWidth = 1.5 * px; ctx.stroke();
       }
-      ctx.beginPath();
-      top.forEach((c, i) => { line(c, top[(i + 1) % 4]); line(c, [c[0], 0, c[2]]); });
-      ctx.strokeStyle = 'rgba(255,255,255,.34)'; ctx.lineWidth = 1.5 * px; ctx.stroke();
+    });
+    // A faint body for everyone, so it shows which way they face and what is in front. The picked person's is brighter.
+    bodies(p, cam).forEach((limbs, index) => {
+      ctx.strokeStyle = ctx.fillStyle = index === mine ? 'rgba(255,255,255,.14)' : 'rgba(150,200,255,.1)';
+      for (const [x1, y1, x2, y2, wide] of limbs) {
+        ctx.beginPath();
+        if (x1 === x2 && y1 === y2) { ctx.arc(x1, y1, wide / 2, 0, Math.PI * 2); ctx.fill(); continue; }
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = Math.max(wide, 2 * px); ctx.stroke();
+      }
+    });
+    // A number over each head, when there are several people.
+    if (p.people.length > 1 && port === 'main') {
+      p.people.forEach((one, index) => {
+        const s = solve(one.body), top = onPicture(cam, putter(one.place)([s.at.head[0], s.at.head[1] + .34, s.at.head[2]]));
+        if (!top) return;
+        const r = 10 * px, y = Math.max(top[1], r + 2 * px);
+        ctx.beginPath(); ctx.arc(top[0], y, r, 0, Math.PI * 2);
+        ctx.fillStyle = index === mine ? '#2f8cff' : 'rgba(255,255,255,.2)'; ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = `600 ${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(index + 1), top[0], y + px);
+      });
     }
-    // A faint body, so it shows which way the figure faces and what is in front.
-    const s = solve(p);
-    const wide = (a, b, metres) => {
-      const p1 = onPicture(cam, a), p2 = onPicture(cam, b);
-      if (!p1 || !p2) return;
-      ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
-      ctx.lineWidth = Math.max(cam.focal * metres / ((p1[2] + p2[2]) / 2), 2 * px); ctx.stroke();
-    };
-    const part = (name, v) => s.at[name].map((n, i) => n + (v ? s.turn[name][i * 3] * v[0] + s.turn[name][i * 3 + 1] * v[1] + s.turn[name][i * 3 + 2] * v[2] : 0));
-    ctx.strokeStyle = 'rgba(255,255,255,.13)';
-    for (const k2 of ['l', 'r']) {
-      wide(s.at[`${k2}Shoulder`], s.at[`${k2}Elbow`], .085); wide(s.at[`${k2}Elbow`], s.at[`${k2}Wrist`], .07);
-      wide(s.at[`${k2}Hip`], s.at[`${k2}Knee`], .13); wide(s.at[`${k2}Knee`], s.at[`${k2}Ankle`], .095);
-      wide(s.at[`${k2}Ankle`], part(`${k2}Knee`, [0, -.47, .17]), .07); // the foot: it shows which way the leg points
-    }
-    wide(part('chest', [0, .36, 0]), part('hips', [0, .02, 0]), .3);
-    wide(part('head', [0, .14, .02]), part('head', [0, .25, .02]), .17);
-    wide(part('head', [0, .2, .08]), part('head', [0, .2, .13]), .03); // the nose
-    // The handles: nearer ones are bigger.
+    // The handles of the picked person: nearer ones are bigger.
     const all = handles(p, cam);
     const far = all.reduce((sum, h) => sum + h.spot[2], 0) / Math.max(all.length, 1);
     for (const h of all.toSorted((a, b) => b.spot[2] - a.spot[2])) {
@@ -259,6 +308,8 @@ export function createPose(root, { api, toast, use }) {
   }
   function draw(p = shown || page()) {
     const shot = shots(p);
+    const [wide, high] = FRAMES[p.frame];
+    $('#poPaper').style.setProperty('--ratio', wide / high); // before the guides are measured
     let found;
     for (const port of ['main', 'side']) {
       const [picture, overlay] = ports[port];
@@ -266,27 +317,41 @@ export function createPose(root, { api, toast, use }) {
       guides(overlay, made.cam, p, port);
       if (port === 'main') found = made.found;
     }
-    $('#poPaper').style.setProperty('--ratio', canvas.width / canvas.height);
-    const cut = found.outside.map(part => PARTS[part].name.toLowerCase());
-    const warning = cut.length ? `⚠ ${cut.length > 2 ? `${cut.length} parts are` : `The ${cut.join(' and the ')} ${cut.length > 1 ? 'are' : 'is'}`} outside the picture, and the model can’t follow what it can’t see. Press Fit, or move the figure. ` : '';
-    $('#poTip').textContent = warning || (picked ? `${PARTS[picked].name}. ${tipFor(picked)}` : 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.');
-    $('#poTip').classList.toggle('po-warn', Boolean(warning));
+    // A close-up is a choice, not a mistake: a plain note, and the words under the picture say the framing.
+    const note = found.some(f => f.outside.length) ? 'Parts outside the picture won’t be sent. Zoom out or choose Fit to include more.' : '';
+    $('#poTip').textContent = picked ? `${PARTS[picked].name}. ${tipFor(picked)}` : note || 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.';
+    $('#poNote').textContent = picked ? note : '';
     $('#poWords').textContent = inWords(p);
   }
   function sliders() {
-    const p = page();
-    const part = picked === 'base' ? 'hips' : picked;
-    const rows = part && PARTS[part].sliders ? PARTS[part].sliders.map(([name, low, high, axis, , lo, hi], i) => ({ name, low, high, letter: AXIS[axis], lo, hi, value: sliderValue(p, part, i), set: (q, v) => setSlider(q, part, i, v), unit: '°' })) : [];
-    if (part === 'hips') {
-      for (const [i, name, low, high, lo, hi] of [[0, 'Left / right', 'to its right', 'to its left', -200, 200], [1, 'Up / down', 'down', 'up', 0, 220], [2, 'Near / far', 'back', 'forward', -200, 200]]) {
-        rows.push({ name, low, high, letter: AXIS[i], lo, hi, value: Math.round(p.at[i] * 100), set: (q, v) => ({ ...q, at: q.at.with(i, clamp(Number(v) || 0, lo, hi) / 100) }), unit: ' cm' });
+    const one = person();
+    const part = picked;
+    // Every row reads and writes a person: a joint's turn in their body, or where they stand, face and how tall they are.
+    const rows = part && PARTS[part].sliders ? PARTS[part].sliders.map(([name, low, high, axis, , lo, hi], i) => ({ name, low, high, letter: AXIS[axis], lo, hi, value: sliderValue(one.body, part, i), set: (q, v) => ({ ...q, body: setSlider(q.body, part, i, v) }), unit: '°' })) : [];
+    const within = (v, lo, hi) => clamp(Number(v) || 0, lo, hi);
+    if (part === 'hips') rows.push({ name: 'Up / down', low: 'down', high: 'up', letter: 'Y', lo: 0, hi: 220, value: Math.round(one.body.at[1] * 100), set: (q, v) => ({ ...q, body: { ...q.body, at: q.body.at.with(1, within(v, 0, 220) / 100) } }), unit: ' cm' });
+    if (part === 'base') {
+      const far = PLACE.far * 100;
+      rows.push({ name: 'Facing', low: 'to their right', high: 'to their left', letter: 'Y', lo: -180, hi: 180, value: Math.round(one.place.turn), set: (q, v) => moved(q, { turn: within(v, -180, 180) }), unit: '°' });
+      for (const [i, name, low, high] of [[0, 'Left / right', 'left', 'right'], [2, 'Near / far', 'far', 'near']]) {
+        rows.push({ name, low, high, letter: AXIS[i], lo: -far, hi: far, value: Math.round(one.place.at[i] * 100), set: (q, v) => moved(q, { at: q.place.at.with(i, within(v, -far, far) / 100) }), unit: ' cm' });
       }
+      rows.push({ name: 'Height', low: 'shorter', high: 'taller', letter: '%', lo: PLACE.size[0] * 100, hi: PLACE.size[1] * 100, value: Math.round(one.place.size * 100), set: (q, v) => moved(q, { size: within(v, PLACE.size[0] * 100, PLACE.size[1] * 100) / 100 }), unit: ' %' });
     }
     $('#poPartName').textContent = picked ? PARTS[picked].name : 'Pick a body part';
-    $('#poPartNote').textContent = !picked ? 'Click a dot on the figure. Left and right are the figure’s own.'
-      : part === 'hips' ? 'These turn and move the whole figure.' : rows.length ? 'Left and right are the figure’s own.' : 'Drag it on the picture. Its knee and hip have the exact turns.';
+    $('#poPartNote').textContent = !picked ? 'Click a dot on the person. Left and right are the person’s own.'
+      : part === 'base' ? 'Where this person stands, which way they face and how tall they are.' : part === 'hips' ? 'Tilt or turn the body, or move the hips up and down.' : rows.length ? 'Left and right are the person’s own.' : 'Drag it on the picture. Its knee and hip have the exact turns.';
     $('#poExact').hidden = !rows.length;
-    $('#poSliders').replaceChildren(...rows.map(row => {
+    const key = `${part}:${rows.length}`, box = $('#poSliders');
+    if (box.dataset.for === key && rows.length) {
+      [...box.children].forEach((label, i) => {
+        label.querySelector('input').value = rows[i].value;
+        label.querySelector('output').textContent = `${rows[i].value}${rows[i].unit}`;
+      });
+      return;
+    }
+    box.dataset.for = key;
+    box.replaceChildren(...rows.map(row => {
       const label = document.createElement('label');
       label.className = 'po-slider';
       label.innerHTML = `<span><b></b><em></em><output></output></span><input type="range" step="1"><span class="po-ends"><i></i><i></i></span>`;
@@ -300,11 +365,21 @@ export function createPose(root, { api, toast, use }) {
       let from = null;
       input.oninput = () => { // the slider is the truth while it moves: nothing is worked back out of the pose
         from ||= page();
-        shown = row.set(from, input.value);
+        shown = change(from, row.set(person(from), input.value));
         out.textContent = `${input.value}${row.unit}`;
         draw();
       };
-      input.onchange = () => { const next = row.set(from || page(), input.value); from = null; commit(next); };
+      // A browser sends no 'change' when a slider is let go where it started, so letting go settles it too.
+      const settle = () => {
+        if (!from) return;
+        const next = change(from, row.set(person(from), input.value));
+        from = null;
+        shown = null;
+        if (JSON.stringify(next) !== JSON.stringify(page())) commit(next);
+        else draw();
+      };
+      input.onchange = settle;
+      input.onpointerup = input.onblur = () => setTimeout(settle);
       return label;
     }));
   }
@@ -318,8 +393,23 @@ export function createPose(root, { api, toast, use }) {
     $('#poRedo').disabled = !redo.length;
     $('#poRemove').disabled = pages.length === 1;
     useButton.disabled = sending;
-    for (const select of root.querySelectorAll('[data-hand]')) select.value = p.hands[select.dataset.hand];
-    for (const box of root.querySelectorAll('[data-guide]')) box.checked = Boolean(p[box.dataset.guide]);
+    who = Math.min(who, p.people.length - 1);
+    const chips = $('#poPeople');
+    if (chips.children.length !== p.people.length) {
+      chips.replaceChildren(...p.people.map((_, index) => {
+        const chip = document.createElement('button');
+        chip.className = 'btn small';
+        chip.textContent = `Person ${index + 1}`;
+        chip.dataset.person = index;
+        return chip;
+      }));
+    }
+    [...chips.children].forEach((chip, index) => chip.setAttribute('aria-pressed', String(index === who)));
+    $('#poAdd').disabled = $('#poTwin').disabled = p.people.length >= MOST_PEOPLE;
+    $('#poDrop').disabled = p.people.length === 1;
+    $('#poPresetNote').textContent = p.people.length > 1 ? `Choosing one replaces the pose of person ${who + 1}.` : 'Choosing one replaces this pose.';
+    for (const select of root.querySelectorAll('[data-hand]')) select.value = person(p).body.hands[select.dataset.hand];
+    for (const box of root.querySelectorAll('[data-guide]')) box.checked = Boolean(box.dataset.guide === 'seat' ? person(p).body.seat : p[box.dataset.guide]);
     for (const b of root.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(((p.view[0] % 360) + 360) % 360 === Number(b.dataset.view)));
   }
 
@@ -328,20 +418,43 @@ export function createPose(root, { api, toast, use }) {
   $('#poFrame').onchange = () => keepView(fitted({ ...page(), frame: $('#poFrame').value }));
   $('#poUndo').onclick = () => history(undo, redo);
   $('#poRedo').onclick = () => history(redo, undo);
-  $('#poMirror').onclick = () => commit(mirrored(page()));
+  $('#poMirror').onclick = () => commit(withBody(page(), mirrored(person().body)));
   $('#poFit').onclick = () => keepView(fitted(page()));
-  $('#poStraighten').onclick = () => { const part = picked === 'base' ? 'hips' : picked; if (part && page().turn[part]) commit({ ...page(), turn: { ...page().turn, [part]: [0, 0, 0] } }); };
+  $('#poStraighten').onclick = () => {
+    const { body } = person();
+    if (picked === 'base') commit(change(page(), moved(person(), { turn: 0 })));
+    else if (picked && body.turn[picked]) commit(withBody(page(), { ...body, turn: { ...body.turn, [picked]: [0, 0, 0] } }));
+  };
   $('.po-tools').onclick = e => {
     const button = e.target.closest('button');
     if (!button || gesture) return;
-    const { preset, view, zoom } = button.dataset;
-    if (preset) { picked = null; commit(fitted(startFrom(page(), preset))); }
-    else if (view) keepView({ ...page(), view: [Number(view), 4, ...page().view.slice(2)] });
-    else if (zoom) keepView({ ...page(), view: page().view.with(2, clamp(page().view[2] * (zoom > 0 ? 1.15 : 1 / 1.15), ...ZOOM)) });
+    const { preset, view, zoom, person: index } = button.dataset;
+    if (preset) { picked = null; commitFitting(change(page(), startFrom(person(), preset))); }
+    else if (view) keepView({ ...page(), view: lookFrom(page(), Number(view), 4) });
+    else if (zoom) keepView({ ...page(), view: zoomedAt(page(), page().view[2] * (zoom > 0 ? 1.25 : 1 / 1.25), FRAMES[page().frame][0] / 2, FRAMES[page().frame][1] / 2) });
+    else if (index !== undefined) { who = Number(index); picked = null; refresh(); canvas.focus({ preventScroll: true }); }
+  };
+  // One more person is picked, and in the picture: a close-up opens up to show them.
+  function joined(next) {
+    if (next === page()) return;
+    who = next.people.length - 1;
+    picked = null;
+    commit(cutOff({ ...next, people: [next.people.at(-1)] }) ? fitted(next) : next);
+  }
+  $('#poAdd').onclick = () => joined(addPerson(page()));
+  $('#poTwin').onclick = () => joined(addPerson(page(), person()));
+  $('#poDrop').onclick = () => {
+    if (page().people.length === 1) return;
+    const gone = Math.min(who, page().people.length - 1);
+    who = Math.max(0, gone - 1);
+    picked = null;
+    commit({ ...page(), people: page().people.filter((_, index) => index !== gone) });
   };
   $('.po-tools').onchange = e => {
     const { hand, guide } = e.target.dataset;
-    if (hand) commit({ ...page(), hands: page().hands.with(Number(hand), e.target.value) });
+    const { body } = person();
+    if (hand) commit(withBody(page(), { ...body, hands: body.hands.with(Number(hand), e.target.value) }));
+    else if (guide === 'seat') commit(withBody(page(), { ...body, seat: e.target.checked })); // part of the pose: a starting pose brings its own
     else if (guide) keepView({ ...page(), [guide]: e.target.checked });
   };
   function newPage(copy) {
@@ -363,14 +476,27 @@ export function createPose(root, { api, toast, use }) {
     dialog.showModal();
     $('#poCancel').focus();
   };
+  // A picture with nobody in it (zoomed in on the gap between two limbs) is not sent: it would be all black.
+  const empty = () => !anyoneShown(page()) && (toast('Nobody is in the picture. Choose Fit, then try again.', true), true);
   $('#poDownload').onclick = () => {
+    if (empty()) return;
     draw(page());
     const link = document.createElement('a');
     link.download = `pose-${current + 1}.png`;
     link.href = canvas.toDataURL();
     link.click();
   };
+  // The people go to a new sketch as simple bodies, where they are in this picture, to draw a setting around them.
+  $('#poSketch').onclick = async () => {
+    const marks = marksOf(page());
+    if (!marks.length) return toast('Nobody is in the picture. Choose Fit, then try again.', true);
+    $('#poSketch').disabled = true;
+    try { await sketch(SKETCH_FRAME[page().frame], marks); }
+    catch (err) { toast(err.message, true); }
+    finally { $('#poSketch').disabled = false; }
+  };
   useButton.onclick = async () => {
+    if (empty()) return;
     sending = useButton.disabled = true;
     draw(page());
     try { await use(canvas.toDataURL(), canvas.width / canvas.height, $('#poSay').checked ? inWords(page()) : ''); }
@@ -394,6 +520,39 @@ export function createPose(root, { api, toast, use }) {
     return handles(shown || page(), cam).map(h => ({ ...h, off: Math.hypot(h.spot[0] - x, h.spot[1] - y) }))
       .filter(h => h.off <= reach).sort((a, b) => a.off - b.off || a.spot[2] - b.spot[2]);
   }
+  // Which other person's body is under the pointer in the big picture, or -1: also when the picked person is in
+  // front of them there. (Not in the side view: it is the picked person's, and the others stand across it.)
+  function bodyUnder(e, port) {
+    if (port !== 'main') return -1;
+    const { cam, x, y, px } = pointer(e, port);
+    const p = shown || page(), mine = Math.min(who, p.people.length - 1);
+    const near = ([x1, y1, x2, y2, wide]) => {
+      const dx = x2 - x1, dy = y2 - y1, t = clamp(((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      return Math.hypot(x - x1 - dx * t, y - y1 - dy * t) <= wide / 2 + 5 * px;
+    };
+    const far = index => onPicture(cam, putter(p.people[index].place)(p.people[index].body.at))?.[2] ?? Infinity;
+    const nearest = bodies(p, cam).flatMap((limbs, index) => (limbs.some(near) ? [index] : [])).sort((a, b) => far(a) - far(b))[0] ?? -1;
+    return nearest === mine ? -1 : nearest;
+  }
+  // The spot on a person's floor under a place on the picture, or null when that looks above the horizon.
+  function floorUnder(cam, x, y, height) {
+    const a = cam.from, b = inRoom(cam, x, y, 1), down = b[1] - a[1];
+    if (Math.abs(down) < 1e-6) return null;
+    const t = (height - a[1]) / down;
+    return t > 0 && t < 400 ? [a[0] + (b[0] - a[0]) * t, height, a[2] + (b[2] - a[2]) * t] : null;
+  }
+  // What the pose becomes when a part of the picked person is dragged to a spot on the picture.
+  function dragged(from, part, cam, x, y, far) {
+    const one = person(from);
+    if (part === 'base') {
+      const spot = floorUnder(cam, x, y, one.place.at[1]);
+      if (!spot) return from;
+      const s = solve(one.body), under = putter(one.place)(PARTS.base.at(s)); // the diamond sits under the hips
+      return change(from, moved(one, { at: [one.place.at[0] + spot[0] - under[0], one.place.at[1], one.place.at[2] + spot[2] - under[2]] }));
+    }
+    const body = drag(one.body, part, unputter(one.place)(inRoom(cam, x, y, far)));
+    return body === one.body ? from : withBody(from, body); // a dot that is only for picking: nothing to undo
+  }
   root.onpointerdown = e => {
     const port = portOf(e.target);
     if (!port || gesture || e.button !== 0 || !e.isPrimary || !pages) return;
@@ -404,26 +563,28 @@ export function createPose(root, { api, toast, use }) {
       // Handles on top of each other (a hand on a hip): the first click takes the nearest, the next click the next one.
       const again = hits.findIndex(h => h.part === picked);
       const hit = again >= 0 && hits.length > 1 ? hits[again] : hits[0];
-      gesture = { id: e.pointerId, port, part: hit.part, far: hit.spot[2], from: page(), x, y, next: again >= 0 && hits.length > 1 ? hits[(again + 1) % hits.length].part : null, side: port === 'side' ? sideOf(page()) : null };
+      gesture = { id: e.pointerId, port, part: hit.part, far: hit.spot[2], off: [hit.spot[0] - x, hit.spot[1] - y], from: page(), x, y, next: again >= 0 && hits.length > 1 ? hits[(again + 1) % hits.length].part : null, side: port === 'side' ? sideOf(page()) : null };
       picked = hit.part;
       refresh();
     } else if (port === 'main') {
-      gesture = { id: e.pointerId, port, view: page().view, slide: e.shiftKey, x, y };
+      // The background turns the view. A click on another person's body picks them.
+      gesture = { id: e.pointerId, port, view: page().view, slide: e.shiftKey, x, y, pick: bodyUnder(e, port) };
       if (picked) { picked = null; refresh(); }
     } else e.target.releasePointerCapture(e.pointerId);
-    if (port === 'main') canvas.focus();
+    canvas.focus({ preventScroll: true }); // the keyboard (Undo, the arrows) works after a drag in either view
   };
   function track(e) {
     const { cam, x, y, px } = pointer(e, gesture.port, gesture.from || page());
     const dx = x - gesture.x, dy = y - gesture.y;
     if (!gesture.moved && Math.hypot(dx, dy) < 3 * px) return;
     gesture.moved = true;
-    if (gesture.part) shown = drag(gesture.from, gesture.part, inRoom(cam, x, y, gesture.far));
+    if (gesture.part) shown = dragged(gesture.from, gesture.part, cam, x + gesture.off[0], y + gesture.off[1], gesture.far);
     else {
-      const [around, raised, zoom, across, upward] = gesture.view;
-      const metres = 4.2 / zoom / cam.focal;
-      shown = { ...page(), view: gesture.slide ? [around, raised, zoom, Math.round((across - dx * metres) * 1000) / 1000, Math.round((upward + dy * metres) * 1000) / 1000]
-        : [Math.round(around - dx / px * .45), clamp(Math.round(raised + dy / px * .3), -80, 80), zoom, across, upward] };
+      const [around, raised, zoom, across, upward, toward = 0] = gesture.view;
+      const metres = cam.reach / cam.focal;
+      const pan = n => Math.round(clamp(n, -PAN, PAN) * 1000) / 1000;
+      shown = { ...page(), view: gesture.slide ? [around, raised, zoom, pan(across - dx * metres), pan(upward + dy * metres), toward]
+        : lookFrom({ ...page(), view: gesture.view }, Math.round(around - dx / px * .45), clamp(Math.round(raised + dy / px * .3), -80, 80)) };
     }
     draw();
   }
@@ -432,22 +593,25 @@ export function createPose(root, { api, toast, use }) {
     const port = portOf(e.target);
     if (!pages || gesture) return;
     const hit = port && under(e, port)[0];
+    const other = port && !hit ? bodyUnder(e, port) : -1;
     const now = hit ? { port, part: hit.part } : null;
     if (now?.part !== hover?.part || now?.port !== hover?.port) {
       hover = now;
-      for (const [picture] of Object.values(ports)) { picture.style.cursor = hit && picture === e.target ? 'grab' : picture === canvas ? 'move' : 'default'; picture.title = ''; }
+      for (const [picture] of Object.values(ports)) { picture.style.cursor = hit && picture === e.target ? (FIXED.test(hit.part) ? 'pointer' : 'grab') : picture === canvas ? 'move' : 'default'; picture.title = ''; }
       if (hit) e.target.title = PARTS[hit.part].name;
       draw();
     }
+    if (port && !hit) { e.target.style.cursor = other >= 0 ? 'pointer' : e.target === canvas ? 'move' : 'default'; e.target.title = other >= 0 ? `Person ${other + 1}: click to pick` : ''; }
   };
   root.onpointerup = e => {
     if (gesture?.id !== e.pointerId) return;
     const done = gesture, next = shown;
     gesture = null;
-    if (done.moved && next) (done.part ? commit : keepView)(next);
+    if (done.moved && next && next !== done.from) (done.part ? commit : keepView)(next);
     else {
       shown = null;
       if (done.next) picked = done.next;
+      if (done.pick >= 0) { who = done.pick; picked = null; }
       refresh();
     }
   };
@@ -459,14 +623,15 @@ export function createPose(root, { api, toast, use }) {
   };
   root.onpointerleave = () => { if (hover) { hover = null; if (pages && !gesture) draw(); } };
   canvas.addEventListener('wheel', e => { // pinch, or Ctrl + wheel: the plain wheel still scrolls the page
-    if (!e.ctrlKey && !e.metaKey) return;
+    if ((!e.ctrlKey && !e.metaKey) || gesture) return;
     e.preventDefault();
-    keepView({ ...page(), view: page().view.with(2, clamp(page().view[2] * Math.exp(-e.deltaY / 300), ...ZOOM)) });
+    const { x, y } = pointer(e, 'main');
+    keepView({ ...page(), view: zoomedAt(page(), page().view[2] * Math.exp(-e.deltaY / 300), x, y) }); // towards the pointer
   }, { passive: false });
   new ResizeObserver(() => { if (pages && !root.closest('.view:not(.active)')) draw(); }).observe($('.po-mat'));
 
   root.onkeydown = e => {
-    if (dialog.open || !pages || gesture || e.target.matches('input, select')) return;
+    if (dialog.open || !pages || gesture) return;
     const key = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
       e.preventDefault();
@@ -474,7 +639,7 @@ export function createPose(root, { api, toast, use }) {
       else history(undo, redo);
       return;
     }
-    if (e.target !== canvas) return;
+    if (e.target !== canvas) return; // (a slider or a menu keeps its own arrow keys)
     const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
     if (key === 'escape') { picked = null; refresh(); }
     else if (key === '[' || key === ']') {
@@ -483,11 +648,11 @@ export function createPose(root, { api, toast, use }) {
       refresh();
     } else if (arrows[key] && picked) {
       const cam = camera(page());
-      const spot = onPicture(cam, PARTS[picked].at(solve(page())));
+      const spot = handles(page(), cam).find(h => h.part === picked)?.spot;
       if (!spot) return;
       const step = e.shiftKey ? 40 : 10;
-      const next = drag(page(), picked, inRoom(cam, spot[0] + arrows[key][0] * step, spot[1] + arrows[key][1] * step, spot[2]));
-      if (next !== page()) commit(next);
+      const next = dragged(page(), picked, cam, spot[0] + arrows[key][0] * step, spot[1] + arrows[key][1] * step, spot[2]);
+      if (JSON.stringify(next) !== JSON.stringify(page())) commit(next);
     } else return;
     e.preventDefault();
   };

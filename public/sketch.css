@@ -23,7 +23,11 @@
   box-shadow: 0 0 0 1px #1d322b45, 0 4px 14px #122b2217;
 }
 #skCanvas { display: block; width: 100%; height: auto; }
-#skCanvas, .sk-shapes button { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#skCanvas, .sk-shapes button, .sk-people button { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.sk-people { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; max-height: 236px; overflow: auto; }
+.sk-people .btn { background: #fff; padding: 5px 7px; min-height: 0; cursor: grab; }
+.sk-people .btn:active { cursor: grabbing; }
+.sk-people canvas { display: block; height: 60px; width: auto; pointer-events: none; }
 #skSelection { position: absolute; pointer-events: none; outline: 2px dashed #2581f3; box-shadow: 0 0 0 2px #fff; }
 #skSelection i { position: absolute; width: 14px; height: 14px; background: #1472de; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 3px #13284480; transform: translate(-50%, -50%); }
 #skSelection i:first-child { left: 0; top: 0; }

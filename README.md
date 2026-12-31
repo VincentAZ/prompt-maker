@@ -47,8 +47,9 @@ You don't write the long, technical prompts these models want. You type a few wo
 ## What you get
 
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
-- **[Pose](docs/guide.md#pose) a figure.** Drag hands, feet, knees and hips, turn your view, and send the pose to Create. Try the same pose with MOSS SFT, MOSS Base or three versions of Dirty-Moss.
-- **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
+- **[Pose](docs/guide.md#pose) one person or several.** Drag hands, feet, knees and hips, turn your view, zoom in for a close-up, and send what you see to Create. Try the same pose with MOSS SFT, MOSS Base or three versions of Dirty-Moss.
+- **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes and people onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
+- **[3D scene](docs/guide.md#3d-scene).** Arrange people and objects in a room or street, choose your view, and use the picture on Create as a reference or send just the people’s poses.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
@@ -67,6 +68,16 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.111.0 — Pose several people and make close-ups, add people to Sketch, or arrange a 3D scene.**
+
+- **[Pose](docs/guide.md#pose):** up to six people in one pose. **＋ Add** or **Copy** a person, drag the diamond on the floor to move them, and give each their own height (50 to 150%, a child beside an adult). Zoom in up to 12× where you point: a face or a hand can fill the picture. **What is in the picture is exactly what is sent**, so a close-up sends the close-up. **Add a setting in Sketch →** takes your people to Sketch.
+- **[Sketch](docs/guide.md#sketch):** drag people onto the paper, from the starting poses or your saved poses, and draw the room or the street around them. Choose **Change pose** for a picked person, or **Send to back** and **Bring to front** for any picked mark.
+- **[3D scene](docs/guide.md#3d-scene):** a new tab. Drag people and any of 100 objects (chairs, tables, lamps, walls, cars, instruments…) into a room or a street, or start from **Café table**, **Living room** or **Street**. Move, turn and size things by dragging or with the numbers under **Properties**, pose each person, choose the lens and the light, then send your view to Create: as the scene picture, or as only the people's poses.
+
+Restart Prompt Maker once after this update (**Settings → Updates**), so it can save the new poses, sketches and scenes. Pictures made from several people, close-ups and 3D scenes have not been test-rendered yet.
+
+<img src="docs/screenshots/3d-scene.png" alt="3D scene: two people at a café table in a room, objects to add on the left and the picked person's properties on the right" width="900">
 
 **1.110.0 — Choose the image model for a pose.** In **MOSS Image Pose**, open **Fine-tune → Rendering → Image model**. Pick **8-bit** or **Full** for **MOSS SFT**, **MOSS Base**, **Dirty-Moss V3**, **V2** or **V1**. Start with **MOSS SFT 8-bit** for pose matching. Base and Dirty-Moss are experimental with the pose guide. Switch models without losing your pose, seed settings or LoRAs. A **↓** marks a choice that needs a download. [See all ten choices](docs/screenshots/moss-pose.png).
 

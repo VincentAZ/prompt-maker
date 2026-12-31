@@ -848,8 +848,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'sketch', 'pose', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'sketch', 'pose', 'studio3d', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -878,7 +878,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   placeReel(name);
   const hash = name === 'help' && sub ? `#help/${sub}` : `#${name}`; // (a help page has its own address)
   $('#studioPage').textContent = VIEW_LABELS[name];
-  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'pose', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
+  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'pose', 'studio3d', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
   setNavigation(false);
   if (push && location.hash !== hash) history.pushState(null, '', hash);
@@ -886,6 +886,8 @@ function showView(name, { push = true, byUser = false } = {}) {
   if (name === 'video-editor') videoEditor.load();
   if (name === 'sketch') sketch.open();
   if (name === 'pose') pose.open();
+  if (name === 'studio3d') openStudio3d();
+  else studio3d?.close();
   if (name === 'history') loadHistory();
   if (name === 'help') help.show(sub || '');
   if (name === 'models') renderModelCatalog();
@@ -996,9 +998,14 @@ const sketch = createSketch($('#view-sketch'), {
 
 // 🧍 Pose: the figure goes to a model that follows a pose picture. The one on Create is kept when it does, else
 // Create switches to the first that does (MOSS Image Pose), so there is nothing to set up first.
-let poseWords = ''; // the words the last pose put in Your idea: the next pose replaces them
 const pose = createPose($('#view-pose'), {
   api, toast,
+  // The people go to Sketch as simple bodies, to draw a room or a place around them.
+  sketch: async (frame, marks) => {
+    await sketch.addPage(frame, marks);
+    showView('sketch', { byUser: true });
+    toast('Your people are in Sketch. Draw a setting around them.');
+  },
   use: async (image, ratio, words) => {
     const follows = m => Boolean(m) && !m.noImage && rolesFor(m).includes('pose');
     const model = follows(currentModel()) ? currentModel() : state.models.find(follows);
@@ -1011,13 +1018,17 @@ const pose = createPose($('#view-pose'), {
     if (rolesFor(model).length > 1) state.imageRole = 'pose'; // (a model that only follows poses has nothing to pick)
     setImage({ file, ratio });
     matchImageAspect();
-    if (words) {
-      const theme = $('#theme');
-      const now = theme.value.trim();
-      theme.value = poseWords && now.includes(poseWords) ? now.replace(poseWords, words) : now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words;
-      poseWords = words;
+    // The words the last pose put in Your idea are replaced by this pose's (or taken out, when the box is unticked):
+    // two poses in one idea pull the picture two ways. Kept across a reload, as Your idea is.
+    const theme = $('#theme'), now = theme.value.trim(), old = saved.get('poseWords', '');
+    const there = Boolean(old) && now.includes(old);
+    const next = there ? now.replace(old, words).replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',')
+      : words ? (now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words) : now;
+    if (next !== now) {
+      theme.value = next;
       theme.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    saved.set('poseWords', words);
     showView('create', { byUser: true });
     setCreateWorkspace('create');
     setPanel($('[data-panel="create-image"]'), false, false);
@@ -1025,6 +1036,40 @@ const pose = createPose($('#view-pose'), {
     toast(`Pose added to Create${switched ? `, on ${model.name}` : ''}. ${words ? 'Its words are in Your idea: add who it is, what they wear and where.' : 'Describe the pose in Your idea too.'}`);
   },
 });
+
+let studio3d;
+async function openStudio3d() {
+  try {
+    const { createStudio3d } = await import('./studio3d.js');
+    if (!isView('studio3d')) return;
+    studio3d ||= createStudio3d($('#view-studio3d'), { api, toast, use: useScene });
+    await studio3d.open();
+  } catch (err) { toast(`Couldn’t open 3D scene. ${err.message}`, true); }
+}
+
+async function useScene(image, ratio, kind) {
+  const role = kind === 'pose' ? 'pose' : 'reference';
+  const accepts = m => m && !m.noImage && rolesFor(m).includes(role);
+  const original = currentModel(), workflow = activeFlow()?.id;
+  const model = accepts(original) ? original : state.models.find(accepts);
+  if (!model) throw new Error(role === 'pose' ? 'Add MOSS Image Pose in Models & workflows, then try again.' : 'Add a model that takes a reference picture, then try again.');
+  const { file } = await api('/api/images', { method: 'POST', body: { image } });
+  if (!isView('studio3d') || original?.id !== currentModel()?.id || workflow !== activeFlow()?.id) {
+    throw new Error('Create changed. Check the model and try again.');
+  }
+  if (model !== original) selectModel(model.id);
+  if (rolesFor(model).length > 1) {
+    state.imageRole = role;
+    saved.set('imageRole', role);
+  }
+  setImage({ file, ratio });
+  matchImageAspect();
+  showView('create', { byUser: true });
+  setCreateWorkspace('create');
+  setPanel($('[data-panel="create-image"]'), false, false);
+  $('#dropzone').scrollIntoView({ block: 'center' });
+  toast(`${role === 'pose' ? 'Pose' : 'Picture'} added to Create${model !== original ? ', on ' + model.name : ''}`);
+}
 
 const videoEditor = createVideoEditor({
   api, esc,
@@ -5794,6 +5839,9 @@ $('#againDialog').addEventListener('click', e => { if (e.target === e.currentTar
 // every card shown.
 document.addEventListener('keydown', e => {
   if (!$('#lightbox').hidden || document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable], #assistant')) return;
+  // (Only where those cards are on screen: Delete in Sketch, Pose or the 3D scene removes a mark there, not the
+  // renders picked in the Library before.)
+  if (!isView('history') && !($('#reelGrid').checkVisibility ? $('#reelGrid').checkVisibility() : $('#reelGrid').getClientRects().length)) return;
   const [pick, del] = isView('history') ? [historyPick, '#historySelDelete'] : [reelPick, '#reelSelDelete'];
   if (e.key === 'Escape' && (pick.keys.size || (pick === reelPick && reelSelecting))) {
     e.stopPropagation();
@@ -7340,7 +7388,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
-  $('#wipeWhat').textContent += ' All your sketches and poses will be deleted too.';
+  $('#wipeWhat').textContent += ' All your sketches, poses and 3D scenes will be deleted too.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';

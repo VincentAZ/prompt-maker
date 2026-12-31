@@ -9,7 +9,8 @@
 export const FRAMES = { square: [1024, 1024], portrait: [832, 1248], tall: [768, 1344], landscape: [1248, 832], wide: [1344, 768] };
 export const FRAME_NAMES = { square: 'Square', portrait: 'Portrait', tall: 'Tall', landscape: 'Landscape', wide: 'Wide' };
 export const HANDS = { relaxed: 'Relaxed', open: 'Open', fist: 'Fist', point: 'Pointing' };
-export const RIG = 1; // saved with every pose: a figure with other joints or lengths gets another number
+export const RIG = 2; // saved with every pose: 1 was one figure a page, 2 is a list of people, each a body and a place
+export const MOST_PEOPLE = 6;
 
 // ---------- small 3D maths: points are [x, y, z] in metres, turns are 3×3 matrices as 9 numbers by row ----------
 // The figure faces +z, its left side is +x and up is +y.
@@ -123,6 +124,47 @@ export function solve(pose) {
   return { at, turn };
 }
 
+// A person is a body and a place. The body is the pose in its own space: feet near y = 0, facing +z, `at` where the
+// hips are. The place is where they stand (at), which way they face (turn, degrees about the upright) and their
+// size (1 is 1.78 m tall). `put` takes a point of the body's space into the room, `unput` brings one back.
+export const HOME = () => ({ at: [0, 0, 0], turn: 0, size: 1 });
+export function putter(place) {
+  if (typeof place === 'function') return place;
+  if (!place) return p => p;
+  const R = rotY(rad(place.turn));
+  return p => add(place.at, turned(R, times(p, place.size)));
+}
+export function unputter(place) {
+  if (!place) return p => p;
+  const R = rotY(rad(-place.turn));
+  return p => times(turned(R, sub(p, place.at)), 1 / place.size);
+}
+
+// The body as a mannequin: capsules from a to b of radius r (a ball when a and b are the same spot), in the body's
+// own space. The faint body in Pose, a person in a sketch and a person in the 3D scene are all built from this.
+export function limbsOf(body) {
+  const s = solve(body);
+  const on = (joint, v) => add(s.at[joint], turned(s.turn[joint], v));
+  const limbs = [
+    { a: s.at.lHip, b: s.at.rHip, r: .085 },
+    { a: on('hips', [0, .02, 0]), b: on('chest', [0, .12, 0]), r: .118 },
+    { a: on('chest', [0, .15, 0]), b: on('chest', [0, .3, 0]), r: .135 },
+    { a: s.at.lShoulder, b: s.at.rShoulder, r: .052 },
+    { a: s.at.head, b: on('head', [0, .1, 0]), r: .046 },
+    { a: on('head', HEAD.middle), b: on('head', HEAD.middle), r: .105 },
+    { a: on('head', [0, .178, .108]), b: on('head', [0, .178, .108]), r: .021 }, // the nose: it shows which way they face
+  ];
+  for (const k of ['l', 'r']) {
+    limbs.push(
+      { a: s.at[`${k}Shoulder`], b: s.at[`${k}Elbow`], r: .046 }, { a: s.at[`${k}Elbow`], b: s.at[`${k}Wrist`], r: .038 },
+      { a: on(`${k}Wrist`, [0, -.04, 0]), b: on(`${k}Wrist`, [0, -.13, 0]), r: .037 },
+      { a: s.at[`${k}Hip`], b: s.at[`${k}Knee`], r: .076 }, { a: s.at[`${k}Knee`], b: s.at[`${k}Ankle`], r: .052 },
+      { a: on(`${k}Knee`, [0, -.432, 0]), b: on(`${k}Knee`, [0, -.432, .15]), r: .038 }, // the foot: it shows which way the leg points
+    );
+  }
+  return limbs;
+}
+
 // ---------- hands and face ----------
 // A hand in the wrist's own frame: fingers carry on down the forearm (-y), the thumb is on the +z side and the palm
 // faces the body. Each finger: where its knuckle is, its three lengths, and how far it splays.
@@ -134,7 +176,7 @@ const SHAPES = {
   fist: { fingers: ['fist', 'fist', 'fist', 'fist'], splay: 0, thumb: [18, 38] },
   point: { fingers: ['open', 'fist', 'fist', 'fist'], splay: 0, thumb: [18, 38] },
 };
-function handPoints(shape, side) {
+export function handPoints(shape, side) {
   const { fingers, splay, thumb } = SHAPES[shape] || SHAPES.relaxed;
   const palm = [-side, 0, 0];
   const points = [[0, 0, 0]];
@@ -185,17 +227,36 @@ const FACE = (() => {
 // The camera circles a point at the figure's middle. view: [turned around (degrees), raised, zoom, moved right,
 // moved up (metres)]. `shot` replaces the picture's size and view for another look at the same pose (the side view).
 const FIELD = rad(30);
-export const ZOOM = [.5, 2.6];
+export const ZOOM = [.25, 12]; // by hand. .25: six people side by side fit; 12: a hand or a face fills the picture
+export const FAR = .04; // the widest Fit goes: people in opposite corners of the room, in a tall picture
+export const PAN = 12; // how far from the middle of the room the spot looked at can be (a corner is 11.3 m away)
+const NEAREST = 2.6; // the camera comes no nearer than this zoom: past it the lens narrows, so nothing ends up behind the camera
+// A view is [around, raised, zoom, across, upward, toward]: the angles the picture is seen from, how big, and where
+// the spot looked at is, from the middle of the room: to the right, up and towards the camera (0 in poses saved
+// before people could stand apart). Fit and zooming in put that spot on the people, so the camera turns around
+// them and comes no nearer to them than it should, wherever in the room they stand.
+export const TOWARD = 20;
 export function camera(page, shot) {
   const [W, H] = shot?.size || FRAMES[page.frame];
-  const [around, raised, zoom, across = 0, upward = 0] = shot?.view || page.view;
+  const [around, raised, zoom, across = 0, upward = 0, toward = 0] = shot?.view || page.view;
   const a = rad(around), b = rad(clamp(raised, -85, 85));
   const out = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
   const forward = times(out, -1);
   const right = unit(cross(forward, [0, 1, 0]));
   const up = cross(right, forward);
-  const middle = add([0, .9, 0], add(times(right, across), times(up, upward)));
-  return { W, H, from: add(middle, times(out, 4.2 / clamp(zoom, ...ZOOM))), forward, right, up, focal: H / 2 / Math.tan(FIELD / 2) };
+  const middle = add([0, .9, 0], add(times(right, across), add(times(up, upward), times(out, toward))));
+  const z = clamp(zoom, FAR, ZOOM[1]), reach = 4.2 / Math.min(z, NEAREST);
+  // reach: how far the camera is from the spot it looks at. reach / focal is one picture pixel there, in metres.
+  return { W, H, from: add(middle, times(out, reach)), forward, right, up, focal: H / 2 / Math.tan(FIELD / 2) * Math.max(1, z / NEAREST), reach };
+}
+// The same view from another side: it keeps looking at the spot it looked at, so a figure that is not in the middle
+// of the room stays in the picture.
+export function lookFrom(page, around, raised) {
+  const [, , zoom, across = 0, upward = 0, toward = 0] = page.view;
+  const old = camera(page), spot = add(times(old.right, across), add(times(old.up, upward), times(old.forward, -toward)));
+  const next = camera(page, { size: FRAMES[page.frame], view: [around, raised, zoom, 0, 0, 0] });
+  const pan = (n, most = PAN) => Math.round(clamp(n, -most, most) * 1000) / 1000 + 0;
+  return [around, raised, zoom, pan(dot(spot, next.right)), pan(dot(spot, next.up)), pan(-dot(spot, next.forward), TOWARD)];
 }
 // A point in the room, on the picture: [x, y, how far away], or null when it is behind the camera.
 export function onPicture(cam, p) {
@@ -211,29 +272,55 @@ export function inRoom(cam, x, y, far) {
 
 // ---------- the points that are drawn ----------
 const BODY = ['nose', 'neck', 'rShoulder', 'rElbow', 'rWrist', 'lShoulder', 'lElbow', 'lWrist', 'rHip', 'rKnee', 'rAnkle', 'lHip', 'lKnee', 'lAnkle', 'rEye', 'lEye', 'rEar', 'lEar'];
-// The pose as DWPose would find it in a photo taken by this camera, on the picture: body is its 18 points in
-// OpenPose's order, each [x, y] or null when it would not be found (a face seen from behind, a point outside the
-// picture); hands are [left, right] of 21; face is 70 dots, or null. outside names the parts cut off by the edge.
-export function drawn(pose, cam) {
-  const s = solve(pose);
-  const head = name => add(s.at.head, turned(s.turn.head, HEAD[name]));
-  const toCamera = unit(sub(cam.from, head('middle')));
-  const front = dot(turned(s.turn.head, [0, 0, 1]), toCamera) > -.35; // a face well turned away is not found in a photo either
-  const earSeen = side => !front || dot(turned(s.turn.head, [side, 0, 0]), toCamera) > -.35;
+// One person as DWPose would find them in a photo taken by this camera, on the picture: body is its 18 points in
+// OpenPose's order, each [x, y], or null when it would not be found (a face seen from behind); hands are [left,
+// right] of 21; face is 70 dots, or null. A point can lie outside the picture: a limb that leaves the picture is
+// drawn up to the edge, so a close-up is the same picture as the whole one, cut down (inside says which of the 18
+// are in it, outside names the parts that are not, seen whether any of the person is). far is how far away they
+// are. `put` is the person's place: a function that takes a point of the body's own space into the room (see
+// putter; the 3D scene brings its own).
+export function drawn(body, cam, put = p => p) {
+  const s = solve(body);
+  const onHead = v => put(add(s.at.head, turned(s.turn.head, v)));
+  const head = name => onHead(HEAD[name]);
+  const middle = head('middle');
+  const toCamera = unit(sub(cam.from, middle));
+  const facing = unit(sub(onHead(add(HEAD.middle, [0, 0, .1])), middle)), leftward = unit(sub(onHead(add(HEAD.middle, [.1, 0, 0])), middle));
+  const front = dot(facing, toCamera) > -.35; // a face well turned away is not found in a photo either
+  const earSeen = side => !front || dot(leftward, toCamera) * side > -.35;
   const room = {
     nose: front && head('nose'), rEye: front && head('rEye'), lEye: front && head('lEye'),
     rEar: earSeen(-1) && head('rEar'), lEar: earSeen(1) && head('lEar'),
   };
-  const inside = p => { const q = p && onPicture(cam, p); return q && q[0] >= 0 && q[1] >= 0 && q[0] < cam.W && q[1] < cam.H ? [q[0], q[1]] : null; };
-  const body = BODY.map(name => (name === 'neck' ? null : inside(name in room ? room[name] : s.at[name])));
-  if (body[2] && body[5]) body[1] = [(body[2][0] + body[5][0]) / 2, (body[2][1] + body[5][1]) / 2]; // DWPose's neck: halfway between the shoulders it found
-  const hand = (k, side, shape) => handPoints(shape, side).map(p => inside(add(s.at[`${k}Wrist`], turned(s.turn[`${k}Wrist`], p))));
-  const outside = PART_ORDER.filter(part => /Wrist|Ankle|Elbow|Knee|Shoulder|Hip$/.test(part) && !body[BODY.indexOf(part)]);
-  if (front && !body[0]) outside.unshift('head');
+  const spot = p => { const q = p && onPicture(cam, p); return q ? [q[0], q[1]] : null; };
+  const within = q => Boolean(q) && q[0] >= 0 && q[1] >= 0 && q[0] < cam.W && q[1] < cam.H;
+  const points = BODY.map(name => (name === 'neck' ? null : spot(name in room ? room[name] : put(s.at[name]))));
+  if (points[2] && points[5]) points[1] = [(points[2][0] + points[5][0]) / 2, (points[2][1] + points[5][1]) / 2]; // DWPose's neck: halfway between the shoulders it found
+  const hand = (k, side, shape) => handPoints(shape, side).map(p => spot(put(add(s.at[`${k}Wrist`], turned(s.turn[`${k}Wrist`], p)))));
+  const inside = points.map(within);
+  const outside = PART_ORDER.filter(part => /Wrist|Ankle|Elbow|Knee|Shoulder|Hip$/.test(part) && !inside[BODY.indexOf(part)]);
+  if (front && !inside[0]) outside.unshift('head');
+  const hands = [hand('l', 1, body.hands[0]), hand('r', -1, body.hands[1])];
+  const face = front ? FACE.map(p => spot(onHead(p))) : null;
+  const between2 = (a, b) => onPicture(cam, put(times(add(s.at[a], s.at[b]), .5)));
+  // A limb can cross the picture with both its ends outside it (a close-up of a thigh).
+  const crosses = ([a, b]) => {
+    const p = points[a], q = points[b];
+    if (!p || !q) return false;
+    let t0 = 0, t1 = 1;
+    for (const [d, lo, hi] of [[q[0] - p[0], -p[0], cam.W - p[0]], [q[1] - p[1], -p[1], cam.H - p[1]]]) {
+      if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) return false; continue; }
+      const u = lo / d, v = hi / d;
+      t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+    }
+    return t0 <= t1;
+  };
   return {
-    body, outside, solved: s,
-    hands: [hand('l', 1, pose.hands[0]), hand('r', -1, pose.hands[1])],
-    face: front ? FACE.map(p => inside(add(s.at.head, turned(s.turn.head, p)))) : null,
+    body: points, inside, outside, hands, face,
+    far: dot(sub(put(s.at.hips), cam.from), cam.forward),
+    spine: [between2('lShoulder', 'rShoulder'), between2('lHip', 'rHip')], // on the picture even when off its edge
+    across: LIMBS.filter(crosses), // the limbs that show, as pairs of the 18: a thigh can fill a picture that holds no joint
+    seen: inside.some(Boolean) || hands.some(h => h.some(within)) || Boolean(face?.some(within)) || LIMBS.some(crosses),
   };
 }
 
@@ -244,10 +331,10 @@ const HAND_LINES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 
 const rgb = c => `rgb(${c.map(n => Math.floor(n)).join(',')})`;
 const rainbow = h => { const f = n => { const k = (n + h * 6) % 6; return 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))); }; return [f(5), f(3), f(1)]; };
 
-// Draws the pose on the canvas: the whole canvas is the picture that is sent. scale 1 is the real size; a smaller
-// one (a thumbnail, the side view) keeps its lines wide enough to see.
-export function paint(canvas, page, scale = 1, shot) {
-  const cam = camera(page, shot);
+// Draws people on the canvas, each as DWPose draws a person: the whole canvas is the picture that is sent. scale 1
+// is the real size; a smaller one (a thumbnail, the side view) keeps its lines wide enough to see. The farthest
+// person is drawn first. Returns what was found of each person, in the order they were given.
+export function paintPeople(canvas, people, cam, scale = 1) {
   const W = Math.round(cam.W * scale), H = Math.round(cam.H * scale);
   if (canvas.width !== W) canvas.width = W;
   if (canvas.height !== H) canvas.height = H;
@@ -256,33 +343,41 @@ export function paint(canvas, page, scale = 1, shot) {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, cam.W, cam.H);
   const thin = Math.max(1, .5 / scale);
-  const found = drawn(page, cam);
+  const all = people.map(person => drawn(person.body, cam, putter(person.place)));
   const dotAt = (p, r, colour) => { ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill(); };
-  LIMBS.forEach(([a, b], i) => {
-    const p = found.body[a], q = found.body[b];
-    if (!p || !q) return;
-    ctx.fillStyle = rgb(COLOURS[i].map(n => n * .6));
-    ctx.beginPath();
-    ctx.ellipse((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, Math.max(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2, .5), 4 * thin, Math.atan2(q[1] - p[1], q[0] - p[0]), 0, Math.PI * 2);
-    ctx.fill();
-  });
-  found.body.forEach((p, i) => { if (p) dotAt(p, 4 * thin, rgb(COLOURS[i])); });
-  for (const hand of found.hands) {
-    ctx.lineWidth = 2 * thin;
-    ctx.lineCap = 'butt';
-    HAND_LINES.forEach(([a, b], i) => {
-      if (!hand[a] || !hand[b]) return;
-      ctx.strokeStyle = rgb(rainbow(i / HAND_LINES.length));
-      ctx.beginPath(); ctx.moveTo(hand[a][0], hand[a][1]); ctx.lineTo(hand[b][0], hand[b][1]); ctx.stroke();
+  for (const found of all.toSorted((a, b) => b.far - a.far)) {
+    LIMBS.forEach(([a, b], i) => {
+      const p = found.body[a], q = found.body[b];
+      if (!p || !q) return;
+      ctx.fillStyle = rgb(COLOURS[i].map(n => n * .6));
+      ctx.beginPath();
+      ctx.ellipse((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, Math.max(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2, .5), 4 * thin, Math.atan2(q[1] - p[1], q[0] - p[0]), 0, Math.PI * 2);
+      ctx.fill();
     });
-    for (const p of hand) if (p) dotAt(p, 4 * thin, 'rgb(0,0,255)');
+    found.body.forEach((p, i) => { if (p) dotAt(p, 4 * thin, rgb(COLOURS[i])); });
+    for (const hand of found.hands) {
+      ctx.lineWidth = 2 * thin;
+      ctx.lineCap = 'butt';
+      HAND_LINES.forEach(([a, b], i) => {
+        if (!hand[a] || !hand[b]) return;
+        ctx.strokeStyle = rgb(rainbow(i / HAND_LINES.length));
+        ctx.beginPath(); ctx.moveTo(hand[a][0], hand[a][1]); ctx.lineTo(hand[b][0], hand[b][1]); ctx.stroke();
+      });
+      for (const p of hand) if (p) dotAt(p, 4 * thin, 'rgb(0,0,255)');
+    }
+    for (const p of found.face || []) if (p) dotAt(p, 3 * thin, '#fff');
   }
-  for (const p of found.face || []) if (p) dotAt(p, 3 * thin, '#fff');
-  return { cam, found };
+  return all;
+}
+// A page of the Pose tab: its people, from its own view (or from `shot`: another look at them, or at some of them).
+export function paint(canvas, page, scale = 1, shot) {
+  const cam = camera(page, shot);
+  return { cam, found: paintPeople(canvas, shot?.people || page.people, cam, scale) };
 }
 
 // ---------- changing a pose ----------
-const copy = pose => ({ ...pose, at: [...pose.at], view: [...pose.view], hands: [...pose.hands], turn: Object.fromEntries(Object.entries(pose.turn).map(([k, v]) => [k, [...v]])) });
+// (A pose here is one person: where they are, how each joint is turned, their hands.)
+const copy = pose => ({ ...pose, at: [...pose.at], hands: [...pose.hands], turn: Object.fromEntries(Object.entries(pose.turn).map(([k, v]) => [k, [...v]])) });
 const ARMS = { lWrist: ['lShoulder', 'lElbow', 1, 'chest'], rWrist: ['rShoulder', 'rElbow', -1, 'chest'] };
 const LEGS = { lAnkle: ['lHip', 'lKnee', 1, 'hips'], rAnkle: ['rHip', 'rKnee', -1, 'hips'] };
 const AIMS = { lElbow: ['lShoulder', [0, -1, 0]], rElbow: ['rShoulder', [0, -1, 0]], lKnee: ['lHip', [0, -1, 0]], rKnee: ['rHip', [0, -1, 0]], head: ['head', [0, 1, 0]], chest: ['chest', [0, 1, 0]] };
@@ -306,6 +401,7 @@ export function reach(pose, end, target) {
   const lineNow = size(now) > 1e-6 ? unit(now) : along;
   let bulge = sub(upperNow, times(lineNow, dot(upperNow, lineNow)));
   bulge = size(bulge) < .03 ? [0, 0, 0] : aside(bulge);
+  if (size(bulge) < .012) bulge = aside(leg ? turned(between(turned(s.turn[parent], [0, -1, 0]), along), turned(s.turn[parent], [0, 0, 1])) : turned(s.turn[parent], [side * .35, -.2, -1]));
   if (size(bulge) < .012) bulge = aside(turned(s.turn[parent], leg ? [0, 0, 1] : [side * .35, -.2, -1]));
   if (size(bulge) < 1e-6) bulge = aside([0, 1, 0]);
   bulge = unit(bulge);
@@ -334,11 +430,12 @@ function aim(pose, part, target) {
   return next;
 }
 const placed = p => p.map(n => Math.round(clamp(n, -4, 4) * 1000) / 1000 + 0);
-// What dragging a part to a spot in the room does. Always worked out from the pose the drag began with.
+// What dragging a part of a body to a spot does, in the body's own space. Always worked out from the pose the drag
+// began with.
 export function drag(pose, part, target) {
   if (ARMS[part] || LEGS[part]) return reach(pose, part, target);
   const s = solve(pose);
-  if (part === 'base') return { ...copy(pose), at: placed(add(pose.at, sub(target, PARTS.base.at(s)))) };
+  if (part === 'base') return pose; // the whole person: that moves their place, not their body (see moved)
   if (part === 'hips') { // the hips move and the feet stay where they are: crouching and sitting are one drag
     let next = { ...copy(pose), at: placed(target) };
     for (const foot of ['lAnkle', 'rAnkle']) next = reach(next, foot, s.at[foot]);
@@ -355,7 +452,7 @@ export function setSlider(pose, part, i, value) {
   next.turn[part][axis] = clamp(Number(value) || 0, lo, hi) * sign + 0;
   return next;
 }
-// Left becomes right.
+// Left becomes right, as in a mirror the person stands in: they stay where they are and keep facing the same way.
 export function mirrored(pose) {
   const next = copy(pose);
   const other = name => (name[0] === 'l' ? `r${name.slice(1)}` : name[0] === 'r' ? `l${name.slice(1)}` : name);
@@ -364,73 +461,280 @@ export function mirrored(pose) {
   next.hands = [pose.hands[1], pose.hands[0]];
   return next;
 }
-// The view that shows the whole figure, with room around it.
-export function fitted(page, size) {
-  let view = [page.view[0], page.view[1], 1, 0, 0];
-  for (let pass = 0; pass < 3; pass++) {
-    const cam = camera(page, { size: size || FRAMES[page.frame], view });
-    const s = solve(page);
-    const spots = [...Object.values(s.at), add(s.at.head, turned(s.turn.head, [0, .31, 0])), add(s.at.lWrist, turned(s.turn.lWrist, [0, -.19, 0])), add(s.at.rWrist, turned(s.turn.rWrist, [0, -.19, 0])), add(s.at.lAnkle, [0, -.05, 0]), add(s.at.rAnkle, [0, -.05, 0])]
-      .map(p => onPicture(cam, p)).filter(Boolean);
-    if (!spots.length) break;
-    const xs = spots.map(p => p[0]), ys = spots.map(p => p[1]);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const far = spots.reduce((sum, p) => sum + p[2], 0) / spots.length;
-    const grow = clamp(Math.min(cam.W * .84 / Math.max(right - left, 1), cam.H * .86 / Math.max(bottom - top, 1)), .2, 5);
-    view = [view[0], view[1], clamp(view[2] * grow, ...ZOOM),
-      view[3] + ((left + right) / 2 - cam.W / 2) * far / cam.focal,
-      view[4] - ((top + bottom) / 2 - cam.H / 2) * far / cam.focal].map((n, i) => (i < 2 ? n : Math.round(n * 1000) / 1000));
+
+// ---------- people on a page ----------
+const round3 = n => Math.round(n * 1000) / 1000 + 0;
+export const PLACE = { far: 8, size: [.5, 1.5] }; // how far from the middle a person can stand, and how small or big they can be
+// A person moved to stand at a spot on the floor, turned to face a way, or made another size.
+export function moved(person, change) {
+  const place = { ...person.place, ...change };
+  return { ...person, place: { at: place.at.map((n, i) => round3(clamp(n, i === 1 ? 0 : -PLACE.far, i === 1 ? 3 : PLACE.far))), turn: round3((t => (t > 180 ? t - 360 : t))((place.turn % 360 + 360) % 360)), size: round3(clamp(place.size, ...PLACE.size)) } };
+}
+export const withPerson = (page, index, person) => ({ ...page, people: page.people.with(index, person) });
+// The spots of a person that must be in the picture for all of them to show: joints, the top of the head, fingertips, soles.
+function extent(person) {
+  const s = solve(person.body), put = putter(person.place);
+  return [...Object.values(s.at), add(s.at.head, turned(s.turn.head, [0, .31, 0])), add(s.at.lWrist, turned(s.turn.lWrist, [0, -.19, 0])), add(s.at.rWrist, turned(s.turn.rWrist, [0, -.19, 0])), add(s.at.lAnkle, [0, -.05, 0]), add(s.at.rAnkle, [0, -.05, 0])].map(put);
+}
+// The view that shows everyone whole (or just `only`, a list of people), with room around them: the nearest the
+// camera can be, seen from the same side, with all of them in the picture. It looks at the middle of them, at
+// their distance, and comes no nearer than a close-up may (zoom in from there).
+export function fitted(page, size, only) {
+  const [W, H] = size || FRAMES[page.frame], [around, raised] = page.view;
+  const { right, up, forward } = camera(page, { size: [W, H], view: [around, raised, 1, 0, 0, 0] });
+  // Everyone's outline against the middle of the room: [to the right, up, away from the camera].
+  const spots = (only || page.people).flatMap(extent).map(p => { const c = sub(p, [0, .9, 0]); return [dot(c, right), dot(c, up), dot(c, forward)]; });
+  const focal = H / 2 / Math.tan(FIELD / 2), wide = .84 * W / 2 / focal, high = .86 * H / 2 / focal;
+  // A camera `back` along its line of sight sees a spot when the spot is no further off to the side than the
+  // picture is wide at the spot's distance. Between what that leaves on each side is where the camera can be.
+  const room = (axis, t, back) => [Math.max(...spots.map(p => p[axis] - (p[2] - back) * t)), Math.min(...spots.map(p => p[axis] + (p[2] - back) * t))];
+  const nearest = (axis, t) => { const [low, most] = room(axis, t, 0); return (most - low) / (2 * t); };
+  const fars = spots.map(p => p[2]), middle = (Math.min(...fars) + Math.max(...fars)) / 2;
+  let back = Math.min(nearest(0, wide), nearest(1, high), Math.min(...fars) - .5);
+  // The spot looked at stays in the middle of them (turning the view turns around them): for people far apart the
+  // camera goes further back than zooming by hand does.
+  const reach = clamp(middle - back, 4.2 / NEAREST, 4.2 / FAR);
+  back = middle - reach;
+  const between = ([low, most]) => (low + most) / 2;
+  return { ...page, view: [around, raised, round3(4.2 / reach), round3(clamp(between(room(0, wide, back)), -PAN, PAN)), round3(clamp(between(room(1, high, back)), -PAN, PAN)), round3(clamp(-middle, -TOWARD, TOWARD))] };
+}
+
+// Whether the picture shows anyone at all: any part of a stick figure (zoomed in between two limbs, it is black).
+export function anyoneShown(page, size) {
+  const cam = camera(page, size && { size });
+  return page.people.some(one => drawn(one.body, cam, putter(one.place)).seen);
+}
+
+// Whether anyone has a joint outside the picture.
+export const cutOff = page => { const cam = camera(page); return page.people.some(person => drawn(person.body, cam, putter(person.place)).outside.length > 0); };
+// Zooming keeps what is under the pointer (x, y on the picture) where it is. Up to NEAREST the camera moves, and
+// any spot keeps its place. Past it the lens narrows, and the spot that stays is at the distance of the limb
+// nearest the pointer: zoom in on a face and the face stays put. Zooming in first puts the spot looked at on that
+// limb (the picture is the same: the camera is where it was), so the camera stops short of the person it zooms in
+// on, wherever they stand, and turning the view afterwards turns around them.
+export function zoomedAt(page, zoom, x, y) {
+  const size = FRAMES[page.frame];
+  const pan = n => round3(clamp(n, -PAN, PAN));
+  // How far away the body under the pointer is: the nearest spot of anyone's limbs on the picture.
+  const under = cam => {
+    let near = null;
+    for (const person of page.people) {
+      const put = putter(person.place);
+      for (const { a, b, r } of limbsOf(person.body)) {
+        const p = onPicture(cam, put(a)), q = onPicture(cam, put(b));
+        if (!p || !q) continue;
+        const dx = q[0] - p[0], dy = q[1] - p[1], t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        const far = p[2] + (q[2] - p[2]) * t;
+        // How far the pointer is from the limb's edge: 0 anywhere on it, so of two people one behind the other
+        // the one in front is the one zoomed in on.
+        const off = Math.max(0, Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) - r * person.place.size * cam.focal / far);
+        if (!near || off < near[0] - 1e-9 || (off <= near[0] + 1e-9 && far < near[1])) near = [off, far];
+      }
+    }
+    return near ? near[1] : null;
+  };
+  const step = (view, to) => {
+    const [around, raised, old, across = 0, upward = 0, toward = 0] = view, cam = camera(page, { size, view });
+    const metres = Math.max(old, to) > NEAREST ? (under(cam) ?? cam.reach) / cam.focal * (1 - old / to) // the lens
+      : (cam.reach - 4.2 / to) / cam.focal; // the camera moves: true for a spot at any distance
+    return [around, raised, round3(to), pan(across + (x - cam.W / 2) * metres), pan(upward - (y - cam.H / 2) * metres), toward];
+  };
+  // (zooming out by hand stops at ZOOM[0]; from a Fit that went further back, it can only come nearer)
+  const least = Math.min(ZOOM[0], Math.max(FAR, page.view[2]));
+  let view = page.view, next = clamp(zoom, least, ZOOM[1]);
+  if (next > view[2] && view[2] < NEAREST) {
+    const cam = camera(page, { size, view }), far = under(cam);
+    if (far !== null) {
+      const z = round3(clamp(4.2 / far, FAR, NEAREST));
+      next = clamp(z * next / view[2], Math.min(z, ZOOM[0]), ZOOM[1]);
+      view = [view[0], view[1], z, view[3] || 0, view[4] || 0, round3(clamp((view[5] || 0) + cam.reach - 4.2 / z, -TOWARD, TOWARD))];
+    }
   }
-  return { ...page, view };
+  const old = view[2];
+  return (old - NEAREST) * (next - NEAREST) < 0 ? step(step(view, NEAREST), next) : step(view, next);
+}
+// One more person: a new one standing, or a copy of `like`, beside the others: on the right of the picture, or on
+// the left when the room ends there, or in a gap between them (nobody is put on top of someone else).
+export function addPerson(page, like) {
+  if (page.people.length >= MOST_PEOPLE) return page;
+  const cam = camera(page), along = unit([cam.right[0], 0, cam.right[2]]);
+  const side = sign => page.people.reduce((a, b) => (dot(b.place.at, along) * sign > dot(a.place.at, along) * sign ? b : a));
+  const person = like ? { body: copy(like.body), place: { ...like.place } } : { body: startingBody('standing'), place: HOME() };
+  const apart = one => Math.min(...page.people.map(other => Math.hypot(one.place.at[0] - other.place.at[0], one.place.at[2] - other.place.at[2])));
+  const steps = [...Array(MOST_PEOPLE)].flatMap((_, i) => [.75 * (i + 1), -.75 * (i + 1)]);
+  const spots = [...steps.map(by => add(side(Math.sign(by)).place.at, times(along, by))), // beside the one at an end
+    ...page.people.flatMap(other => steps.map(by => add(other.place.at, times(along, by))))]; // or beside anyone
+  let best = null;
+  for (const spot of spots) {
+    const next = moved(person, { at: spot.with(1, person.place.at[1]) });
+    if (!best || apart(next) > apart(best) + 1e-9) best = next;
+    if (apart(best) >= .7) break;
+  }
+  return { ...page, people: [...page.people, best] };
+}
+
+// ---------- people as marks ----------
+// A person on the picture as a flat mannequin: each limb [x1, y1, x2, y2, width] in picture pixels, the farthest
+// first. Pose draws its faint bodies from this, and a person in a sketch is this, kept as fractions of its box.
+export function onPictureLimbs(body, cam, put = p => p) {
+  const k = size(sub(put([1, 0, 0]), put([0, 0, 0])));
+  return limbsOf(body).map(({ a, b, r }) => {
+    const p = onPicture(cam, put(a)), q = onPicture(cam, put(b));
+    return p && q ? { far: (p[2] + q[2]) / 2, limb: [p[0], p[1], q[0], q[1], 2 * r * k * cam.focal / ((p[2] + q[2]) / 2)] } : null;
+  }).filter(Boolean).sort((a, b) => b.far - a.far).map(l => l.limb);
+}
+// Limbs in picture pixels, as a sketch keeps them: a box, and each limb as fractions of that box (x of its width, y
+// and the limb's own width of its height). The box is the one around the limbs, or with `paper` ([W, H]) the part
+// of it on the paper: a close-up is bigger than its paper, and its box is what you take hold of in Sketch. Limbs
+// far off the paper are cut short there, so the numbers stay small.
+export function asMark(limbs, paper) {
+  if (paper) {
+    const [W, H] = paper, far = 2 * Math.max(W, H);
+    limbs = limbs.map(([x1, y1, x2, y2, wide]) => {
+      let t0 = 0, t1 = 1;
+      for (const [d, lo, hi] of [[x2 - x1, -far - x1, W + far - x1], [y2 - y1, -far - y1, H + far - y1]]) {
+        if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) return null; continue; }
+        const u = lo / d, v = hi / d;
+        t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      }
+      return t0 > t1 ? null : [x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0, x1 + (x2 - x1) * t1, y1 + (y2 - y1) * t1, wide];
+    }).filter(Boolean);
+  }
+  if (!limbs.length) return null;
+  let left = Math.min(...limbs.flatMap(l => [l[0] - l[4] / 2, l[2] - l[4] / 2])), right = Math.max(...limbs.flatMap(l => [l[0] + l[4] / 2, l[2] + l[4] / 2]));
+  let top = Math.min(...limbs.flatMap(l => [l[1] - l[4] / 2, l[3] - l[4] / 2])), bottom = Math.max(...limbs.flatMap(l => [l[1] + l[4] / 2, l[3] + l[4] / 2]));
+  if (paper) {
+    [left, right, top, bottom] = [Math.max(left, 0), Math.min(right, paper[0]), Math.max(top, 0), Math.min(bottom, paper[1])];
+    if (right <= left || bottom <= top) return null; // none of them is on the paper
+    const least = (a, b, most) => (b - a >= 48 ? [a, b] : [clamp((a + b) / 2 - 24, 0, most - 48), clamp((a + b) / 2 - 24, 0, most - 48) + 48]);
+    [left, right] = least(left, right, paper[0]); [top, bottom] = least(top, bottom, paper[1]);
+  }
+  [left, top] = [Math.round(left), Math.round(top)];
+  const w = Math.max(Math.round(right - left), 1), h = Math.max(Math.round(bottom - top), 1), part = n => Math.round(n * 10000) / 10000;
+  return { x: left, y: top, w, h, limbs: limbs.map(l => [part((l[0] - left) / w), part((l[1] - top) / h), part((l[2] - left) / w), part((l[3] - top) / h), part(l[4] / h)]) };
+}
+// Everyone on a page as sketch marks, where they are in the pose picture, the farthest first (people wholly
+// outside it are left out).
+export function marksOf(page) {
+  const cam = camera(page);
+  return page.people.map(person => ({ put: putter(person.place), body: person.body }))
+    .map(({ body, put }) => ({ far: drawn(body, cam, put), limbs: onPictureLimbs(body, cam, put) }))
+    .filter(m => m.far.seen && m.limbs.length).sort((a, b) => b.far.far - a.far.far).map(m => asMark(m.limbs, [cam.W, cam.H])).filter(Boolean);
+}
+// Each person of a page whole, as a sketch mark, seen as the pose sees them: in the page's own order (Person 1 first).
+export function figuresOf(page) {
+  return page.people.map(person => {
+    const put = putter(person.place);
+    return asMark(onPictureLimbs(person.body, camera(fitted(page, undefined, [person])), put));
+  });
+}
+// One body alone as a sketch mark, seen from in front and a little to one side (or from `around`, `raised`).
+export function markOf(body, around = 0, raised = 4) {
+  const page = fitted({ frame: 'portrait', view: [around, raised, 1, 0, 0], people: [{ body, place: HOME() }] });
+  return asMark(onPictureLimbs(body, camera(page)));
 }
 
 // ---------- the pose in words ----------
 // A short line a prompt can carry ("sitting with legs crossed, right arm raised, seen from the side"): the model
-// follows the picture better when the words agree with it. Left and right are the figure's own.
-export function inWords(page) {
-  const s = solve(page);
-  const local = p => turned(flipped(s.turn.hips), sub(p, s.at.hips)); // in the body's own frame
+// follows the picture better when the words agree with it. Left and right are the person's own.
+// What one body is doing, whatever the camera: measured in the body's own space.
+function doing(body) {
+  const s = solve(body);
+  const local = p => turned(flipped(s.turn.hips), sub(p, s.at.hips)); // against the hips
   const up = turned(s.turn.chest, [0, 1, 0])[1];
-  const low = k => s.at[`${k}Knee`][1] < .2 && Math.abs(page.turn[`${k}Knee`][0]) > 55;
+  const low = k => s.at[`${k}Knee`][1] < .2 && Math.abs(body.turn[`${k}Knee`][0]) > 55;
   const level = k => Math.abs(local(s.at[`${k}Knee`])[1] - local(s.at[`${k}Hip`])[1]) < .2 && local(s.at[`${k}Knee`])[2] > .25;
-  const words = [];
-  let standing = false;
-  if (up < .45) words.push('lying down');
+  const words = []; // the legs first: what they are doing, then a knee raised
+  let standing = false, plain = ''; // plain: what to call it when the legs are not in the picture
+  const flat = up < .45 && turned(s.turn.hips, [0, 1, 0])[1] < .45;
+  if (flat) words.push('lying down');
   else if (low('l') && low('r')) words.push('kneeling');
   else if (low('l') || low('r')) words.push('kneeling on one knee');
   else if (level('l') && level('r') && s.at.hips[1] < .8) {
     const crossed = local(s.at.lKnee)[0] - local(s.at.rKnee)[0] < .1 || local(s.at.lAnkle)[0] < local(s.at.rAnkle)[0];
     words.push(crossed ? 'sitting with legs crossed' : 'sitting');
-  } else if (s.at.hips[1] < .7 && page.turn.lKnee[0] > 70 && page.turn.rKnee[0] > 70) words.push('crouching');
+    plain = 'sitting';
+  } else if (s.at.hips[1] < .7 && body.turn.lKnee[0] > 70 && body.turn.rKnee[0] > 70) words.push('crouching');
   else {
     standing = true;
+    plain = 'standing';
     const stride = Math.abs(local(s.at.lAnkle)[2] - local(s.at.rAnkle)[2]);
     words.push(stride > .32 && !level('l') && !level('r') ? 'walking, mid-stride' : 'standing');
     for (const [k, word] of [['l', 'left'], ['r', 'right']]) if (level(k) || local(s.at[`${k}Knee`])[1] > -.3) words.push(`${word} knee raised`);
   }
+  const legs = [...words];
   const arms = [['l', 'left'], ['r', 'right']].map(([k, word]) => {
     const wrist = sub(s.at[`${k}Wrist`], s.at[`${k}Shoulder`]), mine = turned(flipped(s.turn.chest), wrist);
     const hip = size(sub(s.at[`${k}Wrist`], s.at[`${k}Hip`]));
     if (wrist[1] > .12) return [word, 'raised'];
-    if (standing && hip < .22 && Math.abs(page.turn[`${k}Elbow`][0]) > 55) return [word, 'hand on the hip'];
+    if (standing && hip < .22 && Math.abs(body.turn[`${k}Elbow`][0]) > 55) return [word, 'hand on the hip'];
     if (Math.abs(wrist[1]) <= .16 && Math.abs(mine[0]) > .38) return [word, 'out to the side'];
     if (wrist[1] > -.2 && mine[2] > .36) return [word, 'reaching forward'];
     return null;
   }).filter(Boolean);
-  if (arms.length === 2 && arms[0][1] === arms[1][1]) words.push(arms[0][1] === 'hand on the hip' ? 'hands on the hips' : `both arms ${arms[0][1]}`);
-  else for (const [word, what] of arms) words.push(what === 'hand on the hip' ? `${word} hand on the hip` : `${word} arm ${what}`);
+  const bending = !flat && up < .6 && dot(turned(s.turn.chest, [0, 1, 0]), turned(s.turn.hips, [0, 0, 1])) > .5;
+  // The words for all of the body, or with `inside` (which of the 18 points the picture holds) for what it shows:
+  // a close-up of a face says nothing of the legs, which would ask for them.
+  const said = inside => {
+    const any = (...list) => !inside || list.some(i => inside[i]);
+    const out = flat ? ['lying down'] : any(9, 12, 10, 13) ? [...legs] : any(8, 11) && plain ? [plain] : [];
+    const seen = arms.filter(([word]) => (word === 'left' ? any(6, 7) : any(3, 4)));
+    if (seen.length === 2 && seen[0][1] === seen[1][1]) out.push(seen[0][1] === 'hand on the hip' ? 'hands on the hips' : `both arms ${seen[0][1]}`);
+    else for (const [word, what] of seen) out.push(what === 'hand on the hip' ? `${word} hand on the hip` : `${word} arm ${what}`);
+    if (bending && any(2, 5) && any(8, 11)) out.push('bending forward');
+    return out;
+  };
+  return { said, flat, ahead: turned(s.turn.hips, [0, 0, 1]) };
+}
+export const bodyWords = body => doing(body).said().join(', ');
+// Which way a person faces the camera.
+function facing(ahead, put, cam) {
+  const turnedTo = sub(put(ahead), put([0, 0, 0])), flatly = unit([turnedTo[0], 0, turnedTo[2]]);
+  const seen = -dot(flatly, unit([cam.forward[0], 0, cam.forward[2]]));
+  return seen > .8 ? 'facing the camera' : seen > .3 ? 'in three-quarter view' : seen > -.3 ? 'seen from the side' : seen > -.8 ? 'seen from behind, in three-quarter view' : 'seen from behind';
+}
+// How much of a person the picture shows, when it is not all of them: what a close-up is called.
+function framing(found, cam) {
+  const any = (...list) => list.some(i => found.inside[i]);
+  const head = any(0, 14, 15, 16, 17), shoulders = any(2, 5), hips = any(8, 11), knees = any(9, 12), feet = any(10, 13);
+  if (feet && (head || shoulders)) return ''; // all of them, or near enough
+  if (head) {
+    if (knees) return 'from the knees up';
+    if (hips) return 'from the hips up';
+    if (!shoulders) return found.face ? 'close-up of the face' : 'close-up of the head';
+    const [top, bottom] = found.spine; // how far down the body the picture's lower edge comes
+    return top && bottom && (cam.H - top[1]) / Math.max(bottom[1] - top[1], 1) > .45 ? 'from the waist up' : 'head and shoulders';
+  }
+  if (shoulders || hips) return feet || knees ? 'from the shoulders down' : 'close-up of the body';
+  if (feet) return knees ? 'close-up of the legs' : 'close-up of the feet';
+  if (knees) return 'close-up of the legs';
+  if (any(4, 7)) return 'close-up of the hands';
+  const shows = (...list) => found.across.some(([a, b]) => list.includes(a) && list.includes(b)); // no joint: the limb that crosses
+  return shows(8, 9, 10) || shows(11, 12, 13) ? 'close-up of the legs' : shows(2, 3, 4) || shows(5, 6, 7) ? 'close-up of the arms' : shows(1, 2, 5, 8, 11) ? 'close-up of the body' : 'close-up';
+}
+const COUNT = ['', 'one person', 'two people', 'three people', 'four people', 'five people', 'six people'];
+export function inWords(page) {
   const cam = camera(page);
-  const ahead = unit([turned(s.turn.hips, [0, 0, 1])[0], 0, turned(s.turn.hips, [0, 0, 1])[2]]);
-  const seen = -dot(ahead, unit([cam.forward[0], 0, cam.forward[2]]));
-  if (up >= .45) words.push(seen > .8 ? 'facing the camera' : seen > .3 ? 'in three-quarter view' : seen > -.3 ? 'seen from the side' : seen > -.8 ? 'seen from behind, in three-quarter view' : 'seen from behind');
-  return words.join(', ');
+  const all = page.people.map(person => {
+    const put = putter(person.place), found = drawn(person.body, cam, put), { said, flat, ahead } = doing(person.body);
+    const spot = onPicture(cam, put(solve(person.body).at.chest));
+    return { found, x: spot ? spot[0] : 0, pose: [...said(found.inside), ...(flat ? [] : [facing(ahead, put, cam)])].join(', '), framing: framing(found, cam) };
+  }).filter(p => p.found.seen).sort((a, b) => a.x - b.x);
+  if (!all.length) return '';
+  if (all.length === 1) return [all[0].pose, all[0].framing].filter(Boolean).join(', ');
+  const where = all.length === 2 ? ['on the left', 'on the right'] : ['on the left', 'in the middle', 'on the right'];
+  const told = all.length <= 3 ? all : all.slice(0, 3);
+  const same = all.every(p => p.framing === all[0].framing);
+  const lines = told.map((p, i) => `${all.length <= 3 ? where[i] : ['first', 'second', 'third'][i]}, ${[p.pose, same ? '' : p.framing].filter(Boolean).join(', ')}`);
+  const more = all.length - told.length;
+  return `${COUNT[all.length]}${all.length > 3 ? ', from left to right' : ''}: ${lines.join('; ')}${more ? `; and ${more === 1 ? 'one more' : `${COUNT[more].split(' ')[0]} more`}` : ''}${same && all[0].framing ? `; ${all.length === 2 ? 'both' : 'all'} ${all[0].framing}` : ''}`;
 }
 
 // ---------- the poses to start from ----------
 const still = () => Object.fromEntries(TURNS.map(name => [name, [0, 0, 0]]));
 // Friendly values in, the figure's own turns out: arm [forward, out, elbow bend], leg [forward, out, knee bend].
 function build(height, { arms = [[0, 8, 12], [0, 8, 12]], legs = [[0, 3, 0], [0, 3, 0]], chest = [0, 0, 0], head = [0, 0, 0], hands = ['relaxed', 'relaxed'], then = [] } = {}) {
-  let pose = { at: [0, height, 0], turn: still(), hands, view: [0, 0, 1] };
+  let pose = { at: [0, height, 0], turn: still(), hands };
   [['l', 1], ['r', -1]].forEach(([k, side], i) => {
     pose.turn[`${k}Shoulder`] = [-arms[i][0], 0, side * arms[i][1]];
     pose.turn[`${k}Elbow`] = [-arms[i][2], 0, 0];
@@ -440,8 +744,7 @@ function build(height, { arms = [[0, 8, 12], [0, 8, 12]], legs = [[0, 3, 0], [0,
   pose.turn.chest = chest;
   pose.turn.head = head;
   for (const [end, spot] of then) pose = reach(pose, end, spot); // hands and feet put where they belong
-  const { view, ...body } = pose;
-  return body;
+  return pose;
 }
 const SEATED = SEAT.top + .08;
 export const PRESETS = {
@@ -460,11 +763,24 @@ export const PRESETS = {
   })],
   waving: ['Waving', () => build(STANDING_HEIGHT, { hands: ['relaxed', 'open'], then: [['rWrist', [-.42, 1.74, .1]]] })],
 };
-// A preset keeps the frame, the view and the floor, and replaces the body. A seated one brings its seat.
-export const startFrom = (page, id) => {
-  const made = PRESETS[id][1]();
-  const plain = list => list.map(n => n + 0); // (no minus zero: a saved pose reads back as it was)
-  return { ...page, seat: Boolean(made.seat), ...made, at: plain(made.at), turn: Object.fromEntries(Object.entries(made.turn).map(([name, turn]) => [name, plain(turn)])) };
-};
-// A new pose: standing, seen from the front and a little above, with the floor shown.
-export const newPose = (frame = 'portrait') => fitted({ rig: RIG, frame, view: [0, 4, 1, 0, 0], floor: true, ...startFrom({}, 'standing') });
+// The body of a starting pose. A seated one brings its seat. (No minus zero: a saved pose reads back as it was.)
+export function startingBody(id) {
+  const made = PRESETS[id][1](), plain = list => list.map(n => n + 0);
+  return { at: plain(made.at), turn: Object.fromEntries(Object.entries(made.turn).map(([name, turn]) => [name, plain(turn)])), hands: made.hands, seat: Boolean(made.seat) };
+}
+// A person given a starting pose: they stay where they stand and keep facing the way they faced.
+export const startFrom = (person, id) => ({ ...person, body: startingBody(id) });
+// A new pose: one person standing, seen from the front and a little above, with the floor shown.
+export const newPose = (frame = 'portrait') => fitted({ rig: RIG, frame, view: [0, 4, 1, 0, 0], floor: true, people: [{ body: startingBody('standing'), place: HOME() }] });
+
+// A pose saved before there could be several people (rig 1: one figure, its place and its pose in one) as it is
+// kept now. Where it stood and which way it faced become its place; the picture it makes is the same.
+export function upgraded(page) {
+  if (!page || page.rig !== 1 || !Array.isArray(page.at) || !Array.isArray(page.turn?.hips) || page.at.length !== 3 || page.turn.hips.length !== 3 || ![...page.at, ...page.turn.hips].every(Number.isFinite)) return page;
+  const { frame, view, floor, seat, at, turn, hands } = page;
+  const M = fromTurn(turn.hips), ahead = turned(M, [0, 0, 1]);
+  const heading = Math.hypot(ahead[0], ahead[2]) < .5 ? 0 : Math.round(deg(Math.atan2(ahead[0], ahead[2])) * 100) / 100 + 0; // lying down: no way they face
+  // (the same turn, each angle brought within half a turn: an old pose turned round many times stays in range)
+  const hips = heading ? toTurn(mul(rotY(rad(-heading)), M), false, [turn.hips[0], turn.hips[1] - heading, turn.hips[2]]).map(n => round3(n - 360 * Math.round(n / 360))) : turn.hips;
+  return { rig: RIG, frame, view, floor, people: [{ body: { at: [0, at[1], 0], turn: { ...turn, hips }, hands, seat: Boolean(seat) }, place: { at: [round3(at[0]), 0, round3(at[2])], turn: heading, size: 1 } }] };
+}

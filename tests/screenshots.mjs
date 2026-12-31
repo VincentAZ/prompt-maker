@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -26,7 +26,7 @@ class Cdp {
 }
 
 const PORT = Number(process.env.CDP_PORT) || 9333;
-const chrome = spawn('google-chrome', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${process.env.CHROME_DIR || '/tmp/promptmaker-demo/chrome'}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*', '--window-size=1760,1100', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn('google-chrome', ['--headless=new', '--enable-unsafe-swiftshader', `--remote-debugging-port=${PORT}`, `--user-data-dir=${process.env.CHROME_DIR || '/tmp/promptmaker-demo/chrome'}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*', '--window-size=1760,1100', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
 let target;
 for (let i = 0; i < 60 && !target; i++) { await sleep(150); target = await fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json()).then(l => l.find(t => t.type === 'page')).catch(() => null); }
 const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
@@ -191,13 +191,17 @@ const steps = {
       { ...base, kind: 'rectangle', x: 90, y: 130, w: 300, h: 380, ink: '#245aca', label: 'window' },
       { ...base, kind: 'ellipse', x: 690, y: 140, w: 190, h: 190, ink: '#f3b63e', fill: true, label: 'lamp' },
       { ...base, kind: 'rectangle', x: 420, y: 560, w: 500, h: 240, ink: '#202731', label: 'sofa' },
-      { ...base, kind: 'arrow', x: 785, y: 350, w: -60, h: 190, ink: '#bf3241' },
+      { ...base, kind: 'arrow', x: 640, y: 120, w: -230, h: 130, ink: '#bf3241' },
       { ...base, kind: 'text', x: 400, y: 50, w: 260, h: 64, ink: '#8544ac', label: 'evening' },
       { ...base, kind: 'pen', x: 60, y: 850, w: 900, h: 50, ink: '#14734e', points: [0, .5, .2, .1, .4, .8, .6, .2, .8, .7, 1, .4] },
     ];
+    // Two people from the starting poses, as the People palette adds them: one on the sofa, one beside the window.
     const saved = await js(`(async () => {
+      const m = await import('/pose-figure.js');
+      const person = (id, x, y, h, around, more) => { const mark = m.markOf(m.startingBody(id), around); return { kind: 'person', weight: 9, fill: false, label: '', ink: '#202731', x, y, h, w: Math.round(h * mark.w / mark.h), limbs: mark.limbs, ...more }; };
+      const items = [...${JSON.stringify(items)}, person('sitting', 770, 410, 400, -25, { label: 'guest' }), person('reaching', 395, 290, 560, 30, { ink: '#14734e' })];
       const book = await (await fetch('/api/sketches')).json();
-      const r = await fetch('/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages: [{ frame: 'square', items: ${JSON.stringify(items)} }] }) });
+      const r = await fetch('/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages: [{ frame: 'square', items }] }) });
       return r.status;
     })()`);
     if (saved !== 200) throw new Error(`The sample sketch wasn't saved (${saved}).`);
@@ -206,6 +210,50 @@ const steps = {
     if (!await js(`document.querySelector('#skCanvas').offsetWidth > 0 && document.querySelector('#skPages').children.length === 1`)) throw new Error('Expected the sample sketch on the paper.');
     await js(`document.querySelector('#view-sketch [data-tool="select"]').click(); 1`);
     await sleep(400); await shot('sketch');
+  },
+  // Pose: the built-in starting poses, saved through the app's own save: two people in the first. Nothing of anyone's.
+  async pose() {
+    await open(`${DEMO}/#pose`);
+    const saved = await js(`(async () => {
+      const m = await import('/pose-figure.js');
+      const book = await (await fetch('/api/poses')).json();
+      const one = id => { const page = m.newPose('portrait'); return m.fitted(m.withPerson(page, 0, m.startFrom(page.people[0], id))); };
+      const pages = ['crossed', 'waving', 'walking'].map(one);
+      let two = m.addPerson(pages[0]);
+      two = m.withPerson(two, 1, m.moved(m.startFrom(two.people[1], 'waving'), { at: [.95, 0, .15], turn: -35 }));
+      pages[0] = m.fitted({ ...two, view: [18, 8, 1, 0, 0] });
+      const r = await fetch('/api/poses', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages }) });
+      return r.status;
+    })()`);
+    if (saved !== 200) throw new Error(`The sample poses weren't saved (${saved}).`);
+    await open(`${DEMO}/#pose`);
+    await sleep(800);
+    if (!await js(`document.querySelector('#poCanvas').offsetWidth > 0 && document.querySelector('#poPages').children.length === 3`)) throw new Error('Expected the three sample poses.');
+    for (let i = 0; i < 20 && await js(`document.querySelector('#poPartName').textContent`) !== 'Left elbow'; i++) {
+      await js(`document.querySelector('#poCanvas').focus(); document.querySelector('#poCanvas').dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true })); 1`);
+    }
+    await js(`document.activeElement.blur(); 1`);
+    await sleep(400); await shot('pose');
+  },
+  // 3D scene: the first ready scene, saved through the app's own save, with one person picked. Nothing of anyone's.
+  async ['3d-scene']() {
+    await open(`${DEMO}/#studio3d`);
+    const saved = await js(`(async () => {
+      const { STARTERS } = await import('/studio3d-starters.js');
+      const book = await (await fetch('/api/scenes')).json();
+      const r = await fetch('/api/scenes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: book.revision, current: 0, pages: [structuredClone(STARTERS[0].page)] }) });
+      return r.status;
+    })()`);
+    if (saved !== 200) throw new Error(`The sample scene wasn't saved (${saved}).`);
+    await open(`${DEMO}/#studio3d`);
+    await sleep(2500); // the tab loads three.js when it first opens, then draws the tiles
+    const ready = await js(`(() => {
+      const c = document.querySelector('#scCanvas');
+      return !c || !c.offsetWidth || document.querySelector('#scEditor').hidden || document.querySelector('#scList').children.length < 5 ? 'The sample scene is not on screen.' : '';
+    })()`);
+    if (ready) throw new Error(ready);
+    await js(`document.activeElement?.blur(); 1`);
+    await sleep(600); await shot('3d-scene');
   },
   async ratings() {
     await open(`${DEMO}/#gallery`);
