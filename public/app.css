@@ -912,7 +912,7 @@ details.assist[open] { display: flex; flex-direction: column; gap: 10px; }
 /* ---------- overlays ---------- */
 .toast {
   position: fixed; right: 24px; bottom: 24px; z-index: 80; pointer-events: none;
-  padding: 11px 20px; border-radius: 999px; max-width: calc(100vw - 32px);
+  padding: 11px 20px; border-radius: 14px; max-width: min(620px, calc(100vw - 32px));
   background: var(--panel-solid); border: 1px solid var(--line-2); color: var(--text); font-weight: 650;
   box-shadow: 0 16px 50px -10px color-mix(in srgb, var(--black) 90%, transparent), 0 0 0 1px color-mix(in srgb, var(--hot) 25%, transparent);
   animation: pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) both;
@@ -1673,7 +1673,7 @@ h2.panel-toggle, legend.panel-toggle { display: flex; align-items: center; gap: 
 .reel-empty { margin: 12px 0 0; font-size: 13.5px; color: var(--text-2); }
 .reel-empty .btn { margin-left: 6px; }
 .reel-grid { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
-.reel-grid > .rtile, .reel-cell { --ar: 1; flex: 0 0 auto; width: min(100%, calc(var(--tile-h) * var(--ar))); }
+.reel-grid > .rtile, .reel-cell { --ar: 1; flex: 0 0 auto; width: var(--w, min(100%, calc(var(--tile-h) * var(--ar)))); } /* (--w: justify.js) */
 .reel-grid > .rtile { aspect-ratio: var(--ar); align-self: flex-start; } /* a render still going: the picture's shape, not stretched to the row (cards with a caption are taller) */
 .reel-cell { --cap-h: 0px; position: relative; display: flex; flex-direction: column; }
 .reel-cell > .rtile { --ar: inherit; display: block; width: 100%; height: auto; } /* (the cell's shape, not the tile's own --ar: 1) */

@@ -7,6 +7,8 @@ import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
 import { createLibraryFolders } from './library-folders.js';
+import { recentlyDeleted } from './recently-deleted.js';
+import { justified } from './justify.js';
 import { createSaveTo } from './save-to.js';
 import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS } from './batches.js';
 import { createHelp } from './help.js';
@@ -161,16 +163,31 @@ addEventListener('resize', syncNarrow);
 
 // Tells the server which pictures and videos this page still holds: the form's (the start-up tidy leaves them
 // alone) and those of prompts waiting in line (deleting a Saved prompts card that shares one leaves them alone too).
+// Several windows share one browser: each has a name, and holds a lock with it while it is open.
+const PAGE = crypto.randomUUID(), PAGE_LOCK = 'pm-window-';
+let shut;
+const beOpen = () => navigator.locks?.request(PAGE_LOCK + PAGE, () => new Promise(done => { shut = done; })).catch(() => {});
+beOpen();
+addEventListener('pagehide', () => shut?.());
+addEventListener('pageshow', e => { if (e.persisted) beOpen(); });
+const openPages = async () => new Set(((await navigator.locks?.query().catch(() => null))?.held || []).filter(l => l.name.startsWith(PAGE_LOCK)).map(l => l.name.slice(PAGE_LOCK.length)));
 let holdsTimer;
 function syncHolds() {
   clearTimeout(holdsTimer);
-  holdsTimer = setTimeout(() => {
+  holdsTimer = setTimeout(async () => {
     let client = saved.get('client', null);
     if (!client) saved.set('client', client = crypto.randomUUID());
     const bodies = [...line.orders, line.running].filter(Boolean).map(o => o.body);
     const form = [state.image?.file, ...state.extras.map(x => x?.file), state.video?.file, state.video?.sheet].filter(Boolean);
     const inLine = bodies.flatMap(b => [b.imageFile, ...(b.images || []), b.video?.file, b.video?.sheet]).filter(Boolean);
-    api('/api/holds', { method: 'PUT', body: { client, form, line: [...new Set(inLine)] } }).catch(() => {});
+    // What every open window holds, together: one with an empty form doesn't let go of another one's picture.
+    // (One window at a time, or an older list could land last.)
+    const tell = async () => {
+      const there = await openPages(), all = { ...Object.fromEntries(Object.entries(saved.get('holds', {})).filter(([page]) => there.has(page))), [PAGE]: { form, line: inLine } }, each = Object.values(all);
+      saved.set('holds', all);
+      await api('/api/holds', { method: 'PUT', body: { client, form: [...new Set(each.flatMap(h => h.form))], line: [...new Set(each.flatMap(h => h.line))] } }).catch(() => {});
+    };
+    navigator.locks ? navigator.locks.request('pm-holds', tell) : tell();
   }, 300);
 }
 
@@ -188,7 +205,7 @@ const wipeWatch = { timer: null, hide: null, id: null, frac: 0, asked: 0, pendin
 
 async function api(path, { method = 'GET', body } = {}) {
   // Deleting your work with the DoD wipe on takes a while: its progress bar follows it.
-  const wipes = method === 'DELETE' && state.dodWipe && path.startsWith('/api/history');
+  const wipes = method === 'DELETE' && state.dodWipe && /^\/api\/(history|deleted)\//.test(path);
   if (wipes) {
     wipeWatch.pending++;
     watchWipe();
@@ -2489,8 +2506,6 @@ function replaceTheme(text, { focus = true } = {}) {
   if (!focus) t.blur();
   themeUndo = prev.trim() ? prev : null;
   $('#themeUndo').hidden = !themeUndo;
-  clearTimeout(replaceTheme.timer);
-  replaceTheme.timer = setTimeout(() => { themeUndo = null; $('#themeUndo').hidden = true; }, 30000);
 }
 $('#themeUndo').addEventListener('click', () => {
   const prev = themeUndo;
@@ -4503,7 +4518,7 @@ function renderStageHead(entry, { running = false, totalSecs } = {}) {
     ${entry.fixed ? `<span class="via">🔒 ${esc(entry.modelName)}'s own prompt, word for word</span>` : entry.manual ? '<span class="via">✍️ your own prompt, word for word</span>' : via ? `<span class="via">${running ? 'rolling on' : 'written by'} ${esc(via)}${totalSecs ? ` in ${totalSecs.toFixed(1)}s` : ''}</span>` : ''}
     ${takes > 1 && (running || entry.id) && state.workflows.length ? `<button type="button" class="btn small" id="renderAllBtn"${off}>🎨 Render all ${takes}</button>` : ''}
     ${takes > 1 ? `<button type="button" class="btn small" id="copyAllBtn"${off}>📋 Copy all ${takes} takes</button>` : ''}
-    ${takes > 1 && (running || entry.id) ? `<button type="button" class="btn small danger" id="deleteAllTakesBtn" title="Deletes this whole set for good: all ${takes} takes, their renders, picture and videos, here and in ComfyUI. You get 8 seconds to undo"${off}>🗑 Delete all ${takes} takes</button>` : ''}
+    ${takes > 1 && (running || entry.id) ? `<button type="button" class="btn small danger" id="deleteAllTakesBtn" title="${deleteDoes(`this whole set (all ${takes} takes, their renders, picture and videos)`)}"${off}>🗑 Delete all ${takes} takes</button>` : ''}
     ${entry.id && !entry.manual && m && !entry.chain ? `<button type="button" class="btn small" id="addTakeBtn" title="One more take for this set, written from the same idea, picture and settings, different from the ones here"${off}>＋ Add a take</button>` : ''}
     ${takes > 1 && entry.id && state.workflows.length ? '<div id="sharedRender" class="shared-render"></div>' : ''}
     ${takes > 1 && (running || entry.id) && m && !m.fixedPrompt ? `<form class="refine refine-all" id="refineAllForm"><span class="ra-label" aria-hidden="true">🔁 All ${takes} takes</span><input spellcheck="true" placeholder="Tweak them all at once… e.g. make it golden hour" aria-label="What should change in all ${takes} takes?"><button type="submit" title="Refine every take (Enter)" aria-label="Refine all ${takes} takes">➜</button></form>` : ''}`;
@@ -4790,6 +4805,40 @@ const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, 
   cover: file => mediaTag(file),
   // (After a move the selection has done its work: left on, the next Delete would take all of it.)
   clearPicked: () => { if (reelSelecting) $('#reelSelect').click(); else clearReelPicked(); } });
+recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted')], api, toast, friendly,
+  before: () => (state.busy ? Promise.reject(new Error('Hold on, a prompt is still being written.')) : flushEdits()), // (what you are changing in the takes on the stage)
+  gone: ({ kind, entry, take }) => { if (kind === 'card' || kind === 'take') dropEdits(d => isEdit(d, { entry, take })); },
+  // The one that came back, on screen.
+  async open({ kind, entry, folder, take, render }) {
+    if (kind === 'folder') { showView('gallery', { byUser: true }); return libraryFolders.open(folder.id); }
+    const card = state.history.find(e => e.id === entry.id);
+    if (kind === 'render') {
+      const items = galleryItems(), at = items.findIndex(it => it.render.id === render);
+      if (at >= 0) return openLightbox(items, at, { fromGallery: true });
+    }
+    const at = card && take != null ? card.variations.findIndex(v => v.id === take) : null;
+    if (state.entry?.id !== entry.id) return card && openEntry(card, { take: at });
+    showView('create', { byUser: true });
+    setCreateWorkspace('results');
+    state.cards.find(c => c.index === at)?.el.scrollIntoView({ block: 'nearest' });
+  },
+  // Back in the Library, in Saved prompts, and on the stage when its card is open there.
+  async back({ entry }) {
+    await libraryFolders.load();
+    if (entry) {
+      historyDeletes++; // (a list asked for before this is without it)
+      state.history = await api('/api/history');
+      sessionCache.delete(entry.id);
+      sessionFromHistory(state.history);
+      if (state.entry?.id === entry.id && !state.busy) { state.timings = {}; renderResults(state.history.find(e => e.id === entry.id) || null); }
+      $('#historyBadge').textContent = state.history.length;
+      $('#historyBadge').hidden = !state.history.length;
+      renderHistoryFilters();
+      if (isView('history')) renderHistory();
+    }
+    reelShown = REEL_PAGE;
+    renderReel();
+  } });
 // The Library folder new work goes into: the one that is open. For a step of the assistant or of a job: the one that
 // was open when the assistant was asked, or the job was made, whatever is opened in the Library meanwhile. (Each step
 // reads it as it starts, before it waits for anything.)
@@ -5269,14 +5318,16 @@ for (const type of ['load', 'loadedmetadata']) {
     const h = e.target.naturalHeight || e.target.videoHeight;
     if (!cell || !w || !h) return;
     reelRatio.set(cell.dataset.file, w / h);
+    if (Number(cell.style.getPropertyValue('--ar')) === w / h) return;
     cell.style.setProperty('--ar', w / h);
+    reelRows.soon();
   }, true);
 }
 
 // A render whose file was moved or deleted outside the app quietly leaves the grid.
 $('#reelGrid').addEventListener('error', e => {
   const cell = e.target.closest?.('.reel-cell');
-  if (cell) cell.hidden = true;
+  if (cell) { cell.hidden = true; reelRows.soon(); }
 }, true);
 
 // More pictures as you scroll near the end. The observer only speaks when the end comes into reach, so after each
@@ -5396,6 +5447,7 @@ function slideReel(d, change) {
   const cells = [...$$('#reelGrid > .reel-cell')];
   const was = new Map(cells.map(c => [c, c.getBoundingClientRect()]));
   change();
+  reelRows.lay();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const c of cells) {
     const a = was.get(c);
@@ -5677,7 +5729,7 @@ $('#reelSelDelete').addEventListener('click', e => {
   confirmClick(e.currentTarget, rated ? `Sure? ${rated} ${rated > 1 ? 'are' : 'is'} rated` : `Sure? ${list.length} go`, () => {
     clearReelPicked();
     const n = list.length;
-    deleteManySoon(list.map(it => ({ id: it.render.id, url: `/api/history/${it.entry.id}/renders/${it.render.id}`, run: () => deleteRenderNow(it.entry, it.render, { quiet: true }) })),
+    deleteManySoon(list.map(it => ({ id: it.render.id, call: deleteCall(it.entry.id, { render: it.render.id }), run: call => deleteRenderNow(it.entry, it.render, { quiet: true, call }) })),
       `${n} render${n > 1 ? 's' : ''}`, () => { if (!$('#lightbox').hidden) lbRender(); renderReel(); });
   });
 });
@@ -6070,6 +6122,8 @@ const reelMaxH = () => Math.max(REEL_MIN_H, innerHeight - 90);
 
 const CAPTION_H = 52; // the lines under a tile: the idea's first words, the model and the Brain
 const CAPTION_MIN_H = 120;
+const rowSize = { height: 240, most: Infinity }; // how tall a row of pictures is asked to be, and may be
+const reelRows = justified($('#reelGrid'), () => rowSize);
 function sizeReel() {
   const box = $('#reel');
   if (box.hidden) return;
@@ -6089,7 +6143,10 @@ function sizeReel() {
   slider.value = saved.get('reelSize', 240);
   const captions = Math.min(Number(slider.value), room) >= CAPTION_MIN_H; // (small tiles: the caption is on hover only)
   box.classList.toggle('captions', captions);
-  box.style.setProperty('--tile-h', `${Math.min(Number(slider.value), room - (captions ? CAPTION_H : 0))}px`);
+  const most = room - (captions ? CAPTION_H : 0), height = Math.min(Number(slider.value), most);
+  box.style.setProperty('--tile-h', `${height}px`);
+  Object.assign(rowSize, { height, most });
+  reelRows.lay();
   const grip = $('#reelGrip');
   grip.setAttribute('aria-valuemin', REEL_MIN_H);
   grip.setAttribute('aria-valuemax', reelMaxH());
@@ -6222,6 +6279,7 @@ function createTake(index, count, model) {
     autosize(ta, card.reserve);
     updateMeter(card, ta.value);
     $('.save-edit', el).hidden = !cardDirty(card);
+    rememberEdit(card);
   });
   $('.copy', el).addEventListener('click', e => copyText(ta.value.trim(), e.currentTarget));
   $('.take-del', el).addEventListener('click', () => deleteTakeCard(card).catch(err => toast(err.message, true)));
@@ -6282,44 +6340,43 @@ function renderChanges(card) {
   $('.changes-list', box).innerHTML = asked.map(x => `<li><button type="button" class="change-item" data-v="${x.i}"${x.i === card.view ? ' aria-current="true"' : ''} title="Show the version this change made (v${x.i + 1})"><span class="change-v">v${x.i + 1}</span><span class="change-text">${esc(x.text)}</span></button></li>`).join('');
 }
 
-// 🗑 One take out of the set, with its renders (for good, like a deleted card: see deleteWarning). The last take
+// 🗑 One take out of the set, with its renders (like a deleted card: see deleteWarning). The last take
 // takes the card with it. The other takes keep their numbers in order.
 async function deleteTakeCard(card) {
   const entry = state.entry;
   if (!entry?.id || !entry.variations?.[card.index]) return;
   if (state.busy) return toast('Hold on, a prompt is still being written.', true);
-  if (card.running.size || rendersNow.some(j => j.historyId === entry.id && j.index === card.index)) return toast('This take is still rendering: cancel the render first (✕ on its tile, or in the top bar).', true);
+  if (card.running.size || rendersNow.some(j => j.historyId === entry.id && jobIsOn(j, card))) return toast('This take is still rendering: cancel the render first (✕ on its tile, or in the top bar).', true);
   if (card.deleting) return;
   const renders = entry.variations[card.index].renders?.length || 0;
+  // (Never the whole card, also when this is its only take here: another window may have added one. The server sees to that.)
+  const which = { take: takeOf(card), index: card.index, was: versionsOf(card)[0]?.text }, call = deleteCall(entry.id, which);
   if (!saved.get('deleteWarned', false) && !(await deleteWarning())) return;
   else if (saved.get('deleteWarned', false) && !(await confirmInline(card, renders))) return;
   card.deleting = true;
-  if (entry.variations.length === 1) {
-    await deleteEntryNow(entry).finally(() => { card.deleting = false; });
-    renderResults(null);
-    return;
-  }
-  const { entry: fresh, left } = await api(`/api/history/${entry.id}/takes/${card.index}`, { method: 'DELETE' }).finally(() => { card.deleting = false; });
+  const { entry: fresh, left, kept, gone } = await sendDelete(call).finally(() => { card.deleting = false; });
+  if (!fresh) { entryIsGone(entry); if (!kept && !gone) dropEdits(d => isEdit(d, { entry: entry.id, take: which.take })); renderResults(null); return toast(gone ? 'This prompt was already deleted, in another window.' : left ? `🗑️ Deleted. ${left}` : `🗑️ Deleted${kept ? KEPT : ''}`, Boolean(left)); }
   const i = state.history.findIndex(x => x.id === entry.id);
-  if (i >= 0 && fresh) state.history[i] = fresh;
-  if (fresh) sessionCache.set(entry.id, fresh);
+  if (i >= 0) state.history[i] = fresh;
+  sessionCache.set(entry.id, fresh);
   forgetSeenImages();
   const timings = {};
   Object.entries(state.timings).forEach(([k, v]) => { const n = Number(k); if (n < card.index) timings[n] = v; else if (n > card.index) timings[n - 1] = v; });
   state.timings = timings;
+  if (!kept && !gone) dropEdits(d => isEdit(d, { entry: entry.id, take: which.take }));
   renderResults(fresh);
   if (isView('history')) renderHistory();
-  toast(left ? `🗑️ Take deleted. ${left}` : `🗑️ Take deleted${renders ? ` with its ${renders} render${renders > 1 ? 's' : ''}` : ''}`, Boolean(left));
+  toast(left ? `🗑️ Take deleted. ${left}` : `🗑️ Take deleted${renders ? ` with its ${renders} render${renders > 1 ? 's' : ''}` : ''}${kept ? KEPT : ''}`, Boolean(left));
 }
 // 🗑 Delete all takes: the whole set goes, as a deleted Saved prompts card does (8 seconds to undo).
 async function deleteAllTakes(entry, btn) {
   if (!entry.id) return;
   if (state.busy) return toast('Hold on, a prompt is still being written.', true);
   if (rendersNow.some(j => j.historyId === entry.id)) return toast('A take is still rendering: cancel its render first (✕ on its tile, or in the top bar).', true);
-  const n = entry.variations.length;
+  const n = entry.variations.length, call = deleteCall(entry.id);
   const go = () => {
     renderResults(null);
-    deleteManySoon([{ id: entry.id, url: `/api/history/${entry.id}`, run: () => deleteEntryNow(entry, { quiet: true }) }], `${n} takes`, () => {
+    deleteManySoon([{ id: entry.id, call, run: call => deleteEntryNow(entry, { quiet: true, call }) }], `${n} takes`, () => {
       if (isView('history')) renderHistory();
       if (!going.has(entry.id) && !state.entry && state.history.some(x => x.id === entry.id)) renderResults(entry); // ↶ Undo brings the takes back
     });
@@ -6339,6 +6396,54 @@ function confirmInline(card, renders) {
   return Promise.resolve(false);
 }
 
+// A take keeps its own id when others are deleted or come back (its place among them changes).
+const takeOf = card => card.take ?? state.entry?.variations[card.index]?.id ?? null;
+const takeIn = (entry, take, index) => (take == null ? entry?.variations?.[index] : entry?.variations?.find(v => v.id === take));
+const sameTakes = (a, b) => a?.variations.length === b?.variations.length && a.variations.every((v, i) => v.id === b.variations[i].id);
+const liveCard = card => (state.cards.includes(card) ? card : state.cards.find(c => takeOf(c) != null && takeOf(c) === takeOf(card)) || card); // (the takes were drawn again meanwhile)
+const jobIsOn = (job, card) => (job.take != null && takeOf(card) != null ? job.take === takeOf(card) : job.index === card.index);
+
+// Edits to a take that aren't saved as a version yet, kept in this browser until they are: { page, entry, take, was, text, at,
+// after }, newest first. `was` is the text that was changed, so an edit only ever comes back on the version it was made on.
+// page: the window it was typed in. Two windows on the same take each keep their own. after: the edits it went on from.
+const EDITS_KEPT = 50, EDITS_FOR = 30 * 24 * 60 * 60 * 1000;
+const keptEdits = () => { const all = saved.get('takeEdits', []); return Array.isArray(all) ? all.filter(d => d?.entry && typeof d.text === 'string' && Date.now() - d.at < EDITS_FOR) : []; };
+const editKey = card => ({ entry: state.entry?.id, take: takeOf(card) ?? `#${card.index}`, was: versionsOf(card)[card.view]?.text });
+const isEdit = (d, { entry, take, was }) => d.entry === entry && (take == null || (d.take === take && (was == null || d.was === was)));
+const editOf = card => { const key = editKey(card), all = keptEdits().filter(d => isEdit(d, key)); return all.find(d => d.page === PAGE) || all[0] || null; };
+function dropEdits(gone) {
+  const all = keptEdits(), left = all.filter(d => !gone(d));
+  if (left.length !== all.length) saved.set('takeEdits', left);
+}
+const editName = d => `${d.page} ${d.at}`;
+// This window's edit is saved, or undone. So are the ones it went on from (see showVersion).
+function forgetEdit(key) {
+  const own = d => d.page === PAGE && isEdit(d, key), after = new Set(keptEdits().find(own)?.after || []);
+  dropEdits(d => own(d) || after.has(editName(d)));
+}
+function rememberEdit(card) {
+  const key = editKey(card);
+  if (!key.entry || key.was == null || card.interrupted) return;
+  const mine = d => d.page === PAGE && isEdit(d, key), had = keptEdits().find(mine), from = had ? null : card.editFrom;
+  if (had || from || cardDirty(card)) saved.set('takeEdits', [{ page: PAGE, ...key, text: $('.prompt-text', card.el).value, at: Date.now(), after: had?.after || (from ? [editName(from), ...from.after || []].slice(0, 20) : []) }, ...keptEdits().filter(d => !mine(d))].slice(0, EDITS_KEPT));
+  card.editFrom = null;
+  if (!cardDirty(card)) forgetEdit(key);
+}
+// After a reload: an edit that never got saved is one click away.
+function offerEdit() {
+  const versionOf = d => { const v = takeIn(state.history.find(e => e.id === d.entry), d.take); return v ? v.versions.findIndex(x => x.text === d.was) : -1; };
+  const edit = keptEdits().find(d => versionOf(d) >= 0);
+  if (!edit || state.entry || state.busy) return;
+  toast('You changed a prompt, and that change isn\'t saved yet.', false, { label: 'Open it', run: async () => {
+    const entry = state.history.find(e => e.id === edit.entry), view = versionOf(edit);
+    if (!entry || view < 0) return;
+    const index = entry.variations.findIndex(v => v.id === edit.take);
+    await openEntry(entry, { take: index });
+    const card = state.entry?.id === entry.id && state.cards.find(c => c.index === index);
+    if (card && card.view !== view) showVersion(card, view);
+  } });
+}
+
 // True when the textarea holds a non-empty edit that isn't saved as a version yet.
 function cardDirty(card) {
   if (card.interrupted) return false;
@@ -6348,12 +6453,15 @@ function cardDirty(card) {
 }
 
 async function flushEdits() {
-  for (const c of state.cards) if (cardDirty(c)) await saveEdit(c, { quiet: true });
+  // (One that can't be saved now stays with its take: see rememberEdit.)
+  let all = true;
+  for (const c of [...state.cards]) if (cardDirty(c) && !(await saveEdit(c, { quiet: true }))) all = false;
+  return all;
 }
 
 async function pageVersion(card, delta) {
   if (cardDirty(card)) {
-    await saveEdit(card, { quiet: true });
+    if (!(await saveEdit(card, { quiet: true }))) return; // (the reason is on screen, and the edit stays there)
     toast('💾 Your edit was saved as a new version');
   }
   showVersion(card, card.view + delta);
@@ -6443,15 +6551,19 @@ function showVersion(card, i) {
   $('.prompt-view', card.el).hidden = true;
   ta.hidden = false;
   ta.readOnly = false;
-  ta.value = v.text;
+  const kept = editOf(card), edit = kept?.text;
+  // An edit from a window that was closed goes on here. One from a window that is open is that window's own.
+  card.editFrom = null;
+  if (kept && kept.page !== PAGE) openPages().then(there => { const now = editOf(card); if (now && editName(now) === editName(kept) && !there.has(kept.page)) card.editFrom = kept; });
+  ta.value = edit ?? v.text;
   autosize(ta, card.reserve); // now, so the box never has its default height in between (the take would shrink, then grow)
   requestAnimationFrame(() => autosize(ta, card.reserve));
-  updateMeter(card, v.text);
+  updateMeter(card, ta.value);
   setStatus(card, '');
   const canRefine = Boolean(card.model) && !card.model.fixedPrompt; // (a fixed prompt has nothing for a Brain to change)
   $('.copy', card.el).disabled = false;
   $('.take-del', card.el).disabled = !state.entry?.id;
-  $('.save-edit', card.el).hidden = true;
+  $('.save-edit', card.el).hidden = !cardDirty(card);
   $('.refine', card.el).hidden = !canRefine;
   $('.chips', card.el).hidden = !canRefine;
   $('.chips', card.el).inert = false;
@@ -6489,9 +6601,11 @@ function renderResults(entry, { totalSecs } = {}) {
   const model = modelById(entry.modelId);
   entry.variations.forEach((v, i) => {
     const card = createTake(i, entry.variations.length, model);
+    card.take = v.id;
     state.cards.push(card);
     list.append(card.el);
-    showVersion(card, v.versions.length - 1);
+    const mine = keptEdits().filter(d => isEdit(d, { entry: entry.id, take: v.id ?? `#${i}` })), edit = mine.find(d => d.page === PAGE) || mine[0], at = edit ? v.versions.findLastIndex(x => x.text === edit.was) : -1;
+    showVersion(card, at >= 0 ? at : v.versions.length - 1); // (an edit that isn't saved yet: on the version it was made on)
   });
   renderSharedBar(entry, false);
   setBusy(state.busy);
@@ -6508,7 +6622,7 @@ function adoptEntry(entry, totalSecs) {
     c.el.remove(); // stopped before it finished
     return false;
   });
-  state.cards.forEach(c => { if (!c.interrupted) showVersion(c, entry.variations[c.index].versions.length - 1); });
+  state.cards.forEach(c => { if (c.interrupted) return; c.take = entry.variations[c.index].id; showVersion(c, entry.variations[c.index].versions.length - 1); });
   renderStageHead(entry, { totalSecs });
   setBusy(state.busy);
 }
@@ -6590,7 +6704,7 @@ function setThemeQuietly(text) {
 async function newSession() {
   if (state.busy) return;
   await flushEdits();
-  const before = { theme: $('#theme').value, image: state.image, video: state.video?.file ? state.video : null, entry: state.entry?.id ? state.entry : null, timings: state.timings };
+  const before = { theme: $('#theme').value, image: state.image, extras: state.extras.map(x => x?.file || null), sheet: state.sheet, video: state.video?.file ? state.video : null, entry: state.entry?.id ? state.entry : null, timings: state.timings };
   showError('');
   setThemeQuietly('');
   setImage(null);
@@ -6612,6 +6726,8 @@ async function newSession() {
       if (state.busy || state.entry) return toast('Too late to undo here. It\'s all in Saved prompts.', true);
       setThemeQuietly(before.theme);
       setImage(before.image);
+      setExtras(before.extras);
+      if (before.image) setSheet(before.sheet); // (after both pictures: a new one starts a fresh sheet)
       if (before.video) restoreVideo(before.video);
       if (before.entry) {
         state.timings = before.timings;
@@ -7061,8 +7177,8 @@ async function addTake() {
     const i = state.history.findIndex(x => x.id === entry.id);
     if (i >= 0) state.history[i] = savedEntry;
     sessionCache.set(entry.id, savedEntry);
-    showVersion(card, 0);
-    renderStageHead(savedEntry);
+    if (sameTakes({ variations: savedEntry.variations.slice(0, card.index) }, entry) && savedEntry.variations.length === card.index + 1) { card.take = savedEntry.variations[card.index].id; showVersion(card, 0); renderStageHead(savedEntry); }
+    else renderResults(savedEntry); // (a take was deleted or came back in another window)
     if (isView('history')) renderHistory();
   } else {
     card.el.remove();
@@ -7138,7 +7254,7 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
   }
   const trigger = document.activeElement;
   const ta = $('.prompt-text', card.el);
-  const before = ta.value;
+  const before = ta.value, key = editKey(card);
   state.controller = new AbortController();
   state.runId = null;
   state.stopping = false;
@@ -7156,6 +7272,7 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
     await streamApi('/api/refine', {
       historyId: state.entry.id,
       index: card.index,
+      take: takeOf(card),
       baseIndex: card.view,
       instruction,
       currentText: ta.value,
@@ -7178,6 +7295,9 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
   setBusy(false);
   if (savedEntry) {
     savedEntry.llmName = state.entry.llmName;
+    forgetEdit(key); // (what was changed by hand is a version of its own now)
+    const moved = !sameTakes(savedEntry, state.entry); // (a take was deleted or came back in another window)
+    if (moved) { renderResults(savedEntry); card = state.cards.find(c => takeOf(c) === key.take) || card; }
     state.entry = savedEntry;
     syncDurationNote(); // the line's clip is made now: its length may stretch the video
     syncRunEntry(savedEntry);
@@ -7205,7 +7325,7 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
 async function refineAll(instruction, by = tweakBrain(), folder = askedFolder()) {
   const cards = state.cards.filter(c => c.model && !c.interrupted && versionsOf(c).length);
   if (!cards.length) return false;
-  await flushEdits();
+  if (!(await flushEdits())) return false;
   let done = 0;
   for (const card of cards) {
     if (!(await refineCard(card, instruction, by, folder))) break;
@@ -7216,19 +7336,48 @@ async function refineAll(instruction, by = tweakBrain(), folder = askedFolder())
   return done === cards.length;
 }
 
-async function saveEdit(card, { quiet = false } = {}) {
-  const text = $('.prompt-text', card.el).value.trim();
-  if (!text) return toast('An empty prompt can\'t be saved.', true);
-  try {
-    const entry = await api(`/api/history/${state.entry.id}`, { method: 'PATCH', body: { index: card.index, versionIndex: card.view, text } });
-    entry.llmName = state.entry.llmName;
-    state.entry = entry;
-    syncRunEntry(entry);
-    showVersion(card, entry.variations[card.index].versions.length - 1);
-    if (!quiet) toast('💾 Saved as a new version');
-  } catch (err) {
-    toast(err.message, true);
+// Saves what is in the box as a new version. True when it is saved; when not, the edit stays in the box.
+async function saveEdit(card, opts = {}) {
+  while (card.saving) await card.saving; // (one at a time: the next one is made on the version the first one gives)
+  if (!state.cards.includes(card)) return false;
+  if (!opts.quiet || cardDirty(card)) {
+    card.saving = saveEditNow(card, opts).finally(() => { card.saving = null; });
+    return card.saving;
   }
+  return true;
+}
+async function saveEditNow(card, { quiet = false } = {}) {
+  const ta = $('.prompt-text', card.el), text = ta.value.trim();
+  if (!text) { toast('An empty prompt can\'t be saved.', true); return false; }
+  const id = state.entry.id, key = editKey(card);
+  rememberEdit(card);
+  let entry;
+  try {
+    entry = await api(`/api/history/${id}`, { method: 'PATCH', body: { index: card.index, take: takeOf(card), versionIndex: card.view, text } });
+  } catch (err) {
+    toast(`Your edit isn't saved yet: ${friendly(err)} It stays here, so you can try again.`, true);
+    return false;
+  }
+  const typed = ta.value; // (what was typed while it was being saved goes on, on the new version)
+  forgetEdit(key);
+  if (state.entry?.id !== id || !state.cards.includes(card)) return true; // another set is on screen by now
+  entry.llmName = state.entry.llmName;
+  const moved = !sameTakes(entry, state.entry);
+  if (moved) { if (typed.trim() !== text) saved.set('takeEdits', [{ page: PAGE, ...key, was: text, text: typed, at: Date.now() }, ...keptEdits()].slice(0, EDITS_KEPT)); renderResults(entry); return true; } // (a take was deleted or came back in another window)
+  state.entry = entry;
+  syncRunEntry(entry);
+  const at = document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+  showVersion(card, entry.variations[card.index].versions.length - 1);
+  if (typed.trim() !== text) {
+    ta.value = typed;
+    autosize(ta, card.reserve);
+    updateMeter(card, typed);
+    if (at) ta.setSelectionRange(...at);
+    $('.save-edit', card.el).hidden = !cardDirty(card);
+    rememberEdit(card);
+  }
+  if (!quiet) toast('💾 Saved as a new version');
+  return true;
 }
 
 $('#createForm').addEventListener('submit', e => { e.preventDefault(); if ($('#createOptions').open) return; showStageTab('takes'); generate(); });
@@ -7275,11 +7424,20 @@ function bumpHistoryBadge(delta) {
 // A delete you clicked waits a few seconds first, with ↶ Undo in the toast and where the Delete button was; what's
 // going stays in place (dimmed) meanwhile, so nothing moves. Closing the page deletes right away.
 const UNDO_MS = 8000;
-const going = new Map(); // entry or render id → { timer, url, run }
+const going = new Map(); // entry or render id → { timer, call, run }
 
-function deleteSoon(id, url, what, run, redraw) {
+// The request that deletes a card (or which: { render } or { take, index, was }), fixed when you are told what happens: into
+// Recently deleted, or for good with the DoD wipe on. Each has an address of its own, so one that can be brought back
+// is never deleted for good by a server from before this, or after the wipe was switched on in another window.
+const deleteCall = (entry, which = {}) => (!state.dodWipe ? { path: '/api/deleted', method: 'POST', body: { entry, ...which } }
+  : { path: `/api/history/${entry}${which.render ? `/renders/${which.render}` : which.index != null ? `/takes/${which.index}?take=${which.take ?? ''}` : ''}`, method: 'DELETE' });
+const sendDelete = ({ path, ...how }) => api(path, how).catch(err => {
+  throw err.status === 404 && err.message === 'Not found' ? new Error('Nothing was deleted: Prompt Maker was updated. Restart it first (Settings → Updates).') : err;
+});
+
+function deleteSoon(id, call, what, run, redraw) {
   if (going.has(id)) return;
-  const item = { url, run, what, until: Date.now() + UNDO_MS, timer: setTimeout(() => { stopWaiting(id); run().catch(err => { toast(err.message, true); redraw(); }); }, UNDO_MS) };
+  const item = { call, run, what, until: Date.now() + UNDO_MS, timer: setTimeout(() => { stopWaiting(id); run(call).catch(err => { toast(err.message, true); redraw(); }); }, UNDO_MS) };
   item.tick = setInterval(() => countDown(id), 250);
   going.set(id, item);
   redraw();
@@ -7324,11 +7482,14 @@ function countDown(id) {
 }
 
 // Several at once (a selection): each waits in `going` (so it dims, and its own Undo works), under one countdown and
-// one ↶ Undo for them all. list: [{ id, url, run }]; what: "3 renders".
+// one ↶ Undo for them all. list: [{ id, call, run }]; what: "3 renders".
+const KEPT = '. 🗑 Recently deleted has it for up to 30 days.';
+// What a Delete button does, for its hover: with the DoD wipe on there is no way back after the 8 seconds.
+const deleteDoes = what => state.dodWipe ? `Deletes ${what} for good, here and in ComfyUI. You get 8 seconds to undo` : `Moves ${what} to Recently deleted. You can bring it back for up to 30 days`;
 function deleteManySoon(list, what, redraw) {
   const gid = `many-${Date.now()}`;
   const until = Date.now() + UNDO_MS;
-  for (const x of list) going.set(x.id, { url: x.url, run: x.run, what, until, group: gid });
+  for (const x of list) going.set(x.id, { call: x.call, run: x.run, what, until, group: gid });
   const group = { what, until, members: list.map(x => x.id) };
   group.timer = setTimeout(async () => {
     stopWaiting(gid);
@@ -7340,7 +7501,7 @@ function deleteManySoon(list, what, redraw) {
       if (item?.group !== gid) continue; // undone, or already deleted another way
       stopWaiting(x.id);
       try {
-        const left = await item.run();
+        const left = await item.run(item.call);
         if (left) warnings.push(left);
         done++;
       } catch (err) { warnings.push(err.message); }
@@ -7349,7 +7510,7 @@ function deleteManySoon(list, what, redraw) {
     wipeBatchEnd(warnings.length > 0);
     redraw();
     if (warnings.length) toast(`${done} of ${list.length} deleted. ${warnings[0]}`, true);
-    else if (done) toast(`🗑️ ${done === list.length ? what : done} deleted`);
+    else if (done) toast(`🗑️ ${done === list.length ? what : done} deleted${state.dodWipe ? '' : KEPT}`);
   }, UNDO_MS);
   group.tick = setInterval(() => { countDown(gid); group.members.forEach(countDown); }, 250);
   going.set(gid, group);
@@ -7384,6 +7545,9 @@ function undoDelete(id, redraw) {
 async function deleteWarning() {
   const dlg = $('#deleteDlg');
   $('#ddQuiet').checked = false;
+  $('#ddWhat').textContent = state.dodWipe
+    ? 'Everything about this card goes: its prompts, its picture, motion video and spoken line, and every render, here and in ComfyUI. The DoD wipe is on, so it can’t be brought back.'
+    : 'Its prompts, its picture, motion video and spoken line, and every render go to Recently deleted. For up to 30 days you can bring them back. Then they are deleted for good, here and in ComfyUI.';
   dlg.returnValue = '';
   dlg.showModal();
   await new Promise(resolve => dlg.addEventListener('close', resolve, { once: true }));
@@ -7584,7 +7748,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['theme', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
+const WORK_KEYS = ['holds', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -7684,30 +7848,36 @@ window.addEventListener('pagehide', () => {
     clearTimeout(item.timer);
     clearInterval(item.tick);
     going.delete(id);
-    if (item.url) fetch(item.url, { method: 'DELETE', keepalive: true }).catch(() => {});
+    const { path, method, body } = item.call || {};
+    if (path) fetch(path, { method, keepalive: true, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }).catch(() => {});
   }
 });
 
 const ratedIn = entry => entry.variations.flatMap(v => v.renders || []).filter(isRated).length;
 
-// Deletes an entry for good (Saved prompts's Delete once its Undo time is over, and the assistant after you confirm).
+// Deletes an entry (Saved prompts's Delete once its Undo time is over, and the assistant after you confirm).
 // Returns a note if ComfyUI's copies may be out of reach.
-async function deleteEntryNow(entry, { quiet = false } = {}) {
+async function deleteEntryNow(entry, { quiet = false, call = deleteCall(entry.id) } = {}) {
   for (const id of [entry.id, ...entry.variations.flatMap(v => (v.renders || []).map(r => r.id))]) stopWaiting(id);
-  const { left } = await api(`/api/history/${entry.id}`, { method: 'DELETE' });
-  historyDeletes++;
-  state.history = state.history.filter(x => x.id !== entry.id);
-  forgetEntry(entry);
-  forgetSeenImages();
-  bumpHistoryBadge(-1);
-  renderHistoryFilters();
-  if (isView('history')) renderHistory();
-  if (!quiet) toast(left ? `🗑️ Deleted. ${left}` : '🗑️ Deleted', Boolean(left));
+  const { left, kept, gone } = await sendDelete(call);
+  if (!kept && !gone) dropEdits(d => d.entry === entry.id); // (else what you were changing comes back with it)
+  entryIsGone(entry);
+  if (!quiet) toast(left ? `🗑️ Deleted. ${left}` : `🗑️ Deleted${kept ? KEPT : ''}`, Boolean(left));
   return left || null;
 }
 
 // Counts deletes, so a list fetched before one can't bring the deleted card back.
 let historyDeletes = 0;
+// Off this page: here or in another window, it was deleted.
+function entryIsGone(entry) {
+  historyDeletes++;
+  if (state.history.some(x => x.id === entry.id)) bumpHistoryBadge(-1);
+  state.history = state.history.filter(x => x.id !== entry.id);
+  forgetEntry(entry);
+  forgetSeenImages();
+  renderHistoryFilters();
+  if (isView('history')) renderHistory();
+}
 
 // Opening Saved prompts shows the card that is open on Create (further down the list, it's revealed and scrolled to).
 function revealCurrentCard() {
@@ -7833,7 +8003,7 @@ function renderHistory() {
           ${e.manual && first === e.theme ? '' : `<p class="hprompt">${esc(first)}</p>`}
           <div class="hactions">
             <button type="button" class="btn small" data-act="copy" aria-label="Copy ${takes > 1 ? `all ${takes} takes` : 'prompt'}: ${esc(title)}">${takes > 1 ? `Copy all ${takes}` : 'Copy'}</button>
-            ${going.has(e.id) ? `<span class="hgoing" role="status">${goingText(going.get(e.id))}</span><button type="button" class="btn small primary open" data-act="undo" aria-label="Undo deleting: ${esc(title)}">↶ Undo</button>` : `<button type="button" class="btn small danger" data-act="delete" aria-label="Delete: ${esc(title)}" title="Deletes it for good: its prompts, input image, motion video, spoken line and renders, here and in ComfyUI. You get a few seconds to undo">Delete</button>
+            ${going.has(e.id) ? `<span class="hgoing" role="status">${goingText(going.get(e.id))}</span><button type="button" class="btn small primary open" data-act="undo" aria-label="Undo deleting: ${esc(title)}">↶ Undo</button>` : `<button type="button" class="btn small danger" data-act="delete" aria-label="Delete: ${esc(title)}" title="${deleteDoes('it, with its prompts and renders,')}">Delete</button>
             <button type="button" class="btn small open" data-act="open" aria-label="Open: ${esc(title)}">Open →</button>`}
           </div>
         </div>
@@ -7869,10 +8039,10 @@ $('#historySelectAll').addEventListener('click', () => { historyPick.all(); anno
 $('#historySelDelete').addEventListener('click', async e => {
   const list = state.history.filter(x => historyPick.keys.has(x.id) && !going.has(x.id));
   if (!list.length) return historyPick.clear();
-  const n = list.length;
+  const n = list.length, calls = new Map(list.map(entry => [entry.id, deleteCall(entry.id)]));
   const go = () => {
     historyPick.clear();
-    deleteManySoon(list.map(entry => ({ id: entry.id, url: `/api/history/${entry.id}`, run: () => deleteEntryNow(entry, { quiet: true }) })), `${n} prompt${n > 1 ? 's' : ''}`, renderHistory);
+    deleteManySoon(list.map(entry => ({ id: entry.id, call: calls.get(entry.id), run: call => deleteEntryNow(entry, { quiet: true, call }) })), `${n} prompt${n > 1 ? 's' : ''}`, renderHistory);
   };
   if (!saved.get('deleteWarned', false)) {
     if (await deleteWarning()) go();
@@ -7917,7 +8087,7 @@ $('#historyList').addEventListener('click', async e => {
       renderHistory();
     } else if (btn.dataset.act === 'delete') {
       const rated = ratedIn(entry);
-      const go = () => deleteSoon(entry.id, `/api/history/${entry.id}`, 'it', () => deleteEntryNow(entry), renderHistory);
+      const call = deleteCall(entry.id), go = () => deleteSoon(entry.id, call, 'it', call => deleteEntryNow(entry, { call }), renderHistory);
       if (!saved.get('deleteWarned', false)) {
         if (await deleteWarning()) go();
       } else {
@@ -7940,7 +8110,7 @@ const copiesOf = id => new Set([state.entry, ...state.history, ...sessionCache.v
 
 // A deleted (or re-starred) render changes every view at once, so no stale thumbnail stays on screen.
 function forgetRender(updated) {
-  for (const e of copiesOf(updated.id)) e.variations.forEach((v, i) => { v.renders = (updated.variations[i]?.renders || []).slice(); });
+  for (const e of copiesOf(updated.id)) e.variations.forEach((v, i) => { v.renders = (takeIn(updated, v.id, i)?.renders || []).slice(); });
   if (state.entry?.id === updated.id) state.cards.forEach(renderTiles);
   renderReel();
   if (state.run) renderRunStrip();
@@ -8088,7 +8258,9 @@ async function openEntry(entry, { take = null, seen = null, only = false } = {})
     if (items.length) openLightbox(items, 0, { fromGallery: true });
     return;
   }
+  const onStage = state.entry?.id === entry.id ? state.entry : null;
   await loadForm(entry);
+  if (onStage && state.entry?.id === entry.id && state.entry !== onStage) entry = state.entry; // (what you were changing in it was saved just now)
   closeRun();
   state.timings = {};
   showView('create');
@@ -8905,7 +9077,7 @@ $('#draftAppend').addEventListener('click', () => { $('#mInstr').value = `${$('#
 
 window.addEventListener('beforeunload', e => {
   // (A render isn't a reason: it keeps going in the server, and the page picks it up again.)
-  if (state.dirty || state.settingsDirty || state.busy || line.orders.length || state.cards.some(cardDirty)) e.preventDefault();
+  if (state.dirty || state.settingsDirty || state.busy || line.orders.length || state.cards.some(c => cardDirty(c) && !keptEdits().some(d => isEdit(d, editKey(c)) && d.text === $('.prompt-text', c.el).value))) e.preventDefault();
 });
 
 // ---------- settings ----------
@@ -11995,9 +12167,9 @@ async function loadHealth({ fresh = false, quiet = false } = {}) {
   if (h.problems.length && quiet) healthToasted = true;
   if (h.problems.length && !healthToasted) {
     healthToasted = true;
-    const names = h.problems.slice(0, 3).map(p => `“${p.name}”`).join(', ');
     // (A check in the background: it waits for a message about what you are doing.)
-    const say = () => ($('#toast')?.hidden === false ? setTimeout(say, 1000) : toast(`⚠️ ${h.problems.length === 1 ? 'A workflow' : `${h.problems.length} workflows`} can't render right now: ${names}${h.problems.length > 3 ? '…' : ''}. Fine-tune → Rendering says why.`, true));
+    const see = { label: 'See why', run: () => { showView('settings'); showSettingsSection('rendering'); setPanel($('[data-panel="set-comfy"]'), false, false); $('#sComfyHealth').scrollIntoView({ block: 'center' }); } };
+    const say = () => ($('#toast')?.hidden === false ? setTimeout(say, 1000) : toast(`⚠️ ${h.problems.length === 1 ? `“${h.problems[0].name}” can't` : `${h.problems.length} workflows can't`} render right now`, true, see));
     say();
   }
   return h;
@@ -13457,7 +13629,9 @@ async function startRender(card, { quiet = false, setup = null, beside, folder =
   }
   const needs = renderInputNeed(flow, entry);
   if (needs) return showError(`“${flow.name}” ${needs}. Add the missing input and write a new take, or choose another workflow.`);
-  if (cardDirty(card)) await saveEdit(card, { quiet: true });
+  if (cardDirty(card) && !(await saveEdit(card, { quiet: true }))) return; // (not a picture of the words from before the edit)
+  const live = liveCard(card);
+  if (live !== card) { live.rb = { ...live.rb, ...card.rb }; card = live; }
   if (!state.comfy?.ok) await loadComfyStatus();
   if (!state.comfy?.ok) return showError(state.comfy?.error || 'ComfyUI is not reachable.');
   const runId = crypto.randomUUID(); // the page's name for the job, so it can listen for it before the server has it
@@ -13465,7 +13639,7 @@ async function startRender(card, { quiet = false, setup = null, beside, folder =
   // (A queued order, a batch or a chain keeps the size its prompt was written for.)
   const size = setup?.size || (!setup && !state.chainActive && !state.batchRun ? takeRenderSize(card) : card.rb?.size || null);
   const ownSetup = !setup && card.rb && (card.rb.overrides || card.rb.loras) ? { loras: takeLoras(card.rb, flow), overrides: card.rb.overrides ?? flow.overrides ?? {} } : null;
-  const body = { runId, historyId: entry.id, index: card.index, versionIndex: card.view, workflowId: flow.id, folder, beside, count: card.rb.count, newSeed: card.rb.newSeed === true || undefined, ...(setup ? { setup: { loras: setup.loras, overrides: setup.overrides } } : ownSetup ? { setup: ownSetup } : {}), ...(size ? { size } : {}), ...(setup?.seed || card.rb?.seed ? { seed: setup?.seed || card.rb.seed } : {}) };
+  const body = { runId, historyId: entry.id, index: card.index, take: takeOf(card), versionIndex: card.view, workflowId: flow.id, folder, beside, count: card.rb.count, newSeed: card.rb.newSeed === true || undefined, ...(setup ? { setup: { loras: setup.loras, overrides: setup.overrides } } : ownSetup ? { setup: ownSetup } : {}), ...(size ? { size } : {}), ...(setup?.seed || card.rb?.seed ? { seed: setup?.seed || card.rb.seed } : {}) };
   const start = () => api('/api/render', { method: 'POST', body }).catch(err => {
     if (err.missing) noteRenderMissing(flow, body, err.missing);
     throw err;
@@ -13543,7 +13717,7 @@ async function resumeRenders(entry) {
     const following = [...state.renderRuns].find(r => r.runId === job.runId || (!r.runId && r.entryId === entry.id));
     if (following && (!following.runId || state.cards.includes(following.card))) continue;
     following?.detach(); // its tiles were on a stage that's gone: this one shows them now
-    const card = state.cards.find(c => c.index === job.index && !c.interrupted);
+    const card = state.cards.find(c => jobIsOn(job, c) && !c.interrupted);
     if (card) followRender(card, entry, { count: job.count, flowName: job.workflowName, runId: job.runId, shape: job.aspectRatio ? ASPECT_CSS(job.aspectRatio) : null, open: (onEvent, signal) => watchRender(job.runId, onEvent, signal) });
   }
 }
@@ -13561,7 +13735,7 @@ async function resumeAfterReload() {
 let runTileSeq = 0;
 async function followRender(card, entry, { count, flowName, quiet = false, runId = null, shape = null, open }) {
   const controller = new AbortController();
-  const run = { controller, runId, entryId: entry.id, card, cancelled: false, detached: false };
+  const run = { controller, runId, entryId: entry.id, card, cancelled: false, detached: false }, take = takeOf(card);
   // Another view of this take took over its live tiles: this one just lets go, quietly.
   run.detach = () => { run.detached = true; controller.abort(); };
   // A new render started while another is going (here, on another take or in another tab) waits its turn.
@@ -13648,7 +13822,7 @@ async function followRender(card, entry, { count, flowName, quiet = false, runId
         // then showed nowhere until the whole run was done).
         const live = sessionEntry(entry.id) || entry;
         for (const e of new Set([entry, ...copiesOf(entry.id)])) {
-          const v = e.variations?.[card.index];
+          const v = takeIn(e, take, card.index);
           if (v && !(v.renders || []).some(r => r.id === ev.render.id)) (v.renders ||= []).push(ev.render); // (replayed when picked up again)
         }
         renderTiles(card);
@@ -14733,7 +14907,7 @@ function lbRender() {
       ${onStage ? '<button type="button" class="btn small" data-lb="again">Render again</button>' : entry.joined ? '' : '<button type="button" class="btn small" data-lb="again-as-made" title="Draw it again the way it was made, with a new seed. You can change the settings first">🎨 Render again…</button>'}
       ${entry.joined ? '' : `<span class="lb-open"><button type="button" class="btn small" data-lb="open" title="Back to this prompt on Create: just this take, with this render ringed (every take, with Open all takes)">Open original prompt</button><label><input type="checkbox" data-lb="openall"${saved.get('lbOpenAll', false) ? ' checked' : ''}> Open all takes</label>${brain.model ? `<label title="Also switch the Brain (top right) back to ${esc(brain.model.name)}, which wrote this prompt. Untick to keep the Brain you have now"><input type="checkbox" data-lb="openbrain"${saved.get('lbOpenBrain', true) ? ' checked' : ''}> Use its Brain</label>` : ''}</span>`}
       ${lb.items.length > 1 ? `<button type="button" class="btn small" data-lb="compare" aria-pressed="${Boolean(lb.pin)}" title="${lb.pin ? 'Back to one at a time' : 'Pin this on the left and browse the others beside it'}">${lb.pin ? '✕ Stop comparing' : `${utilityIcon('compare')} Compare`}</button>` : ''}
-      ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="Deletes this render for good, here and in ComfyUI. You get a few seconds to undo">${utilityIcon('delete')} Delete</button>`}
+      ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="${deleteDoes('this render')}">${utilityIcon('delete')} Delete</button>`}
     </div>
     <dl class="lb-facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd>${html ? v : esc(v)}</dd>`).join('')}</dl>
     <p class="muted small">${lb.index + 1} of ${lb.items.length} · ← → to browse · 0–4 to rate · Esc to close</p>`;
@@ -14859,7 +15033,7 @@ function lbRender() {
   const redraw = redrawGoing;
   $('[data-lb="undo"]', $('#lbInfo'))?.addEventListener('click', () => undoDelete(render.id, redraw));
   $('[data-lb="delete"]', $('#lbInfo'))?.addEventListener('click', e => confirmClick(e.currentTarget, rating !== null ? `Sure? It's rated ${starsOf(rating)}` : 'Sure?', () => {
-    deleteSoon(render.id, `/api/history/${entry.id}/renders/${render.id}`, 'this render', () => deleteRenderNow(entry, render), redraw);
+    deleteSoon(render.id, deleteCall(entry.id, { render: render.id }), 'this render', call => deleteRenderNow(entry, render, { call }), redraw);
   }));
 }
 
@@ -14897,11 +15071,11 @@ async function rateInLightbox(n) {
   }
 }
 
-// Deletes one render for good (the lightbox's Delete, and the assistant after you confirm).
-async function deleteRenderNow(entry, render, { quiet = false } = {}) {
+// Deletes one render (the lightbox's Delete, and the assistant after you confirm).
+async function deleteRenderNow(entry, render, { quiet = false, call = deleteCall(entry.id, { render: render.id }) } = {}) {
   stopWaiting(render.id);
-  const { left, ...updated } = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'DELETE' });
-  forgetRender(updated);
+  const { left, kept, entry: fresh, ...rest } = await sendDelete(call);
+  forgetRender(fresh || rest);
   forgetSeenImages();
   if (!$('#lightbox').hidden) {
     const at = lb.items.findIndex(x => x.render.id === render.id);
@@ -14910,7 +15084,7 @@ async function deleteRenderNow(entry, render, { quiet = false } = {}) {
     lb.index = Math.min(lb.index, lb.items.length - 1);
     if (lb.items.length) lbRender(); else closeLightbox();
   }
-  if (!quiet) toast(left || '🗑️ Render deleted', Boolean(left));
+  if (!quiet) toast(left || `🗑️ Render deleted${kept ? KEPT : ''}`, Boolean(left));
   return left || null;
 }
 
@@ -15574,8 +15748,8 @@ const TOOLS = [
   T('close_lightbox', 'Close the full-screen lightbox.'),
   T('rate_render', 'Rate a render: 0 💀 Total shit, 1 ★ pretty good, 2 ★★ very good, 3 ★★★ excellent, 4 💎 REALLY Excellent. Use -1 to clear the rating (🎞 Your renders and the Library show it, and filter by it). Default: the one in the lightbox.', { take: I('Take number'), render: I('1 = newest render of that take'), rating: I('0–4, -1 to clear, default 3') }),
   T('favorite_entry', 'Bookmark the prompt on screen in Saved prompts, or remove its bookmark.', { on: B('true = bookmark (default), false = remove bookmark') }),
-  T('delete_render', 'Delete a render for good (asks the user to confirm on screen). Default: the one in the lightbox. Only when the user asked.', { take: I('Take number'), render: I('1 = newest render of that take') }),
-  T('delete_entry', 'Delete a prompt from Saved prompts for good, with its renders (asks the user to confirm on screen). Default: the one on screen. Only when the user asked.', { query: S('Words from its theme or text; default: the one on screen') }),
+  T('delete_render', 'Delete a render (asks the user to confirm on screen; it waits in Recently deleted for 30 days, unless the DoD wipe is on). Default: the one in the lightbox. Only when the user asked.', { take: I('Take number'), render: I('1 = newest render of that take') }),
+  T('delete_entry', 'Delete a prompt from Saved prompts, with its renders (asks the user to confirm on screen; it waits in Recently deleted for 30 days, unless the DoD wipe is on). Default: the one on screen. Only when the user asked.', { query: S('Words from its theme or text; default: the one on screen') }),
   T('cancel_renders', 'Cancel renders in progress (🎨 Rendering): those of one take on screen, or all.', { take: I('Take number on screen; leave out for every render') }),
   T('set_brain', 'Switch the Brain (the LLM in the top bar) that writes prompts and runs you. A ☁️ cloud Brain asks the user first.', { name: S('Brain name or part of it') }, ['name']),
   T('list_folder', 'List the pictures (and videos) in a folder on this computer (for a job, look_at, use_image or use_motion_video). A name alone, or one close to it ("renderings" finds "renders"), is looked for in Prompt Maker\'s and ComfyUI\'s folders, then everywhere in the home folder and on other drives; others lists more folders that fit.', { folder: S('Full path, ~/…, or just the folder name') }, ['folder']),
@@ -16264,9 +16438,9 @@ const TOOL_IMPL = {
   },
   delete_render: async ({ take, render }) => {
     const it = needRender({ take, render });
-    const d = describeItem(it);
-    if (!(await confirmInChat(`Delete take ${d.take}'s render ${d.render} for good? Its file goes, here and in ComfyUI.`, '🗑 Delete it'))) return { summary: 'Kept it: the user said no', declined: true };
-    const left = await deleteRenderNow(it.entry, it.render);
+    const d = describeItem(it), call = deleteCall(it.entry.id, { render: it.render.id }); // (what the question promises)
+    if (!(await confirmInChat(`Delete take ${d.take}'s render ${d.render}? ${state.dodWipe ? 'Its file goes for good, here and in ComfyUI.' : 'You can bring it back from Recently deleted for up to 30 days.'}`, '🗑 Delete it'))) return { summary: 'Kept it: the user said no', declined: true };
+    const left = await deleteRenderNow(it.entry, it.render, { call });
     return { summary: `Deleted take ${d.take}'s render ${d.render}${left ? `. ${left}` : ''}` };
   },
   delete_entry: async ({ query }) => {
@@ -16278,13 +16452,13 @@ const TOOL_IMPL = {
     }
     if (!entry) throw new Error(query ? `Nothing in Saved prompts matches “${query}”.` : 'There\'s no prompt on screen to delete.');
     notBusy();
-    const renders = entry.variations.reduce((n, v) => n + (v.renders?.length || 0), 0);
-    if (!(await confirmInChat(`Delete “${entry.theme || 'from an image'}” (${entry.modelName}) for good? Its prompts${renders ? ` and ${renders} render${renders > 1 ? 's' : ''}` : ''} go, here and in ComfyUI.`, '🗑 Delete for good'))) return { summary: 'Kept it: the user said no', declined: true };
-    const left = await deleteEntryNow(entry);
+    const renders = entry.variations.reduce((n, v) => n + (v.renders?.length || 0), 0), call = deleteCall(entry.id);
+    if (!(await confirmInChat(`Delete “${entry.theme || 'from an image'}” (${entry.modelName})? Its prompts${renders ? ` and ${renders} render${renders > 1 ? 's' : ''}` : ''} ${state.dodWipe ? 'go for good, here and in ComfyUI.' : 'go to Recently deleted. You can bring them back for up to 30 days.'}`, '🗑 Delete it'))) return { summary: 'Kept it: the user said no', declined: true };
+    const left = await deleteEntryNow(entry, { call });
     return { summary: `Deleted “${entry.theme || 'from an image'}”${left ? `. ${left}` : ''}` };
   },
   cancel_renders: async ({ take }) => {
-    const jobs = (await api('/api/renders')).filter(j => take == null || (j.historyId === state.entry?.id && j.index === take - 1));
+    const jobs = (await api('/api/renders')).filter(j => take == null || (j.historyId === state.entry?.id && state.cards.some(c => c.index === take - 1 && jobIsOn(j, c))));
     if (!jobs.length) throw new Error(take ? `Take ${take} isn't rendering.` : 'Nothing is rendering.');
     await Promise.all(jobs.map(j => api(`/api/runs/${j.runId}/cancel`, { method: 'POST' })));
     pollRenders();
@@ -18632,18 +18806,19 @@ async function loadModels() {
     $('#themeClear').disabled = !$('#theme').value;
     const img = saved.get('image', null);
     const sheet = saved.get('sheet', '');
-    if (img && (await api(`/api/images/${encodeURIComponent(img)}`).catch(() => ({}))).exists) {
+    const there = async url => { try { return Boolean((await api(url)).exists); } catch { return true; } }; // (no answer is no reason to forget it)
+    if (img && await there(`/api/images/${encodeURIComponent(img)}`)) {
       setImage({ file: img, source: saved.get('imageSource', null) });
     } else saved.set('image', null);
     const extras = saved.get('extras', []);
     if (Array.isArray(extras) && extras.some(Boolean)) {
       const kept = [];
-      for (const f of extras) kept.push(f && (await api(`/api/images/${encodeURIComponent(f)}`).catch(() => ({}))).exists ? f : null);
+      for (const f of extras) kept.push(f && await there(`/api/images/${encodeURIComponent(f)}`) ? f : null);
       setExtras(kept);
     }
     if (state.image) setSheet(sheet); // Restore after both picture slots.
     const vid = saved.get('video', null);
-    if (vid?.file && (await api(`/api/videos/${encodeURIComponent(vid.file)}`).catch(() => ({}))).exists) restoreVideo(vid);
+    if (vid?.file && await there(`/api/videos/${encodeURIComponent(vid.file)}`)) restoreVideo(vid);
     else saved.set('video', null);
     syncHolds();
     renderRole();
@@ -18657,7 +18832,7 @@ async function loadModels() {
   } catch (err) {
     showError(`Could not start: ${friendly(err)}`);
   }
-  const historyLoad = api('/api/history').then(h => { state.history = h; sessionFromHistory(h); $('#historyBadge').textContent = h.length; $('#historyBadge').hidden = !h.length; }).catch(() => {});
+  const historyLoad = api('/api/history').then(h => { state.history = h; offerEdit(); sessionFromHistory(h); $('#historyBadge').textContent = h.length; $('#historyBadge').hidden = !h.length; }).catch(() => {});
   loadAutostart();
   loadProviders();
   loadPageKinds();

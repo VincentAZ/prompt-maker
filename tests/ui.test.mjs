@@ -305,6 +305,15 @@ async function goto(url) {
   await waitFor('document.documentElement.dataset.ready === "1"', 'app boot', 10000);
 }
 
+// 🗑 Recently deleted, emptied the way "Delete all of these for good" does.
+async function emptyDeleted() {
+  await sleep(800); // (what Create just let go of is told to the server a moment later)
+  for (const { id } of (await fetch(`${APP}/api/deleted`).then(r => r.json())).items) await fetch(`${APP}/api/deleted/${id}`, { method: 'DELETE', headers: { Origin: APP } });
+}
+// All but the newest n.
+async function emptyDeletedBut(n) {
+  for (const { id } of (await fetch(`${APP}/api/deleted`).then(r => r.json())).items.slice(n)) await fetch(`${APP}/api/deleted/${id}`, { method: 'DELETE', headers: { Origin: APP } });
+}
 async function toastText(expected = '', timeout = 8000) {
   return waitFor(`(() => { const t = document.querySelector("#toast"); return !t.hidden && t.textContent.includes(${q(expected)}) && t.textContent; })()`, `toast "${expected}"`, timeout);
 }
@@ -1087,6 +1096,88 @@ esac
     await waitFor('document.querySelector(".take:nth-child(1) .vlabel")?.textContent === "v4/5"', 'edit auto-saved as v5, now viewing v4');
     await click('.take:nth-child(1) .versions .next');
     assert((await value('.take:nth-child(1) .prompt-text')).endsWith('Another line.'), 'edit kept');
+  });
+
+  await test('a prompt you delete comes back with what you were changing; two windows each keep their own change', async () => {
+    const box = '.take:nth-child(1) .prompt-text', edits = () => js('JSON.parse(localStorage.getItem("pm.takeEdits") || "[]").map(d => d.text)');
+    const set = body => fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const was = await value(box), version = await text('.take:nth-child(1) .vlabel'), count = await js('document.querySelectorAll(".take").length');
+    const warned = await js('localStorage.getItem("pm.deleteWarned")');
+    await js('localStorage.setItem("pm.deleteWarned", "true")');
+    const remove = async () => { await click('.take:nth-child(1) .take-del'); await click('.take:nth-child(1) .take-del'); };
+    await type(box, ' Green coat.', { clear: false });
+    // The same prompt, changed in another window: its change stays its own.
+    await js(`(() => { const [mine] = JSON.parse(localStorage.getItem("pm.takeEdits")); localStorage.setItem("pm.takeEdits", JSON.stringify([{ ...mine, page: "another", text: "Theirs.", at: Date.now() }, mine])); })()`);
+    await type(box, ' Hat.', { clear: false });
+    eq((await edits()).join('|'), `${was} Green coat. Hat.|Theirs.`, 'both are kept');
+    // A delete that can't be brought back is never done when you were told it can.
+    await set({ dodWipe: true });
+    await remove();
+    await toastText('Nothing was deleted');
+    await set({ dodWipe: false });
+    await js(`(() => { const real = window.realFetch ||= window.fetch; window.fetch = (url, o) => (url === '/api/deleted' && o?.method === 'POST' ? Promise.resolve(new Response('{"error":"Not found"}', { status: 404 })) : real(url, o)); })()`);
+    await sleep(300);
+    await remove();
+    await toastText('Restart it first');
+    await js('window.fetch = window.realFetch');
+    eq(await js('document.querySelectorAll(".take").length'), count, 'it is still there');
+    // Deleted, and brought back.
+    await sleep(300);
+    await remove();
+    await toastText('Take deleted');
+    await waitFor(`document.querySelectorAll(".take").length === ${count - 1}`, 'gone');
+    await click('.tabs button[data-view="history"]');
+    await click('#historyDeleted');
+    const card = '#recentlyDeleted .earlier-card[data-kind="take"]';
+    await waitFor(`document.querySelector('${card}')`, 'in Recently deleted');
+    assert((await text(`${card} p`)).startsWith(was.slice(0, 30)), 'with its own words under the idea');
+    await click(`${card} .primary`);
+    await waitFor(`document.querySelector('${card} .primary').textContent === 'Show me'`, 'back');
+    await click(`${card} .primary`);
+    await waitFor(`document.querySelector("${box}")?.value.endsWith("Green coat. Hat.")`, 'on Create, with the change', 8000);
+    eq(await js('document.querySelectorAll(".take").length'), count, 'where it was');
+    eq(await text('.take:nth-child(1) .vlabel'), version, 'and nothing was saved over it');
+    await js('localStorage.setItem("pm.takeEdits", JSON.stringify(JSON.parse(localStorage.getItem("pm.takeEdits")).filter(d => d.page !== "another")))');
+    await type(box, was);
+    eq((await edits()).length, 0, 'nothing left behind');
+    if (warned == null) await js('localStorage.removeItem("pm.deleteWarned")');
+  });
+
+  await test('an edit to a prompt is never lost: a failed save, typing while it saves, and a reload', async () => {
+    const box = '.take:nth-child(1) .prompt-text', label = () => text('.take:nth-child(1) .vlabel');
+    const patches = how => js(`(() => { const real = window.realFetch ||= window.fetch; window.fetch = async (url, o) => { if (o?.method === 'PATCH' && String(url).includes('/api/history/')) { ${how} } return real(url, o); }; })()`);
+    const was = await value(box);
+    await patches("throw new TypeError('Failed to fetch');");
+    await type(box, ' Red scarf.', { clear: false });
+    await click('.take:nth-child(1) .save-edit');
+    await toastText("isn't saved yet");
+    eq(await value(box), `${was} Red scarf.`, 'the words stay in the box');
+    eq(await label(), 'v5/5', 'and no version is claimed');
+    await click('.take:nth-child(1) .versions .prev');
+    await sleep(400);
+    eq(await label(), 'v5/5', 'paging waits for it too');
+    eq(await value(box), `${was} Red scarf.`, 'still there');
+    // Typing goes on while a save is on its way.
+    await patches('await new Promise(r => setTimeout(r, 900));');
+    await click('.take:nth-child(1) .save-edit');
+    await type(box, ' Blue hat.', { clear: false });
+    await waitFor('document.querySelector(".take:nth-child(1) .vlabel").textContent === "v6/6"', 'saved');
+    eq(await value(box), `${was} Red scarf. Blue hat.`, 'what was typed meanwhile is still there');
+    assert(await visible('.take:nth-child(1) .save-edit'), 'and can be saved');
+    // A reload without saving.
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#create`);
+    await toastText("isn't saved yet");
+    await js('document.querySelector("#toast .toast-act").click()');
+    await waitFor('document.querySelector(".take:nth-child(1) .prompt-text")?.value.endsWith("Blue hat.")', 'back on its take');
+    await click('.take:nth-child(1) .save-edit');
+    await waitFor('document.querySelector(".take:nth-child(1) .vlabel").textContent === "v7/7"', 'saved at last');
+    eq(await js('JSON.parse(localStorage.getItem("pm.takeEdits") || "[]").length'), 0, 'nothing left behind');
+    // The takes as the next steps know them.
+    await type(box, `${was}`);
+    await click('.take:nth-child(1) .save-edit');
+    await waitFor('document.querySelector(".take:nth-child(1) .vlabel").textContent === "v8/8"', 'as before');
   });
 
   await test('copy + copy all', async () => {
@@ -2671,9 +2762,11 @@ esac
       await click('.hcard:last-of-type [data-act="delete"]');
       await waitFor(`document.querySelectorAll(".hcard").length === ${before - 1}`, 'card removed', UNDO_WAIT);
       eq(Number(await text('#historyBadge')), badge - 1, 'badge decremented');
+      assert((await fs.readFile(jobsFile, 'utf8')).includes(words[0]), 'as long as it can come back, the job keeps its words');
+      await emptyDeleted(); // gone for good
       const quotes = (body, w, parts) => body.includes(w) || body.includes(JSON.stringify(w).slice(1, -1)) || (parts && (body.includes(w.slice(0, 20)) || body.includes(w.slice(-20))));
-      // History: only what no other card says. The job was written with this card's words alone.
-      for (const [name, file, which, parts] of [['history.json', path.join(dataDir, 'history.json'), unique, false], ['jobs.json', jobsFile, words, true]]) {
+      // Only what no other card says.
+      for (const [name, file, which, parts] of [['history.json', path.join(dataDir, 'history.json'), unique, false], ['jobs.json', jobsFile, unique, true], ['recently-deleted.json', path.join(dataDir, 'recently-deleted.json'), unique, false]]) {
         const body = await fs.readFile(file, 'utf8');
         for (const w of which) assert(!quotes(body, w, parts), `${name} no longer quotes "${w.slice(0, 30)}…"`);
       }
@@ -3597,7 +3690,7 @@ esac
 
     // As it was: the usual sizes, and the earlier render gone again.
     await js('localStorage.removeItem("pm.reelSize"); localStorage.removeItem("pm.reelHeight"); dispatchEvent(new Event("resize"))');
-    await fs.writeFile(file, JSON.stringify(all.filter(e => e.id !== 'earlier-run')));
+    await fs.writeFile(file, JSON.stringify(JSON.parse(await fs.readFile(file, 'utf8')).filter(e => e.id !== 'earlier-run'))); // (as it is now: two renders were deleted)
     await fs.rm(path.join(dataDir, 'renders', 'earlier-run_0.png'));
     await refetch();
     await waitFor(`!${boat}`, 'the earlier render leaves with its entry');
@@ -6458,7 +6551,30 @@ esac
     eq(left.length, all.length - 1, 'one render fewer');
     const gone = all.find(r => !left.some(x => x.id === r.id));
     eq(await js(`${tiles}.length`), all.length - 1, 'Your renders shows one fewer, right away');
-    assert(!(await fileExists(path.join(dataDir, 'renders', gone.files[0].file))), 'the deleted one is gone from the data folder');
+    // It waits in Recently deleted, whole, and comes back where it was.
+    const put = path.join(dataDir, 'renders', gone.files[0].file), inList = kind => `document.querySelectorAll('#recentlyDeleted .earlier-card[data-kind="${kind}"]').length`;
+    await emptyDeletedBut(1);
+    assert(await fileExists(put), 'its file waits');
+    await click('#reelDeleted');
+    await waitFor(`document.querySelector("#recentlyDeleted").open && ${inList('render')} === 1`, 'in Recently deleted');
+    await waitFor('document.querySelector("#recentlyDeleted img")?.naturalWidth > 0', 'with its picture');
+    await shot('recently-deleted');
+    await click('#recentlyDeleted .earlier-card .primary');
+    await waitFor(`${tiles}.length === ${all.length}`, 'back in the Library');
+    eq((await history()).find(e => e.id === owner.id).variations.flatMap(v => v.renders || []).map(r => r.id).join(), all.map(r => r.id).join(), 'in its own place');
+    await waitFor('document.querySelector("#recentlyDeleted .earlier-card.is-back .primary")?.textContent === "Show me"', 'a way straight to it');
+    await click('#recentlyDeleted .is-back .primary');
+    await waitFor(`!document.querySelector("#recentlyDeleted").open && !document.querySelector("#lightbox").hidden && document.querySelector("#lbStage img")?.getAttribute("src").includes(${q(gone.files[0].file)})`, 'and there it is');
+    await press('Escape');
+    await fetch(`${APP}/api/history/${owner.id}/renders/${gone.id}`, { method: 'DELETE', headers: { Origin: APP } });
+    await reloadPage();
+    await click('#reelDeleted');
+    await waitFor(`${inList('render')} === 1`, 'deleted once more');
+    await click('#recentlyDeleted .earlier-card .btn:not(.primary)');
+    await click('#recentlyDeleted .earlier-card .btn:not(.primary)');
+    await waitFor('document.querySelector("#recentlyDeleted .earlier-list").textContent.startsWith("Nothing here")', 'deleted for good');
+    await click('#recentlyDeleted .icon-btn');
+    assert(!(await fileExists(put)), 'the deleted one is gone from the data folder');
     if (gone.promptId) assert(!(await fileExists(originalOf(gone))) && !comfy.history[gone.promptId], 'and ComfyUI\'s file and job');
 
     await click('.tabs button[data-view="history"]');
@@ -6528,6 +6644,8 @@ esac
     await deleteCard('a paper boat on a rainy puddle');
     await toastText('Deleted');
     assert(!(await history()).some(e => e.id === still.id), 'the entry is gone');
+    assert(await fileExists(path.join(dataDir, 'renders', stillFile)) && await fileExists(stillOriginal), 'its files wait in Recently deleted');
+    await emptyDeleted();
     assert(!(await fileExists(path.join(dataDir, 'renders', stillFile))), 'its render is gone from the data folder');
     assert(!(await fileExists(stillOriginal)), 'and ComfyUI\'s own file of it');
     assert(!(await fileExists(upload)), 'and the copy uploaded to ComfyUI\'s input folder');
@@ -6544,6 +6662,7 @@ esac
     // an earlier animation has this very first frame: a file another entry uses stays.)
     await deleteCard('the paper boat drifts into the gutter');
     assert((await history()).some(e => e.imageFile === video.imageFile), 'another entry has the same first frame');
+    await emptyDeleted();
     assert(await fileExists(path.join(dataDir, 'images', video.imageFile)), 'so that file stays');
     assert(!(await fileExists(path.join(dataDir, 'renders', video.variations[0].renders[0].files[0].file))), 'its render is gone');
     assert(!(await fileExists(videoOriginal)) && !comfyHas(videoText), 'and ComfyUI\'s file and job');
@@ -6565,6 +6684,7 @@ esac
     const kite = (await history()).find(e => e.theme === 'a kite over the salt flats');
     assert(kite.imageFile && (await fileExists(path.join(dataDir, 'images', kite.imageFile))), 'the image is stored');
     await deleteCard('a kite over the salt flats');
+    await emptyDeleted();
     assert(!(await fileExists(path.join(dataDir, 'images', kite.imageFile))), 'its input image is gone');
     await click('.tabs button[data-view="create"]');
     assert(!(await visible('.dz-preview')) && (await value('#theme')) === '', 'and the form let go of both');
@@ -6818,6 +6938,7 @@ esac
     await click(`.hcard:nth-of-type(${n}) [data-act="delete"]`);
     await waitFor('![...document.querySelectorAll(".hcard")].some(c => c.textContent.includes("on a rooftop at dusk"))', 'card gone', UNDO_WAIT);
     await toastText('Deleted');
+    await emptyDeleted();
     assert(!(await fileExists(path.join(dataDir, 'videos', entry.video.file))), 'the motion video is gone from the data folder');
     assert(!(await fileExists(path.join(comfyRoot, 'input', `prompt-maker_${entry.video.file}`))), 'and from ComfyUI\'s input folder');
     assert(!(await fileExists(path.join(dataDir, 'images', entry.video.sheet))), 'and its frames');
@@ -8413,6 +8534,8 @@ esac
     // Deleting the entry takes the clip too, in the data folder and in ComfyUI's input folder, and the words of the line.
     assert(await fileExists(path.join(comfyRoot, 'input', `prompt-maker_${entry.line.file}`)), "ComfyUI's input folder has the clip before");
     await fetch(`${APP}/api/history/${entry.id}`, { method: 'DELETE' });
+    assert(await fileExists(path.join(dataDir, 'voice', 'clips', entry.line.file)), 'as long as it can come back, its clip stays');
+    await emptyDeleted();
     assert(!(await fileExists(path.join(dataDir, 'voice', 'clips', entry.line.file))), 'its clip is gone from the data folder');
     assert(!(await fileExists(path.join(comfyRoot, 'input', `prompt-maker_${entry.line.file}`))), "and ComfyUI's copy of it");
     assert(!(await fs.readFile(path.join(dataDir, 'history.json.bak'), 'utf8').catch(() => '')).includes('Nothing ever left my computer'), 'no copy of History from before the delete still has the line');
@@ -8779,18 +8902,21 @@ esac
     const first = await gen('a held picture, one');
     await holds([img]);
     await fetch(`${APP}/api/history/${first.id}`, { method: 'DELETE' });
+    await emptyDeleted();
     assert(await fileExists(file), 'the picture stays for the prompt in line');
     await holds([]);
     // A prompt is being written from it while the only card with it is deleted.
     const second = await gen('a held picture, two');
     const third = gen('SLOWTEST a held picture, three');
-    await sleep(800);
+    await sleep(300);
     await fetch(`${APP}/api/history/${second.id}`, { method: 'DELETE' });
+    await emptyDeleted();
     assert(await fileExists(file), 'the picture stays while a prompt is written from it');
     const saved = await third;
     eq(saved.imageFile, img, 'and the new card has it');
     // Nothing needs it anymore: it goes with its last card.
     await fetch(`${APP}/api/history/${saved.id}`, { method: 'DELETE' });
+    await emptyDeleted();
     assert(!(await fileExists(file)), 'deleted with the last card that used it');
   });
 
@@ -9983,7 +10109,15 @@ esac
     assert(await js(`document.querySelector(${q(chip)}).getAttribute('aria-pressed') === 'true'`), 'open folder remembered');
     await click('[data-delete]'); await click('[data-delete]');
     await waitFor('!document.querySelector("#reelFolders").textContent.includes("People")', 'folder deleted');
-    assert((await toastText('pictures are still in the Library')).includes('still in the Library'), 'delete explains pictures stay');
+    assert((await toastText('pictures are still in the Library')).includes('can bring it back'), 'delete explains pictures stay');
+    await click('#reelDeleted');
+    await waitFor('document.querySelector("#recentlyDeleted .earlier-card[data-kind=folder] b")?.textContent === "People"', 'the folder can come back');
+    await click('#recentlyDeleted .earlier-card[data-kind=folder] .primary');
+    await waitFor('document.querySelector("#reelFolders").textContent.includes("People")', 'and it does');
+    eq(await js(inFolder(names[0])), true, 'with its pictures in it');
+    await click('#recentlyDeleted .icon-btn');
+    await js(`fetch('/api/library-folders/' + ${q(id)}, { method: 'DELETE' }).then(r => r.json())`);
+    await reloadPage();
     await reloadPage(); await waitFor('!document.querySelector("#reelFolders").textContent.includes("People")', 'deletion kept');
   });
 
@@ -10016,10 +10150,10 @@ esac
     const seen = '#reelGrid .seen .rtile';
     eq(await js(`document.querySelector('${seen}').closest('.reel-cell').dataset.file`), 'example-b.mp4', 'marks the last browsed video');
     eq(await js(`getComputedStyle(document.querySelector('${seen}'), '::before').content`), '"Last viewed"', 'label on the tile');
-    await click('.tabs [data-view="create"]');
-    await click('#tabRenders');
     await click('#reelSortModel');
     eq(await value('#reelSort'), 'newest', 'second click restores the previous order');
+    await click('.tabs [data-view="create"]');
+    await click('#tabRenders');
     assert(await visible(seen), 'still marked on Create');
     await choose('#reelSort', 'brain');
     eq(await js('document.querySelector("#reelGrid .rt-model").textContent'), 'example-b', 'can group by the writing model too');

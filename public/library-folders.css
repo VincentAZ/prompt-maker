@@ -1,4 +1,4 @@
-.reel-folders { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
+.reel-folders { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-basis: 100%; margin-top: 10px; }
 /* A folder looks like one: its newest picture, its name, how much is in it. */
 .folder-chip { display: flex; align-items: center; gap: 10px; min-width: 124px; max-width: 230px; padding: 5px 14px 5px 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
 .folder-chip:hover { background: var(--panel-3); border-color: var(--line-2); }
@@ -16,7 +16,7 @@
 .folder-editor { display: inline-flex; align-items: center; gap: 5px; }
 .folder-editor input { width: 150px; max-width: 45vw; }
 @media (max-width: 760px) {
-  .reel-folders { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 5px; margin: -5px; }
+  .reel-folders { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 5px; margin: 5px -5px -5px; }
   .reel-folders > * { flex: none; }
 }
 /* On Create there is less room beside the form: smaller tiles, the same folders. */
@@ -25,8 +25,8 @@
 .reel:not(.in-gallery) .folder-face i { font-size: 13px; }
 .reel:not(.in-gallery) .folder-words b { font-size: 13px; }
 .reel:not(.in-gallery) .folder-words small { font-size: 11px; }
-/* There can be folders before the first picture. */
-.reel-filters.none-yet > :not(#reelFolders) { display: none; }
+/* There can be folders before the first picture, and something to bring back after the last one. */
+.reel-filters.none-yet > :not(#reelFolders, #reelDeleted) { display: none; }
 /* Where new pictures go: on Create, and beside the open folder. */
 .into-folder { flex: 0 1 auto; margin-left: auto; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .into-folder[hidden] { display: none; }

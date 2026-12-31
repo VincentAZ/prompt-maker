@@ -670,6 +670,7 @@ async function refine(req, res) {
   const settings = store.withKept(await store.getSettings(), body.kept);
   const entry = await store.getHistory(body.historyId || '');
   if (!entry) throw store.httpError(404, 'That result is no longer in history.');
+  body.index = store.takeAt(entry, body);
   const variation = entry.variations[body.index];
   if (!variation) throw store.httpError(400, 'Unknown variation.');
   const instruction = String(body.instruction || '').trim();
@@ -711,7 +712,7 @@ async function refine(req, res) {
     const final = kept?.text || text;
     const now = new Date().toISOString();
     const saved = await store.updateHistory(entry.id, e => {
-      const v = e.variations[body.index];
+      const v = e.variations[store.takeAt(e, { take: variation.id ?? null, index: body.index })];
       if (current !== base.text) v.versions.push({ text: current, instruction: '(manual edit)', createdAt: now, llmModel: base.llmModel, llmName: base.llmName });
       v.versions.push({ text: final, instruction, createdAt: now, llmModel, llmName: llm.name, ...(reasoning ? { reasoning } : {}), ...(kept ? { kept: kept.kept } : {}) });
     });
@@ -1338,7 +1339,9 @@ async function removeComfyCopy(settings, base, out, size) {
 // its way), unless all (🗑 Delete everything stopped the renders first). Returns how many went.
 async function sweepComfyLeftovers({ all = false } = {}) {
   const settings = await store.getSettings();
-  const used = store.filesInUse(await store.listHistory());
+  const every = await store.allKnown();
+  if (!every && !all) return 0;
+  const used = store.filesInUse(every || []);
   const keep = new Set([...used.images, ...used.renders, ...used.videos, ...used.lines, ...await store.heldFiles({ form: true })]);
   const stems = new Set([...keep].map(n => n.slice(0, 20))); // a video's 24 fps copy is named after it
   let removed = 0;
@@ -1359,14 +1362,52 @@ async function sweepComfyLeftovers({ all = false } = {}) {
 // The options the ComfyUI on this computer runs with now (they may name its folders), else the ones last seen.
 const comfyArgs = async settings => (await services.comfyProcess(settings.comfyUrl).catch(() => null))?.args || settings.comfyLaunch?.args || [];
 
-async function deleteTake(id) {
+// take: the only one it should have. (others: it has more by now, and nothing was deleted.)
+async function deleteTake(id, take = null) {
   const settings = await store.getSettings();
   const found = await store.getHistory(id);
-  if (!found) return { ok: true };
+  if (!found) return { ok: true, gone: true };
   const renders = found.variations.flatMap(v => v.renders || []);
   const copies = await fingerprints(renders);
-  const { entry, rest } = await store.deleteHistory(id);
-  if (!entry) return { ok: true };
+  if (take != null && found.variations.some(v => v.id !== take)) return { others: true };
+  // (What was deleted of it before has its words too: it goes as well, also when this is cut short.)
+  const more = store.deletedWith(await store.listDeleted(), id);
+  if (more.length) await store.markGoing(more.map(t => t.id));
+  const { entry, rest, others } = await store.deleteHistory(id, { take });
+  if (!entry) return others ? { others } : { ok: true, gone: true };
+  const done = await forgetEverywhere(settings, entry, renders, copies, rest);
+  const also = await purgeAll(more);
+  return { ...done, ...(done.left || also.left ? { left: [done.left, also.left].filter(Boolean).join(' ') } : {}) };
+}
+// Recently deleted: one that goes for good (its month is over, or you say so), and what else was deleted of the same card.
+async function purge(id) {
+  const all = await store.listDeleted(), one = all.find(t => t.id === id);
+  if (!one) return { ok: true };
+  const take = one.kind === 'take' && one.entry.variations[0].id, more = one.kind === 'card' ? store.deletedWith(all, one.entry.id) : take ? store.deletedWith(all, one.entry.id, take) : [];
+  return { ...await purgeAll([one, ...more.filter(t => t !== one)]), removed: true };
+}
+async function purgeAll(items) {
+  if (!items.length) return { ok: true };
+  await store.markGoing(items.map(t => t.id)); // (cut short from here on, the next start finishes it: purgeOld)
+  const settings = await store.getSettings(), left = new Set();
+  for (const t of items) {
+    const renders = (t.entry?.variations || []).flatMap(v => v.renders || []);
+    const copies = await fingerprints(renders), { entry, rest } = await store.forgetDeleted(t.id);
+    const done = entry ? await forgetEverywhere(settings, entry, renders, copies, rest) : {};
+    if (done.left) left.add(done.left);
+    await store.dropDeleted(t.id);
+  }
+  return { ok: true, ...(left.size ? { left: [...left].join(' ') } : {}) };
+}
+async function purgeOld() {
+  if (!(await store.allKnown().catch(() => null))) return; // (a list that can't be read may use what this would throw away)
+  for (const id of await store.deletedTooLong().catch(err => (console.warn(`Couldn't read Recently deleted: ${err.message}`), []))) await store.withWipeReport(() => purge(id)).catch(err => console.warn(`Couldn't empty Recently deleted: ${err.message}`));
+}
+// Deleted in the Library: put aside for a month. With the DoD wipe on a delete is for good, as that setting says.
+const aside = () => !store.dodWipeOn();
+const putAside = async (id, which) => { const { entry } = await store.putAside(id, which); purgeOld(); return { entry: entry && await store.withPresentFiles(entry), kept: true }; };
+// What else has something of a deleted entry: its spoken line's clip, ComfyUI's copies and jobs. rest: every entry that is left.
+async function forgetEverywhere(settings, entry, renders, copies, rest) {
   await voice.forgetLine(entry.line?.file, [...store.filesInUse(rest).lines]).catch(err => console.warn(`Couldn't remove the line's clip: ${err.message}`));
   // A prompt another entry also has (word for word) may be that one's job, so it isn't used to find jobs.
   const others = new Set(rest.flatMap(e => e.variations.flatMap(v => v.versions.map(x => x.text))));
@@ -1392,10 +1433,10 @@ const COMFY_OWN = /^(\.|_.*_will_be_put_here$|example\.png$)/;
 async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
-  const before = await store.listHistory();
+  const aside = (await store.listDeleted().catch(() => [])).flatMap(t => t.entry || []), before = [...await store.listHistory(), ...aside];
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
   const copies = await fingerprints(renders);
-  const all = await store.deleteAllHistory();
+  const live = await store.deleteAllHistory(), all = [...live, ...aside]; // (Recently deleted goes too)
   const gone = all.flatMap(e => e.variations.flatMap(v => v.renders || []));
   for (const e of all) await voice.forgetLine(e.line?.file, []).catch(err => console.warn(`Couldn't remove a line's clip: ${err.message}`));
   const lost = []; // what went wrong on the way: said at the end, never only logged
@@ -1431,7 +1472,7 @@ async function deleteEverything({ keep = null } = {}) {
 
   const left = notes.filter(Boolean).join(' ');
   const { epoch } = await store.getSketches(); // (the name of the books from now on: what is made in them stays)
-  return { ok: true, epoch, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), dodPasses: store.dodWipePasses(), ...(left ? { left } : {}) };
+  return { ok: true, epoch, prompts: live.length, renders: live.flatMap(e => e.variations.flatMap(v => v.renders || [])).length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), dodPasses: store.dodWipePasses(), ...(left ? { left } : {}) };
 }
 
 // The window's own browser profile (start.sh, lib/launch.js): its storage is deleted while it's closed.
@@ -1474,18 +1515,33 @@ const onThisComputer = raw => {
   }
 };
 
+// One thing in Recently deleted, for its card there: what it is, when, and up to four of its pictures.
+function aboutDeleted(t, all) {
+  if (t.kind === 'folder') {
+    const its = new Set(t.renders), there = all.flatMap(e => e.variations.flatMap(v => v.renders || [])).filter(r => its.has(r.id));
+    return { id: t.id, kind: 'folder', at: t.at, title: t.folder.name, count: there.length, files: there.slice(0, 4).flatMap(r => (r.files || []).slice(0, 1)).map(({ file, kind }) => ({ file, kind })) };
+  }
+  const renders = t.entry.variations.flatMap(v => v.renders || []), files = renders.flatMap(r => r.files || []);
+  return { id: t.id, kind: t.kind, at: t.at, entry: t.entry.id, take: t.kind === 'card' ? null : t.entry.variations[0].id, words: (t.entry.variations[0]?.versions.at(-1)?.text || '').slice(0, 160), title: t.entry.theme || '', model: t.entry.modelName || '', takes: t.entry.variations.length, count: renders.length, files: files.slice(0, 4).map(({ file, kind }) => ({ file, kind })) };
+}
+
 // 🗑 One take out of a set: its renders go the way a deleted render does, then the take itself; its words leave
 // ComfyUI's job history the way a deleted card's do. The last take takes the card with it.
-async function deleteOneTake(id, index) {
-  const found = await store.getHistory(id);
-  if (!found || !found.variations[index]) return { ok: true, entry: found || null };
-  if (found.variations.length === 1) return { ...(await deleteTake(id)), entry: null };
+async function deleteOneTake(id, take) {
+  const found = await store.getHistory(id), it = found?.variations.find(v => v.id === take);
+  if (!it) return { ok: true, entry: found || null, gone: true };
+  const last = async () => { const done = await deleteTake(id, take); return done.others ? deleteOneTake(id, take) : { ...done, entry: null }; };
+  if (found.variations.length === 1) return last();
   const settings = await store.getSettings();
-  for (const r of found.variations[index].renders || []) await deleteOneRender(id, r.id);
-  const { entry, removed, rest } = await store.deleteVariation(id, index);
+  const more = store.deletedWith(await store.listDeleted(), id, take);
+  if (more.length) await store.markGoing(more.map(t => t.id));
+  for (const r of it.renders || []) await deleteOneRender(id, r.id);
+  const { entry, removed, rest } = await store.deleteVariation(id, take);
+  if (!removed) return last(); // (the others were deleted meanwhile, in another window)
   const others = new Set(rest.flatMap(e => e.variations.flatMap(v => v.versions.map(x => x.text))));
   const texts = [...new Set(removed.versions.map(x => x.text))].filter(t => !others.has(t));
   const notes = [await forgetInComfy(settings, { texts, rest })];
+  notes.push((await purgeAll(more)).left);
   const left = notes.filter(Boolean).join(' ');
   return { ok: true, entry: await store.withPresentFiles(entry), ...(left ? { left } : {}) };
 }
@@ -1940,7 +1996,8 @@ async function renderTake(req, res) {
     body.index = entry.variations.findIndex(v => (v.renders || []).some(r => r.id === fromRender));
     if (body.index < 0) throw store.httpError(409, 'That picture is no longer in the Library, so it can’t be made again.');
   }
-  const variation = Number.isInteger(body.index) ? entry.variations[body.index] : null;
+  body.index = store.takeAt(entry, body);
+  const variation = entry.variations[body.index] || null;
   if (!variation) throw store.httpError(400, 'Unknown take.');
   const versionIndex = Number.isInteger(body.versionIndex) && variation.versions[body.versionIndex] ? body.versionIndex : variation.versions.length - 1;
   const workflow = wf.withSetup(await wf.getWorkflow(body.workflowId || ''), body.setup);
@@ -2030,7 +2087,7 @@ async function renderTake(req, res) {
   // Any other goes into the folder that was open in the Library when it was asked for (body.folder; null: No folder).
   const like = fromRender || (typeof body.beside === 'string' && body.beside) || (body.folder === undefined && entry.changedFrom?.renderId);
   const folder = like ? await libraryFolders.folderOf(like).catch(() => null) : await libraryFolders.existing(body.folder);
-  const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio, folder }, body.runId);
+  const stream = openRenderJob({ historyId: entry.id, index: body.index, take: variation.id, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio, folder }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
   if (body.runId) sendJson(res, 200, { runId: stream.runId, count, workflowName: workflow.name });
@@ -2073,7 +2130,7 @@ async function renderTake(req, res) {
       const onSecond = releaseGpu.second ? `Rendering on ${releaseGpu.second.name}…` : ''; // the second graphics card makes this one
       promptId = await comfy.queuePrompt(base, prompt, clientId, releaseGpu.second ? { gpu_route: 'worker' } : null);
       renderedAt.set(workflow.id, Date.now());
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(folder ? { folder } : {}) }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, take: variation.id, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(folder ? { folder } : {}) }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -2094,7 +2151,7 @@ async function renderTake(req, res) {
         },
       });
       stream.signal.removeEventListener('abort', onAbort);
-      const render = await keepRender({ settings, base, entry, index: body.index, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
+      const render = await keepRender({ settings, base, entry, index: body.index, take: variation.id, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
       await store.doneRendering(promptId).catch(() => {});
       stream.send({ type: 'render', i, render, folder });
     } catch (err) {
@@ -2114,21 +2171,22 @@ async function renderTake(req, res) {
 // What ComfyUI made for one render: copied into the renders folder (pieces joined into one video), recorded on its
 // take, and ComfyUI's copy removed when Clean up is on. Shared by renders followed from the start and renders picked
 // up again after Prompt Maker restarted (adoptRenders). Returns the render it recorded.
-// The take a render is saved on. An ordinary render: the position it started from, as always. One made again
+// The take a render is saved on, by its id (`take`; without one, by the position it started from). One made again
 // from a Library picture (🎨 Render again): the take that holds that picture now, wherever it has moved to (a take
 // before it deleted, in any window). If the picture itself was deleted meanwhile, the take is the one at the
 // position it started from, when that take still has the prompt it was drawn from; otherwise its take is gone
 // (-1), and the render is thrown away, never put on a neighbour. (After a restart the prompt isn't known: the
 // position, as for an ordinary render.)
-function takeNow(e, index, { fromRender = null, wrote = null } = {}) {
+function takeNow(e, index, { fromRender = null, wrote = null, take = null } = {}) {
   const takes = e.variations || [];
-  if (!fromRender) return takes[index] ? index : -1;
+  if (!fromRender) return store.takeAt(e, { take, index });
   const at = takes.findIndex(v => (v.renders || []).some(r => r.id === fromRender));
   if (at >= 0) return at;
+  if (take != null) return store.takeAt(e, { take });
   const there = takes[index];
   return there && (wrote == null || (there.versions || []).some(x => x.text === wrote)) ? index : -1;
 }
-async function keepRender({ settings, base, entry, index, versionIndex, text, workflow, applied, parts, done, promptId, count, t0, stream, i, inputs, lined = false, folder = null, asked = null, fromRender = null, wrote = null }) {
+async function keepRender({ settings, base, entry, index, versionIndex, text, workflow, applied, parts, done, promptId, count, t0, stream, i, inputs, lined = false, folder = null, asked = null, fromRender = null, wrote = null, take = null }) {
       const outputs = comfy.outputFiles(done);
       if (!outputs.length) throw store.httpError(502, 'ComfyUI finished but saved no image, video or audio. Does the workflow end in a Save node?');
       const id = crypto.randomUUID();
@@ -2210,7 +2268,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
       };
       try {
         await store.updateHistory(entry.id, e => {
-          const at = takeNow(e, index, { fromRender, wrote });
+          const at = takeNow(e, index, { fromRender, wrote, take });
           if (at < 0) throw store.httpError(404, 'That take was deleted.');
           (e.variations[at].renders ||= []).push(render);
         });
@@ -2218,7 +2276,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         if (err.status !== 404) throw err;
         // The take was deleted while this rendered: none of it is kept, here or in ComfyUI.
         await store.removeRenderFiles([render]);
-        await forgetInComfy(settings, { promptIds: [promptId], copies, inputs, rest: await store.listHistory() });
+        await forgetInComfy(settings, { promptIds: [promptId], copies, inputs, rest: await store.everyEntry() });
         throw store.httpError(404, 'That take was deleted, so its render was thrown away.');
       }
       if (folder) await libraryFolders.move([render.id], folder).catch(err => console.warn(`Couldn't put a render in its folder: ${err.message}`));
@@ -2240,15 +2298,15 @@ async function adoptRenders(settings) {
 async function adoptRender(settings, promptId, rec) {
   const base = rec.comfyUrl || settings.comfyUrl;
   const entry = await store.getHistory(rec.historyId || '');
-  const at = entry ? takeNow(entry, rec.index, { fromRender: rec.fromRender || null }) : -1;
+  const at = entry ? takeNow(entry, rec.index, { fromRender: rec.fromRender || null, take: rec.take ?? null }) : -1;
   const variation = entry?.variations?.[at];
   const known = (await comfy.history(base, promptId).catch(() => null)) || (await comfy.queuePosition(base, promptId).catch(() => -1)) >= 0;
   if (!variation || !known) {
-    if (!variation && known) await forgetInComfy(settings, { promptIds: [promptId], copies: [], inputs: rec.inputs || [], rest: await store.listHistory() }).catch(() => {});
+    if (!variation && known) await forgetInComfy(settings, { promptIds: [promptId], copies: [], inputs: rec.inputs || [], rest: await store.everyEntry() }).catch(() => {});
     return store.doneRendering(promptId);
   }
   const versionIndex = variation.versions[rec.versionIndex] ? rec.versionIndex : variation.versions.length - 1;
-  const stream = openRenderJob({ historyId: entry.id, index: at, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: rec.applied?.size || entry.aspectRatio, folder: rec.folder || null });
+  const stream = openRenderJob({ historyId: entry.id, index: at, take: variation.id, versionIndex, count: 1, workflowId: rec.workflowId, workflowName: rec.workflowName, theme: entry.theme || '', modelName: rec.modelName || entry.modelName, modelId: rec.modelId || entry.modelId, aspectRatio: rec.applied?.size || entry.aspectRatio, folder: rec.folder || null });
   stream.send({ type: 'start', runId: stream.runId, count: 1, workflowName: rec.workflowName });
   const onAbort = () => comfy.cancel(base, promptId);
   stream.signal.addEventListener('abort', onAbort, { once: true });
@@ -2258,7 +2316,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: at, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
+    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
     stream.send({ type: 'render', i: 0, render, folder: rec.folder || null });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
@@ -2963,8 +3021,9 @@ async function route(req, res) {
       const body = await readBody(req);
       const entry = await store.updateHistory(id, e => {
         if (typeof body.favorite === 'boolean') e.favorite = body.favorite;
-        if (typeof body.text === 'string' && e.variations[body.index]) {
-          const v = e.variations[body.index];
+        if (typeof body.text === 'string') {
+          const v = e.variations[store.takeAt(e, body)];
+          if (!v) throw store.httpError(404, 'This prompt was deleted meanwhile, in another window. Bring it back from Recently deleted first.');
           const text = body.text.trim();
           const source = v.versions[body.versionIndex] || v.versions.at(-1);
           if (text && text !== v.versions.at(-1).text) v.versions.push({ text, instruction: '(manual edit)', createdAt: new Date().toISOString(), llmModel: source.llmModel, llmName: source.llmName });
@@ -2972,9 +3031,31 @@ async function route(req, res) {
       });
       return sendJson(res, 200, await store.withPresentFiles(entry));
     }
-    if (m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => deleteTake(id)));
+    if (m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(async () => (!aside() || !(await store.getHistory(id)) ? deleteTake(id) : { ok: true, ...await putAside(id) })));
   }
-  if ((match = p.match(/^\/api\/history\/([\w-]+)\/takes\/(\d+)$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => deleteOneTake(match[1], Number(match[2]))));
+  if ((match = p.match(/^\/api\/history\/([\w-]+)\/takes\/(\d+)$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(async () => {
+    const entry = await store.getHistory(match[1]), take = Number(url.searchParams.get('take')) || null, index = entry ? store.takeAt(entry, { take, index: Number(match[2]) }) : -1;
+    if (index < 0) return { ok: true, entry, gone: true };
+    return aside() ? { ok: true, ...await putAside(match[1], { take, index }) } : deleteOneTake(match[1], entry.variations[index].id);
+  }));
+  // 🗑 Recently deleted: what is in it, bringing one back, and deleting for good.
+  if (p === '/api/deleted' && m === 'GET') {
+    const all = await store.listHistory();
+    return sendJson(res, 200, { days: 30, items: (await store.listDeleted()).filter(t => !t.going && (t.entry || t.folder)).map(t => aboutDeleted(t, all)) }); // (another kind: put there by a newer version)
+  }
+  // Into Recently deleted: { entry }, with { take, index, was } for one take or { render } for one render. (Its own
+  // address, so a page that promises it can come back never reaches a delete that is for good.)
+  if (p === '/api/deleted' && m === 'POST') {
+    const { entry, take = null, index = null, was = null, render = null } = await readBody(req);
+    if (!aside()) throw store.httpError(409, 'Nothing was deleted: the DoD wipe was switched on in another window, so a delete is for good now. Reload this page, then delete again.');
+    const there = await store.getHistory(String(entry));
+    if (!render && (!there || ((take ?? index) != null && store.takeAt(there, { take, index, was }) < 0))) return sendJson(res, 200, { ok: true, gone: true, entry: there && await store.withPresentFiles(there) }); // (deleted already, in another window)
+    return sendJson(res, 200, { ok: true, ...await putAside(String(entry), { take, index, was, render }) });
+  }
+  if ((match = p.match(/^\/api\/deleted\/([\w-]+)$/))) {
+    if (m === 'POST') { const back = await store.bringBack(match[1]); return sendJson(res, 200, { ...back, entry: back.entry && await store.withPresentFiles(back.entry) }); }
+    if (m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => purge(match[1])));
+  }
 
   // ---- ComfyUI (optional renders) ----
   if (p === '/api/comfy/status' && m === 'GET') {
@@ -3218,7 +3299,7 @@ async function route(req, res) {
   if (p === '/api/render' && m === 'POST') return renderTake(req, res);
   if (p === '/api/renders' && m === 'GET') {
     return sendJson(res, 200, [...renderJobs.values()].filter(j => !j.done).map(j => ({
-      runId: j.runId, historyId: j.historyId, index: j.index, versionIndex: j.versionIndex, count: j.count,
+      runId: j.runId, historyId: j.historyId, index: j.index, take: j.take ?? null, versionIndex: j.versionIndex, count: j.count,
       workflowId: j.workflowId, workflowName: j.workflowName, theme: j.theme, modelName: j.modelName, modelId: j.modelId,
       aspectRatio: j.aspectRatio, startedAt: j.startedAt, folder: j.folder || null, ...j.now,
       ...(url.searchParams.has('previews') ? { preview: j.previews.get(j.now.i)?.src || null } : {}),
@@ -3268,6 +3349,7 @@ async function route(req, res) {
     })));
   }
   if ((match = p.match(/^\/api\/history\/([\w-]+)\/renders\/([\w-]+)$/)) && m === 'DELETE') {
+    if (aside()) return sendJson(res, 200, (({ entry, ...more }) => ({ ...entry, ...more }))(await putAside(match[1], { render: match[2] })));
     return sendJson(res, 200, await store.withWipeReport(async () => store.withPresentFiles(await deleteOneRender(match[1], match[2]))));
   }
   // ❓ Help: the guide and the README (its "What's new"), as the Help page shows them, and the guide's pictures.
@@ -3312,11 +3394,14 @@ async function route(req, res) {
 const moved = await store.init();
 if (moved.length) console.log(`Moved your data out of the app folder into ${store.DATA_DIR}: ${moved.join(', ')}`);
 const swept = await store.sweepOrphans().catch(err => (console.warn(`Couldn't tidy the data folder: ${err.message}`), 0));
-voice.sweepClips((await store.listHistory().catch(() => [])).map(e => e.line?.file).filter(Boolean)).catch(() => {});
+const every = await store.allKnown().catch(() => null);
+if (every) voice.sweepClips(every.map(e => e.line?.file).filter(Boolean)).catch(() => {});
 if (swept) console.log(`Removed ${swept} file${swept === 1 ? '' : 's'} no History entry uses anymore.`);
 const leftovers = await sweepComfyLeftovers().catch(err => (console.warn(`Couldn't tidy ComfyUI's input folder: ${err.message}`), 0));
 if (leftovers) console.log(`Removed ${leftovers} file${leftovers === 1 ? '' : 's'} Prompt Maker had put in ComfyUI's input folder that nothing uses anymore.`);
 await wf.initWorkflows();
+purgeOld();
+setInterval(purgeOld, 12 * 60 * 60 * 1000).unref(); // (Recently deleted: what has been there for a month)
 if ((await store.getWindowPrefs().catch(() => null))?.scrub) watchWindow(); // a 🗑 Delete everything whose window was still open when Prompt Maker stopped
 
 const server = http.createServer(async (req, res) => {

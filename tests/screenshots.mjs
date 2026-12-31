@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -166,7 +166,7 @@ const steps = {
     await open(`${DEMO}/#gallery`);
     await pictures(210);
     await js(`document.querySelector('#reelFilterToggle[aria-expanded="false"]')?.click(); 1`);
-    for (const id of ['krea2-raw', 'ltx-2-3']) await js(`document.querySelector('#reelModels [data-model="${id}"]').click(); 1`); // two models picked
+    for (const i of [0, 1]) await js(`document.querySelectorAll('#reelModels [data-model]:not([data-model=""])')[${i}].click(); 1`); // two models picked
     await js(`document.querySelectorAll('#reelGrid .rtile')[2].click(); document.querySelector('#lbClose').click(); document.activeElement.blur(); 1`);
     await sleep(1800); await shot('gallery');
   },
@@ -293,6 +293,25 @@ const steps = {
     await js(`document.activeElement?.blur(); 1`);
     await shot('earlier-versions');
     await js(`document.querySelector('.earlier .icon-btn').click(); 1`);
+  },
+  // Recently deleted: three pictures, one idea with several and a folder, through the app's own delete; all brought back afterwards.
+  async ['recently-deleted']() {
+    const call = (path, method = 'GET', body) => fetch(DEMO + path, { method, headers: { 'content-type': 'application/json', Origin: DEMO }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(r => r.json());
+    const cards = (await call('/api/history')).filter(e => e.variations.some(v => v.renders?.length)), pick = cards.filter(e => e.variations[0].renders?.length).slice(4, 7);
+    try {
+      const folder = await call('/api/library-folders', 'POST', { name: 'Perfume ad' });
+      await call('/api/library-folders/move', 'POST', { folderId: folder.id, renderIds: cards.slice(8, 12).flatMap(e => e.variations.flatMap(v => (v.renders || []).map(r => r.id))) });
+      await call(`/api/library-folders/${folder.id}`, 'DELETE');
+      for (const e of pick) await call(`/api/history/${e.id}/renders/${e.variations[0].renders[0].id}`, 'DELETE');
+      await open(`${DEMO}/#gallery`);
+      await sleep(1500);
+      await js(`document.querySelector('#reelDeleted').click(); 1`);
+      await sleep(2000);
+      await js(`for (const b of document.querySelectorAll('#recentlyDeleted .earlier-card b')) if (b.closest('[data-kind=render]')) { b.textContent = 'Picture'; b.title = ''; } for (const p of document.querySelectorAll('#recentlyDeleted .earlier-card p')) p.remove(); document.activeElement?.blur(); 1`); // (no words of a prompt)
+      await shot('recently-deleted');
+    } finally {
+      for (const t of (await call('/api/deleted')).items) await (t.kind === 'folder' ? call(`/api/deleted/${t.id}`, 'DELETE') : call(`/api/deleted/${t.id}`, 'POST'));
+    }
   },
   async ratings() {
     await open(`${DEMO}/#gallery`);

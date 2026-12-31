@@ -310,7 +310,7 @@ body.narrow main { padding: 20px; }
   #reelKinds { order: 2; }
   #reelKinds button { min-height: 30px; }
   .automation-editor { padding: 20px; }
-  .toast { top: auto; bottom: 18px; max-width: calc(100vw - 32px); }
+  .toast { inset: calc(var(--topbar-h, 60px) + 8px) 16px auto; max-width: none; translate: none; } /* (at the top: the button you press next is at the bottom) */
 }
 @media (max-width: 390px) { .studio-breadcrumb { display: none; } .create-heading .btn-new { max-width: 86px; white-space: normal; } .stage-tabs { gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { .studio-sidebar { transition: none; } }
@@ -631,3 +631,13 @@ dialog#workflowHelp { width: min(600px, calc(100vw - 24px)); }
   body:not(.narrow) .stage-head { position: sticky; top: calc(var(--stage-tabs-h, 44px) - 1px); z-index: 6; margin-top: -8px; padding-block: 8px; background: var(--ink); border-bottom: 1px solid var(--line); }
   body:not(.narrow) .stage-head .shared-render-body { max-height: 42vh; overflow-y: auto; }
 }
+
+/* Beside the form there is room for one line of tools: By model is in the order list too, and the bin says its name on hover. */
+@media (max-width: 1700px) {
+  .reel:not(.in-gallery):not(.full) :is(#reelSortModel, #reelDeleted .lbl) { display: none; }
+  .reel:not(.in-gallery):not(.full) .reel-find { flex-basis: 110px; min-width: 110px; }
+  .reel:not(.in-gallery):not(.full) #reelSort { width: auto; max-width: 128px; }
+}
+/* The whole size has to be readable: 1024×1024, not 1024×102. */
+@media (max-width: 1500px) { .director #resolution { font-size: 13px; letter-spacing: -.01em; padding-left: 10px; padding-right: 26px; } }
+@media (max-width: 480px) { .director #resolution { font-size: 12px; padding: 0 22px 0 9px; } .director-steps .task-choices { gap: 4px; } .director-steps .task-choice { font-size: 8.5px; letter-spacing: -.02em; padding-inline: 0; } }

@@ -105,7 +105,7 @@ export function createLibraryFolders(ctx) {
     else if (button.hasAttribute('data-new-folder')) startEditor('new');
     else if (button.hasAttribute('data-rename')) startEditor('rename');
     else if (button.hasAttribute('data-delete')) confirmClick(button, 'Sure? Pictures stay in Library', async () => {
-      try { await api(`/api/library-folders/${open}`, { method: 'DELETE' }); editor = null; await reload(); setOpen('all'); toast('Folder deleted. Its pictures are still in the Library.'); } catch (err) { fail(err); }
+      try { const { kept } = await api(`/api/library-folders/${open}`, { method: 'DELETE' }); editor = null; await reload(); setOpen('all'); toast(kept ? 'Folder deleted. Its pictures are still in the Library, and Recently deleted can bring it back.' : 'Folder deleted. Its pictures are still in the Library.'); } catch (err) { fail(err); }
     });
     else if (button.dataset.folder) { editor = null; setOpen(button.dataset.folder); }
   });
@@ -136,6 +136,7 @@ export function createLibraryFolders(ctx) {
     load: reload,
     into: goesInto,
     name: folderName,
+    open: setOpen,
     // Something just made went into this folder (the server says so): it shows there at once.
     placed: (id, folder) => { if (!folder && goesInto()) reload().then(() => ctx.redraw(), () => {}); if (folder && !data.items[id]) { data.items[id] = folder; signature = ''; } },
     matches: item => open === 'all' || (data.items[item.render.id] || 'none') === open,

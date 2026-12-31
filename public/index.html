@@ -573,6 +573,7 @@
                 <button type="button" class="chip-btn" id="reelSortModel" aria-pressed="false" title="Group renders by model, A to Z. Click again to restore the previous order.">Sort by model</button>
                 <button type="button" id="reelFilterToggle" class="btn small" aria-expanded="false" aria-controls="reelFilterOptions">Filters</button>
                 <button type="button" id="reelFilterClear" class="chip-btn" hidden>Clear filters</button>
+                <button type="button" id="reelDeleted" class="btn small" title="Recently deleted: what you deleted in the last 30 days, to bring it back" aria-label="Recently deleted">🗑<span class="lbl"> Recently deleted</span></button>
                 <div id="reelModels" class="filter-chips reel-models" role="group" aria-label="Models to show: pick one or more" hidden></div>
                 <div id="reelFilterOptions" class="reel-filter-options">
                 <button type="button" id="reelSession" class="chip-btn" aria-pressed="false" title="Only renders made since Prompt Maker last started">This session</button>
@@ -602,7 +603,7 @@
               <p id="reelEmpty" class="reel-empty">Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.</p>
               <div id="reelGrid" class="reel-grid"></div>
               <div id="reelMore" class="reel-more" aria-hidden="true"></div>
-              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelAgain" class="btn small" title="Draw them again, each the way it was made, with a new seed. You can change the settings first">🎨 Render again</button><select id="reelSelMove" class="pick-move" aria-label="Move the selected to a folder" hidden></select><button type="button" id="reelSelDownload" class="btn small" title="Saves copies on this device">⬇ Download</button><button type="button" id="reelSelSave" class="btn small" title="Saves them as separate files in a folder you choose" hidden>📁 Save to…</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
+              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelAgain" class="btn small" title="Draw them again, each the way it was made, with a new seed. You can change the settings first">🎨 Render again</button><select id="reelSelMove" class="pick-move" aria-label="Move the selected to a folder" hidden></select><button type="button" id="reelSelDownload" class="btn small" title="Saves copies on this device">⬇ Download</button><button type="button" id="reelSelSave" class="btn small" title="Saves them as separate files in a folder you choose" hidden>📁 Save to…</button><button type="button" id="reelSelDelete" class="btn small danger" title="Moves them to Recently deleted, to bring back for up to 30 days. With the DoD wipe on they are deleted for good">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
             </div>
             <div id="reelGrip" class="reel-grip" role="separator" aria-orientation="horizontal" aria-label="Drag to make the box taller or shorter" tabindex="0" title="Drag to make it taller or shorter"><span></span></div>
           </section>
@@ -624,12 +625,13 @@
         </div>
         <div id="historyFilters" class="filter-chips" role="group" aria-label="Filter by model"></div>
         <button type="button" id="historyFav" class="chip-btn" aria-pressed="false">Bookmarks</button>
+        <button type="button" id="historyDeleted" class="btn small" title="What you deleted in the last 30 days, to bring it back">🗑 Recently deleted</button>
         <label class="sort-control">Order <select id="historySort" aria-label="Saved prompt order"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
         <button type="button" id="historySelectNone" class="btn small" hidden>Select none</button>
         <button type="button" id="historySelectAll" class="btn small" title="Pick every card shown (Ctrl+A), to delete them">Select all</button>
       </div>
       <div id="historyList" class="history-grid"></div>
-      <div id="historySel" class="pick-bar fixed" role="toolbar" aria-label="Selected prompts" hidden><b id="historySelCount"></b><button type="button" id="historySelDelete" class="btn small danger" title="Deletes them for good: their prompts, images and renders, here and in ComfyUI. You get 8 seconds to undo">🗑 Delete</button><button type="button" id="historySelClear" class="btn small" title="Let go of the selection (Esc)">✕</button></div>
+      <div id="historySel" class="pick-bar fixed" role="toolbar" aria-label="Selected prompts" hidden><b id="historySelCount"></b><button type="button" id="historySelDelete" class="btn small danger" title="Moves them to Recently deleted, with their pictures and renders, to bring back for up to 30 days. With the DoD wipe on they are deleted for good">🗑 Delete</button><button type="button" id="historySelClear" class="btn small" title="Let go of the selection (Esc)">✕</button></div>
     </section>
 
     <!-- ================= GALLERY ================= -->
@@ -1391,7 +1393,7 @@
   <dialog id="deleteDlg" class="modal cloud-dialog" aria-labelledby="deleteDlgTitle" data-not-assistant>
     <form method="dialog" class="modal-body">
       <h2 id="deleteDlgTitle">🗑 Delete this card?</h2>
-      <p>Everything about this card goes: its prompts, its picture, motion video and spoken line, and every render, here and in ComfyUI.</p>
+      <p id="ddWhat">Everything about this card goes: its prompts, its picture, motion video and spoken line, and every render, here and in ComfyUI.</p>
       <p class="muted small">You still get a few seconds to change your mind, with ↶ Undo on the card.</p>
       <label class="check-row"><input type="checkbox" id="ddQuiet"> <span>Don't show this again</span></label>
       <div class="row cloud-dialog-acts">

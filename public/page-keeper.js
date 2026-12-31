@@ -371,10 +371,19 @@ export function pageKeeper({ kind, api, bytes = 0, most = 200, inPlace = false, 
 }
 
 // ---------- 🕘 Earlier versions ----------
-const clock = at => {
+export const clock = at => {
   const then = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
   const time = then.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return days === 0 ? `Today, ${time}` : days === 1 ? `Yesterday, ${time}` : `${then.toLocaleDateString([], { day: 'numeric', month: 'long' })}, ${time}`;
+};
+// The second click does it.
+export const sure = (btn, words, work) => {
+  if (btn.dataset.sure) return work();
+  const usual = btn.textContent;
+  btn.dataset.sure = '1';
+  btn.textContent = words;
+  setTimeout(() => { delete btn.dataset.sure; btn.textContent = usual; }, 4000);
+  return undefined;
 };
 // one: what a page is called ('sketch'). paint(canvas, page): its small picture. pages(), page(): those there are,
 // and the open one. back(page, deleted): shows it again. say(page): words under the picture (its name, for a scene).
@@ -388,13 +397,6 @@ export function earlierVersions({ button, kind, one, api, toast, paint, pages, p
     <div class="earlier-foot"><button type="button" class="btn small" data-all>Delete all of these for good</button></div>`;
   document.body.append(dialog);
   dialog.querySelector('.icon-btn').onclick = () => dialog.close();
-  const sure = (btn, words, work) => { // the second click does it
-    if (btn.dataset.sure) return work();
-    const usual = btn.textContent;
-    btn.dataset.sure = '1';
-    btn.textContent = words;
-    setTimeout(() => { delete btn.dataset.sure; btn.textContent = usual; }, 4000);
-  };
   let turn = 0, shown = [], listed = '';
   async function show() {
     const now = ++turn, lists = Object.fromEntries([...dialog.querySelectorAll('[data-list]')].map(el => [el.dataset.list, el]));
