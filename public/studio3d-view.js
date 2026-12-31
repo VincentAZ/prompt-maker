@@ -2,17 +2,37 @@ import * as T from './vendor/three/three.module.min.js';
 import { TransformControls } from './vendor/three/TransformControls.js';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { buildItem, buildPerson, place, release } from './studio3d-models.js';
-import { cameraFrom, dots, moveDot, paintPoses } from './studio3d-people.js';
+import { cameraFrom, dots, boneHit, jointHit, jointRings, poseDrag, paintPoses } from './studio3d-people.js';
 import { boundsOf, PROPS } from './studio3d-props.js';
 import { newScene } from './studio3d-data.js';
-import { FRAMES } from './pose-figure.js';
+import { FRAMES, PARTS } from './pose-figure.js';
 
 const hanging = new Set(PROPS.filter(p => p.up).map(p => p.id));
 const Y = new T.Vector3(0, 1, 0);
 const clearance = .055; // how close a zoom can come to the first surface
 const { clamp, degToRad } = T.MathUtils;
 const bounded = v => v.toArray().map(n => clamp(n, -1000, 1000));
-const turnStep = 15;
+const turnStep = 15, moveStep = .25;
+export function snappedMove(delta, basis) {
+  if (basis) delta.applyQuaternion(basis.clone().invert());
+  for (const axis of ['x', 'y', 'z']) delta[axis] = Math.round(delta[axis] / moveStep) * moveStep;
+  return basis ? delta.applyQuaternion(basis) : delta;
+}
+
+// Trace from the bottom centre. Ignore the selection itself, people, walls
+// and the undersides of shelves (the library meshes are double-sided).
+export function surfaceUnder(model, others) {
+  const bounds = new T.Box3().setFromObject(model, true);
+  const start = bounds.getCenter(new T.Vector3()).setY(bounds.min.y + .001);
+  if (start.y <= 0) return 0;
+  const down = new T.Raycaster(start, new T.Vector3(0, -1, 0), 0, start.y);
+  const hit = down.intersectObjects(others.filter(m => !m.userData.person && m !== model), true)
+    .find(h => faceNormal(h).y > .85);
+  return hit?.point.y ?? 0;
+}
+function faceNormal(hit) {
+  return hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+}
 
 // Models use YXZ, so changing Y alone always turns around the room's upright
 // axis, even on a tilted object. Keep long drags inside the saved angle limits.
@@ -77,7 +97,25 @@ export function besideFace(prop, point, normal) {
   return { position: bounded(p), turn };
 }
 
-export function createView(canvas, { pick, begin, finish, beginCamera, finishCamera, update, choosePart, guides, preview }) {
+export function transformTogether(starts, items, origin, pivot, axis = 'XYZ', basis = new T.Quaternion()) {
+  const turn = pivot.quaternion.clone().multiply(basis.clone().invert());
+  const scale = pivot.scale.toArray().map(n => Number.isFinite(n) ? Math.max(.0005, n) : 1);
+  items.forEach((item, i) => {
+    const start = starts[i];
+    const offset = new T.Vector3(...start.position).sub(origin)
+      .applyQuaternion(basis.clone().invert()).multiply(new T.Vector3(...scale)).applyQuaternion(pivot.quaternion);
+    item.position = bounded(offset.add(pivot.position));
+    if (Math.abs(turn.w) > 1 - 1e-12) item.rotation = [...start.rotation];
+    else {
+      const turns = new T.Euler(...start.rotation.map(degToRad), 'YXZ');
+      const q = new T.Quaternion().setFromEuler(turns).premultiply(turn);
+      item.rotation = turns.setFromQuaternion(q).toArray().slice(0, 3).map(T.MathUtils.radToDeg);
+    }
+    item.scale = start.scale.map((n, k) => clamp(n * scale[item.body ? 'XYZ'.indexOf(axis[0]) : k], .01, 20));
+  });
+}
+
+export function createView(canvas, { imports, trace, snapping, pick, begin, finish, cancel, beginCamera, finishCamera, update, choosePart, guides, hover, preview }) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!context || context.isContextLost()) throw new Error('3D is unavailable. Check that graphics acceleration is on in your browser.');
   const renderer = new T.WebGLRenderer({ canvas, context });
@@ -98,57 +136,132 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   let page, orbit, slide, tool, restoring = false, frame = 0;
 
   const cam = () => cameraFrom(camera, canvas.width, canvas.height);
-  let posing, part = 'rWrist';
+  let posing, lit, part = 'rWrist';
   function posePicture(exporting = false) {
-    const people = paintPoses(preview, page.items, models, cam());
+    const people = paintPoses(preview, visible, models, cam());
     if (exporting && !people.some(p => p.seen)) throw new Error('No one is in the picture. Pick a person and choose Frame it.');
     return preview;
   }
+  let ids = [], visible = [], selectable = [];
+  function screenBox(id) {
+    const box = new T.Box3().setFromObject(models.get(id)), rect = new T.Box2();
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      const p = new T.Vector3(x, y, z).project(camera);
+      if (Math.abs(p.z) <= 1) rect.expandByPoint(new T.Vector2((1 + p.x) * canvas.width / 2, (1 - p.y) * canvas.height / 2));
+    }
+    return rect;
+  }
   function overlays() {
-    guides.hidden = !posing;
-    if (!posing) return;
+    guides.hidden = !posing && !slide?.box && ids.length < 2 && tool !== 'select';
+    if (guides.hidden) return;
     guides.width = canvas.width;
     guides.height = canvas.height;
-    const ctx = guides.getContext('2d'), radius = 5.5 * canvas.width / Math.max(canvas.getBoundingClientRect().width, 1);
-    for (const dot of dots(posing, models.get(posing.id), cam())) {
+    const ctx = guides.getContext('2d'), unit = canvas.width / Math.max(canvas.getBoundingClientRect().width, 1), radius = 5.5 * unit;
+    if (!posing) {
+      const rect = (b, fill) => {
+        if (b.isEmpty()) return;
+        const size = b.getSize(new T.Vector2());
+        ctx.beginPath();
+        ctx.rect(b.min.x, b.min.y, size.x, size.y);
+        if (fill) { ctx.fillStyle = '#1674c326'; ctx.fill(); }
+        ctx.lineWidth = unit * 2.5;
+        ctx.strokeStyle = '#ffffffc0';
+        ctx.stroke();
+        ctx.lineWidth = unit * 1.5;
+        ctx.strokeStyle = '#1168b0';
+        ctx.stroke();
+      };
+      for (const id of ids) rect(screenBox(id), false);
+      if (slide?.box) rect(slide.box, true);
+      return;
+    }
+    const { dots: joints, rings } = handlesAt(unit);
+    for (const ring of rings) {
+      const hot = lit?.axis === ring.axis;
+      ctx.beginPath();
+      ctx.moveTo(...ring.points[0]);
+      for (const point of ring.points.slice(1)) ctx.lineTo(...point);
+      ctx.lineWidth = unit * (hot ? 6 : 3.5);
+      ctx.strokeStyle = '#ffffffc9';
+      ctx.stroke();
+      ctx.lineWidth = unit * (hot ? 4 : 2);
+      ctx.strokeStyle = ['#d6455a', '#29833d', '#346ed1'][ring.axis];
+      ctx.stroke();
+    }
+    if (lit?.end) {
+      const current = joints.find(d => d.part === lit.part);
+      if (current && !slide?.moved) {
+        ctx.beginPath();
+        ctx.moveTo(current.spot[0], current.spot[1]);
+        ctx.lineTo(lit.end[0], lit.end[1]);
+        ctx.strokeStyle = '#ffca39bc';
+        ctx.lineWidth = 10 * unit;
+        ctx.stroke();
+      }
+    }
+    // Draw the highlighted dot last so even overlapping joints agree with the press.
+    const hot = d => lit?.part === d.part && lit.axis === undefined;
+    joints.sort((a, b) => Number(hot(a)) - Number(hot(b)));
+    for (const dot of joints) {
       const active = dot.part === part;
       ctx.beginPath();
-      ctx.arc(dot.spot[0], dot.spot[1], radius * (active ? 1.45 : 1), 0, Math.PI * 2);
-      ctx.fillStyle = active ? '#ffb138' : '#1674c3';
+      ctx.arc(dot.spot[0], dot.spot[1], radius * (hot(dot) ? 1.65 : active ? 1.4 : 1), 0, Math.PI * 2);
+      ctx.fillStyle = hot(dot) ? '#ffda54' : active ? '#ff9925' : '#1674c3';
       ctx.fill();
       ctx.lineWidth = radius * .28;
-      ctx.strokeStyle = 'white';
+      ctx.strokeStyle = hot(dot) ? '#4c3200' : 'white';
       ctx.stroke();
     }
   }
+  function handlesAt(unit) {
+    const model = models.get(posing.id), camera = cam();
+    const joints = dots(posing, model, camera);
+    const spot = joints.find(d => d.part === part)?.spot;
+    return { dots: joints, rings: jointRings(posing.body, model, camera, part, spot, unit) };
+  }
+  function highlight(hit, e) {
+    const changed = lit?.part !== hit?.part || lit?.axis !== hit?.axis || lit?.name !== hit?.name;
+    lit = hit;
+    hover.hidden = !hit;
+    canvas.style.cursor = hit ? 'grab' : '';
+    if (hit) {
+      const r = canvas.getBoundingClientRect();
+      hover.textContent = PARTS[hit.part].name + (hit.name ? ' · ' + hit.name : '');
+      const x = hit.spot[0] * r.width / canvas.width, y = hit.spot[1] * r.height / canvas.height;
+      const gap = hit.part === part ? 46 : 16;
+      hover.style.left = clamp(x - hover.offsetWidth / 2, 0, r.width - hover.offsetWidth) + 'px';
+      hover.style.top = (y < gap + hover.offsetHeight ? y + gap : y - gap - hover.offsetHeight) + 'px';
+    }
+    if (changed) redraw();
+  }
   function poseAt(e) {
-    const r = canvas.getBoundingClientRect();
-    const model = models.get(posing.id);
-    const x = (e.clientX - r.left) * canvas.width / r.width, y = (e.clientY - r.top) * canvas.height / r.height;
-    const distance = d => Math.hypot(d.spot[0] - x, d.spot[1] - y);
-    const dot = dots(posing, model, cam()).reverse().sort((a, b) => distance(a) - distance(b))[0];
-    if (!dot || distance(dot) > 13 * canvas.width / r.width) return false;
-    part = dot.part;
+    const r = canvas.getBoundingClientRect(), unit = canvas.width / r.width;
+    const { dots, rings } = handlesAt(unit);
+    const x = (e.clientX - r.left) * unit, y = (e.clientY - r.top) * unit;
+    const hit = jointHit(dots, rings, x, y, unit) || boneHit(dots, x, y, unit);
+    highlight(hit, e);
+    if (e.type !== 'pointerdown') return;
+    if (!hit) return e.shiftKey && startPan(e);
+    const pickOnly = hit.part !== part;
+    part = hit.part;
     choosePart(part);
-    begin();
-    slide = { pointer: e.pointerId, item: posing, body: posing.body, part, spot: dot.spot, x: e.clientX, y: e.clientY };
+    slide = { pointer: e.pointerId, item: posing, body: posing.body, hit, pickOnly, x: e.clientX, y: e.clientY };
     orbit.enabled = false;
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
     redraw();
-    return true;
   }
+  function leave() { if (lit) highlight(null); }
   function nudge(dx, dy) {
     const model = models.get(posing.id);
     const dot = dots(posing, model, cam()).find(d => d.part === part);
-    if (!dot) return;
-    const [x, y, depth] = dot.spot;
-    posing.body = moveDot(posing.body, model, cam(), part, [x + dx, y + dy, depth]);
+    if (dot) posing.body = poseDrag(posing.body, model, cam(), dot, dx, dy, 1);
   }
 
   // One frame per change, none while idle. An export gets a fresh frame in the same turn as readback.
   function draw() {
     frame = 0;
+    trace();
     // The opaque pose canvas covers the scene. Skip its shadow pass and editing aids until Scene is visible.
     if (!preview.hidden) {
       guides.hidden = true;
@@ -161,13 +274,13 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   function redraw() { frame ||= requestAnimationFrame(draw); }
   function sync(item) {
     let model = models.get(item.id);
-    const key = JSON.stringify([item.prop, item.colour, item.body]);
+    const key = JSON.stringify([item.prop, item.model, item.colour, item.body]);
     if (model?.userData.key !== key) {
       if (model?.userData.person && item.body) {
         place(buildPerson(item.body, item.colour, model), item);
       } else {
         if (model) release(model);
-        model = buildItem(item);
+        model = item.model ? place(imports.build(item), item) : buildItem(item);
         scene.add(model);
         models.set(item.id, model);
       }
@@ -190,20 +303,23 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     page.camera.from = from.toArray();
     page.camera.target = orbit.target.toArray();
   }
-  function show(next) {
+  function show(next, tree) {
     page = next;
-    const [w, h] = FRAMES[page.frame];
+    const shown = tree.order.filter(r => !r.hidden && r.item.kind !== 'group');
+    visible = shown.map(r => r.item);
+    selectable = shown.filter(r => !r.locked).map(r => r.item);
+    const [w, h] = page.frame === 'photo' ? page.photoSize : FRAMES[page.frame];
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
     canvas.parentElement.style.setProperty('--ratio', w / h);
     camera.aspect = w / h;
     camera.fov = page.camera.fov;
     showZoom();
     showCamera();
-    for (const [id, model] of models) if (!page.items.some(i => i.id === id)) {
+    for (const [id, model] of models) if (!visible.some(i => i.id === id)) {
       release(model);
       models.delete(id);
     }
-    page.items.forEach(sync);
+    visible.forEach(sync);
   }
   function showZoom() {
     camera.zoom = page.camera.zoom ?? 1;
@@ -325,9 +441,6 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   function ground(e, height) {
     return aim(e).intersectPlane(new T.Plane(Y, -height), new T.Vector3());
   }
-  function faceNormal(hit) {
-    return hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
-  }
   function supportHeight([x, , z], height) {
     if (height <= 0) return 0;
     // A side hit can be a cup on a table. Look down from the adjacent
@@ -369,7 +482,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     for (let row = 0; row < 10; row++) for (let i = 0; i <= 2 * columns; i++) {
       const x = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
       const spot = centre.clone().addScaledVector(right, x * spacing).addScaledVector(back, row * .65);
-      if (page.items.every(item => Math.hypot(item.position[0] - spot.x, item.position[2] - spot.z) > spacing * .8)) return bounded(spot);
+      if (visible.every(item => Math.hypot(item.position[0] - spot.x, item.position[2] - spot.z) > spacing * .8)) return bounded(spot);
     }
     return bounded(centre);
   }
@@ -379,44 +492,74 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   scene.add(helper);
   handles.enabled = false;
   handles.addEventListener('change', redraw);
+  // A temporary handle at the shared centre leaves the saved transforms in world space.
+  const pivot = new T.Group();
+  scene.add(pivot);
+  const targets = () => page.items.filter(i => ids.includes(i.id));
+  function centre() {
+    pivot.position.set(0, 0, 0);
+    for (const item of targets()) pivot.position.add(new T.Vector3(...item.position));
+    pivot.position.divideScalar(ids.length);
+    if (handles.space === 'local') pivot.quaternion.copy(models.get(ids[0]).quaternion);
+    else pivot.quaternion.identity();
+    pivot.scale.setScalar(1);
+    pivot.updateMatrixWorld();
+  }
+  let gesture;
   handles.addEventListener('mouseDown', () => {
     orbit.enabled = false;
+    canvas.focus({ preventScroll: true });
     begin();
+    gesture = { items: structuredClone(targets()), origin: handles.object.position.clone(), basis: handles.object.quaternion.clone() };
   });
   handles.addEventListener('objectChange', () => {
-    const model = handles.object, item = page.items.find(i => i.id === model.userData.id);
-    if (handles.mode === 'scale') {
-      const sizes = model.scale.toArray().map(n => Number.isFinite(n) ? clamp(n, .01, 20) : 1);
-      if (item.kind === 'person') sizes.fill(sizes['XYZ'.indexOf(handles.axis[0])]);
-      item.scale = sizes;
-    } else if (handles.mode === 'rotate') {
-      item.rotation = model.rotation.toArray().slice(0, 3).map(T.MathUtils.radToDeg);
-    } else item.position = bounded(model.position);
-    place(model, item);
+    const model = handles.object;
+    if (handles.mode === 'translate' && gesture.snap) {
+      const delta = model.position.clone().sub(gesture.origin);
+      model.position.copy(gesture.origin).add(snappedMove(delta, handles.space === 'local' ? gesture.basis : null));
+    }
+    if (model === pivot) {
+      transformTogether(gesture.items, targets(), gesture.origin, pivot, handles.axis, gesture.basis);
+      targets().forEach(sync);
+    } else {
+      const item = targets()[0];
+      if (handles.mode === 'scale') {
+        const sizes = model.scale.toArray().map(n => Number.isFinite(n) ? clamp(n, .01, 20) : 1);
+        if (item.body) sizes.fill(sizes['XYZ'.indexOf(handles.axis[0])]);
+        item.scale = sizes;
+      } else if (handles.mode === 'rotate') {
+        item.rotation = model.rotation.toArray().slice(0, 3).map(T.MathUtils.radToDeg);
+      } else item.position = bounded(model.position);
+      place(model, item);
+    }
     update();
   });
   handles.addEventListener('mouseUp', () => {
     orbit.enabled = true;
-    finish();
+    if (gesture) finish();
+    gesture = null;
   });
-  function select(id, mode, chosenPart) {
+  function select(next, mode, chosenPart, space) {
+    ids = next;
     tool = mode;
     canvas.dataset.tool = mode;
-    posing = mode === 'pose' && page.items.find(i => i.id === id && i.body);
+    leave();
+    posing = mode === 'pose' && targets()[0];
     part = chosenPart;
-    if (posing || mode === 'view' || mode === 'slide') mode = '';
-    handles.enabled = Boolean(mode && models.has(id));
+    handles.enabled = Boolean(ids.length && ['translate', 'rotate', 'scale'].includes(mode));
     if (handles.enabled) {
       handles.setSize(mode === 'rotate' ? 1.1 : .85);
       handles.setMode(mode);
-      handles.attach(models.get(id));
+      handles.setSpace(mode === 'scale' ? 'local' : space);
+      if (ids.length > 1) centre();
+      handles.attach(ids.length > 1 ? pivot : models.get(ids[0]));
     } else handles.detach();
     redraw();
   }
 
-  function frameItem(id) {
+  function frameItem(selection) {
     const bounds = new T.Box3();
-    if (id) bounds.setFromObject(models.get(id), true);
+    if (selection) for (const key of selection) bounds.expandByObject(models.get(key), true);
     else {
       for (const model of models.values()) bounds.expandByObject(model, true);
       if (bounds.isEmpty()) {
@@ -432,7 +575,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     target.y = Math.max(.03, target.y);
     // Fit all eight corners in the current lens, including the nearer corners of a deep object.
     const inverse = new T.Matrix4().lookAt(offset, new T.Vector3(), Y).transpose();
-    const halfHeight = id ? slope() : Math.tan(degToRad(camera.fov / 2));
+    const halfHeight = selection ? slope() : Math.tan(degToRad(camera.fov / 2));
     let distance = .15;
     for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
       for (const z of [bounds.min.z, bounds.max.z]) {
@@ -485,21 +628,36 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   // Handles get first pick. Leave the entire picture to OrbitControls in Turn view.
   function down(e) {
     if (handles.dragging || !e.isPrimary || slide || (e.button !== 0 && tool !== 'slide')) return;
-    if (tool === 'slide' || (e.shiftKey && tool !== 'rotate')) return startPan(e);
-    if (tool === 'view') return;
+    if (tool === 'slide') return startPan(e);
+    if (tool === 'view') return e.shiftKey && startPan(e);
     if (posing) return poseAt(e);
-    const hit = hits(e)[0];
-    if (!hit) return;
-    const item = page.items.find(i => i.id === hit.object.parent.userData.id);
-    pick(item.id);
-    begin();
+    aim(e);
+    const hit = ray.intersectObjects(selectable.map(item => models.get(item.id)), true)[0], add = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (!hit && tool !== 'select') return e.shiftKey && startPan(e);
     orbit.enabled = false;
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
-    if (tool === 'rotate') {
-      slide = { pointer: e.pointerId, item, facing: item.rotation[1], x: e.clientX };
+    const press = { pointer: e.pointerId, x: e.clientX, y: e.clientY, add };
+    if (!hit) {
+      slide = { ...press, box: new T.Box2() };
       return;
     }
+    const item = page.items.find(i => i.id === hit.object.parent.userData.id);
+    if (tool === 'select') {
+      slide = { ...press, tap: item.id };
+      return;
+    }
+    if (!ids.includes(item.id) && !add) pick([item.id]);
+    const start = () => {
+      if (!ids.includes(item.id)) pick([...ids, item.id]);
+      begin();
+      slide.items = structuredClone(targets());
+      slide.origin = new T.Vector3();
+      for (const i of slide.items) slide.origin.add(new T.Vector3(...i.position));
+      slide.origin.divideScalar(slide.items.length);
+    };
+    slide = { ...press, item, start };
+    if (tool === 'rotate' || tool === 'scale') return;
     // Slide from the base, preserving the initial grab offset. Seen almost
     // edge-on, a floor allows sideways movement only. A wall still allows height.
     const base = new T.Vector3(...item.position);
@@ -510,18 +668,28 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
       const depth = -hit.point.clone().applyMatrix4(camera.matrixWorldInverse).z;
       const step = 2 * depth * slope() / r.height;
       const right = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
-      slide = { pointer: e.pointerId, item, base, x: e.clientX, sideways: right.multiplyScalar(step) };
+      Object.assign(slide, { base, sideways: right.multiplyScalar(step) });
     } else {
       let normal = hung ? new T.Vector3(0, 0, 1).applyAxisAngle(Y, degToRad(item.rotation[1])) : Y;
       if (hung && Math.abs(facing.dot(normal)) < shallow) normal = facing;
       const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal, base);
       const anchor = base.project(camera);
-      slide = { pointer: e.pointerId, item, plane,
+      slide = { ...slide, plane,
         dx: r.left + (anchor.x + 1) * r.width / 2 - e.clientX, dy: r.top + (1 - anchor.y) * r.height / 2 - e.clientY };
     }
   }
   function move(e) {
-    if (handles.dragging && tool === 'rotate') handles.setRotationSnap(e.shiftKey ? degToRad(turnStep) : null);
+    const snap = snapping() !== (e.ctrlKey || e.metaKey);
+    const snapTurn = snap || e.shiftKey;
+    if (gesture) {
+      gesture.snap = snap;
+      handles.setRotationSnap(snapTurn ? degToRad(turnStep) : null);
+    }
+    if (posing && !slide) {
+      if (!e.buttons) poseAt(e);
+      else leave();
+      return;
+    }
     if (slide?.pointer !== e.pointerId) return;
     const { item } = slide;
     if (slide.pan) {
@@ -529,36 +697,98 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
       showCamera();
       return;
     }
-    if (slide.facing !== undefined) {
-      item.rotation[1] = facingAfter(slide.facing, e.clientX - slide.x, e.shiftKey);
-      sync(item);
-      update();
+    if (slide.tap) {
+      if (Math.hypot(e.clientX - slide.x, e.clientY - slide.y) >= 4) slide.moved = true;
       return;
     }
-    if (slide.part) {
-      const [x, y, depth] = slide.spot, ratio = canvas.width / canvas.getBoundingClientRect().width;
-      item.body = moveDot(slide.body, models.get(item.id), cam(), slide.part,
-        [x + (e.clientX - slide.x) * ratio, y + (e.clientY - slide.y) * ratio, depth]);
+    if (slide.box || slide.start) {
+      if (Math.hypot(e.clientX - slide.x, e.clientY - slide.y) < 4 && !slide.moved) return;
+      slide.moved = true;
+      if (slide.box) {
+        const r = canvas.getBoundingClientRect();
+        const point = (x, y) => new T.Vector2((x - r.left) * canvas.width / r.width, (y - r.top) * canvas.height / r.height);
+        slide.box.setFromPoints([point(slide.x, slide.y), point(e.clientX, e.clientY)]);
+        return redraw();
+      }
+      if (!slide.items) slide.start();
+      if (tool === 'rotate' || tool === 'scale') {
+        const dx = e.clientX - slide.x;
+        const angle = facingAfter(0, dx, snapTurn), scale = tool === 'scale' ? 2 ** clamp(dx / 100, -11, 11) : 1;
+        targets().forEach((target, i) => {
+          const initial = slide.items[i];
+          const offset = new T.Vector3(...initial.position).sub(slide.origin);
+          if (tool === 'rotate') {
+            target.rotation[1] = facingAfter(initial.rotation[1], dx, snapTurn);
+            offset.applyAxisAngle(Y, degToRad(angle));
+          } else target.scale = initial.scale.map(n => clamp(n * scale, .01, 20));
+          target.position = bounded(offset.multiplyScalar(scale).add(slide.origin));
+          sync(target);
+        });
+        if (ids.length > 1) centre();
+        return update();
+      }
+    }
+    if (slide.hit) {
+      const dx = e.clientX - slide.x, dy = e.clientY - slide.y;
+      if (slide.pickOnly || (!slide.moved && Math.hypot(dx, dy) < 4)) return;
+      if (!slide.moved) {
+        begin();
+        slide.moved = true;
+      }
+      highlight(slide.hit, e);
+      item.body = poseDrag(slide.body, models.get(item.id), cam(), slide.hit, dx, dy,
+        canvas.width / canvas.getBoundingClientRect().width);
       sync(item);
+      update();
       return;
     }
     const p = slide.sideways
       ? slide.base.clone().addScaledVector(slide.sideways, e.clientX - slide.x)
       : aim({ clientX: e.clientX + slide.dx, clientY: e.clientY + slide.dy }).intersectPlane(slide.plane, new T.Vector3());
     if (!p || p.distanceTo(orbit.target) > 100) return;
-    item.position = bounded(p);
-    sync(item);
+    const delta = p.sub(new T.Vector3(...slide.items.find(i => i.id === item.id).position));
+    if (snap) snappedMove(delta);
+    targets().forEach((target, i) => {
+      target.position = bounded(new T.Vector3(...slide.items[i].position).add(delta));
+      sync(target);
+    });
+    if (ids.length > 1) centre();
     update();
   }
   function end(e) {
     if (handles.dragging) handles.pointerUp(null);
     if (slide?.pointer !== e.pointerId) return;
-    const pan = slide.pan;
+    const done = slide;
     slide = null;
     orbit.enabled = true;
-    if (pan) finishCamera();
-    else finish();
+    if (done.tap && done.moved) return;
+    if (done.hit) leave();
+    if (done.pan) finishCamera();
+    else if (done.box) {
+      const found = done.moved ? selectable.filter(i => done.box.intersectsBox(screenBox(i.id))).map(i => i.id) : [];
+      pick(done.add ? [...new Set([...ids, ...found])] : found);
+    } else if (done.tap || (done.start && !done.moved)) {
+      const id = done.tap || done.item.id;
+      if (done.tap || done.add) pick([...ids, id], id);
+      else pick([id]);
+    } else finish();
   }
+  function abort() {
+    if (!slide && !gesture && orbit.state === -1) return false;
+    slide = gesture = null;
+    leave();
+    if (handles.dragging) handles.pointerUp(null);
+    orbit.enabled = true;
+    orbit.state = -1;
+    cancel();
+    redraw();
+    return true;
+  }
+  function interrupted(e) {
+    if (slide?.pointer === e.pointerId || gesture || orbit.state !== -1) abort();
+  }
+  canvas.addEventListener('pointerleave', leave);
+  canvas.addEventListener('pointercancel', interrupted);
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('lostpointercapture', end);
@@ -589,11 +819,14 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   orbit.addEventListener('end', finishCamera);
 
   return {
-    show, showCamera, showZoom, drop, vacantPlace, sync, select, frameItem, nudge, redraw, navigate,
+    recentre() { if (ids.length > 1 && handles.enabled) centre(); },
+    showLight() { lighting(); redraw(); },
+    abort, show, showCamera, showZoom, drop, vacantPlace, sync, select, frameItem, nudge, redraw, navigate,
     thumbnails(entries) {
       for (const [item, tile] of entries) thumbnail(item, tile);
       if (preview.hidden) renderer.render(scene, camera);
     },
+    support(id) { return surfaceUnder(models.get(id), [...models.values()].filter(m => !ids.includes(m.userData.id))); },
     bottom(id) { return new T.Box3().setFromObject(models.get(id), true).min.y; },
     picture(kind) {
       if (kind === 'pose') return posePicture(true).toDataURL();
@@ -610,6 +843,9 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     },
     dispose() {
       handles.enabled = false;
+      leave();
+      canvas.removeEventListener('pointerleave', leave);
+      canvas.removeEventListener('pointercancel', interrupted);
       canvas.removeEventListener('pointerdown', down);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('lostpointercapture', end);

@@ -975,6 +975,7 @@ async function joinVideos(items, title) {
 }
 const sketch = createSketch($('#view-sketch'), {
   api, toast, savePicture,
+  pickFromLibrary: onPick => openImagePicker('image', { onPick }),
   slots: () => pictureSlots().slice(0, 1 + $$('#extraSlots .xslot').length).map((s, i) => s.label || `Picture ${i + 1}`),
   use: async (image, ratio, slot) => {
     const model = currentModel();
@@ -997,6 +998,7 @@ const sketch = createSketch($('#view-sketch'), {
       }
       setImage({ file, ratio });
       matchImageAspect();
+      poseWords('');
     }
     showView('create', { byUser: true });
     setCreateWorkspace('create');
@@ -1009,6 +1011,20 @@ const sketch = createSketch($('#view-sketch'), {
 
 // 🧍 Pose: the figure goes to a model that follows a pose picture. The one on Create is kept when it does, else
 // Create switches to the first that does (MOSS Image Pose), so there is nothing to set up first.
+// The words the last pose put in Your idea are replaced by this one's (none: taken out, as when the box is unticked or
+// a scene or a sketch takes the pose's place): two poses in one idea pull the picture two ways. Kept across a reload,
+// as Your idea is.
+function poseWords(words) {
+  const theme = $('#theme'), now = theme.value.trim(), old = saved.get('poseWords', '');
+  const there = Boolean(old) && now.includes(old);
+  const next = there ? now.replace(old, () => words).replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',')
+    : words ? (now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words) : now;
+  if (next !== now) {
+    theme.value = next;
+    theme.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  saved.set('poseWords', words);
+}
 const pose = createPose($('#view-pose'), {
   api, toast, savePicture,
   // The people go to Sketch as simple bodies, to draw a room or a place around them.
@@ -1029,17 +1045,7 @@ const pose = createPose($('#view-pose'), {
     if (rolesFor(model).length > 1) state.imageRole = 'pose'; // (a model that only follows poses has nothing to pick)
     setImage({ file, ratio });
     matchImageAspect();
-    // The words the last pose put in Your idea are replaced by this pose's (or taken out, when the box is unticked):
-    // two poses in one idea pull the picture two ways. Kept across a reload, as Your idea is.
-    const theme = $('#theme'), now = theme.value.trim(), old = saved.get('poseWords', '');
-    const there = Boolean(old) && now.includes(old);
-    const next = there ? now.replace(old, words).replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',')
-      : words ? (now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words) : now;
-    if (next !== now) {
-      theme.value = next;
-      theme.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    saved.set('poseWords', words);
+    poseWords(words);
     showView('create', { byUser: true });
     setCreateWorkspace('create');
     setPanel($('[data-panel="create-image"]'), false, false);
@@ -1075,6 +1081,7 @@ async function useScene(image, ratio, kind) {
   }
   setImage({ file, ratio });
   matchImageAspect();
+  poseWords('');
   showView('create', { byUser: true });
   setCreateWorkspace('create');
   setPanel($('[data-panel="create-image"]'), false, false);
@@ -4124,11 +4131,12 @@ $('#motionPreview').addEventListener('error', () => {
 // kind 'video' picks a motion video instead (any video you rendered).
 const picker = { model: '', items: [], kind: 'image', slot: 0 };
 
-async function openImagePicker(kind = 'image', { slot = 0 } = {}) {
+async function openImagePicker(kind = 'image', { slot = 0, onPick = null } = {}) {
   const all = await api('/api/history').catch(() => null);
   if (all) state.history = all;
   picker.kind = kind === 'video' ? 'video' : 'image';
   picker.slot = slot;
+  picker.onPick = onPick; // (another page asked, like Sketch: it gets the picture's file)
   picker.items = galleryItems().filter(it => it.file.kind === picker.kind);
   $('#imgPickTitle').textContent = picker.kind === 'video' ? 'Pick a motion video from your Library' : 'Pick an image from your Library';
   renderImagePicker();
@@ -4160,6 +4168,13 @@ async function useRenderAsImage(it, slot = picker.slot) {
   }
 }
 
+async function usePicked(it) {
+  const { onPick } = picker;
+  if (!onPick) return useRenderAsImage(it);
+  try { onPick(await arrives(fetch(`/renders/${encodeURIComponent(it.file.file)}`).then(r => { if (!r.ok) throw new Error('it is gone'); return r.blob(); }))); }
+  catch (err) { toast(`Couldn't use that image: ${err.message}`, true); }
+}
+
 for (const id of ['#dzGallery', '#imageGallery']) $(id).addEventListener('click', () => openImagePicker('image', { slot: 0 }));
 for (const id of ['#mzGallery', '#videoGallery']) $(id).addEventListener('click', () => openImagePicker('video'));
 
@@ -4184,13 +4199,13 @@ $('#imgPickGrid').addEventListener('click', e => {
   const z = e.target.closest('.ip-zoom');
   if (z) {
     const it = picker.items[Number(z.dataset.n)];
-    return openImageView(`/renders/${encodeURIComponent(it.file.file)}`, () => { $('#imgPick').close(); useRenderAsImage(it); });
+    return openImageView(`/renders/${encodeURIComponent(it.file.file)}`, () => { $('#imgPick').close(); usePicked(it); });
   }
   const b = e.target.closest('.ip-tile');
   if (!b) return;
   $('#imgPick').close();
   const it = picker.items[Number(b.dataset.n)];
-  if (picker.kind === 'video') useRenderAsVideo(it); else useRenderAsImage(it);
+  if (picker.kind === 'video') useRenderAsVideo(it); else usePicked(it);
 });
 
 // Thumbnail size in the picker: drag the 🔍 slider; it's remembered.
@@ -11592,7 +11607,7 @@ function renderPosePicker() {
     group.innerHTML = families.map(family => `<div class="pose-family"><span>${esc(family)}</span><div class="seg">${choices.filter(c => c.family === family).map(c =>
       `<label><input type="radio" name="poseModel" class="sr-only" value="${esc(c.file)}"><span>${esc(c.size)}</span></label>`).join('')}</div></div>`).join('');
   }
-  const missing = state.comfy?.ok && state.poseMissing.get(flow.id);
+  const missing = state.comfy?.ok ? state.poseMissing.get(flow.id) : null; // (ComfyUI off: nobody knows)
   $('#poseDownloadKey').hidden = !missing?.size;
   for (const radio of $$('input', group)) {
     const c = choices.find(c => c.file === radio.value);

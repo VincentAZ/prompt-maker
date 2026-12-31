@@ -1,10 +1,12 @@
 // Shared by the scene editor and its store. Sizes are multiples of the original, positions in metres.
 import { startingBody as preset } from './pose-figure.js';
 
-export function startingBody(id) {
-  const { at, turn, hands } = preset(id);
-  return { at, turn, hands };
+// The shared rig owns optional hand/foot pins. Carry them with a pose
+// without inventing targets or including Pose-only seats and placement.
+export function sceneBody({ at, turn, hands, pins }) {
+  return pins === undefined ? { at, turn, hands } : { at, turn, hands, pins };
 }
+export const startingBody = id => sceneBody(preset(id));
 export const MAX_PAGES = 100, MAX_ITEMS = 100;
 export const MIN_ZOOM = .25, MAX_ZOOM = 12;
 export const freshItem = (id, name, prop) => ({
@@ -18,3 +20,60 @@ export const newScene = () => ({
   light: { azimuth: 35, elevation: 50, intensity: 2 },
   items: [freshItem('p1', 'Person 1')],
 });
+
+// The list owns the order. Parents are references, never transforms: moving a
+// row into or out of a group leaves the picture exactly where it was.
+export function hierarchy(items) {
+  const rows = new Map(items.map(item => [item.id, { item, children: [] }]));
+  const roots = [], order = [];
+  for (const row of rows.values()) {
+    row.parent = rows.get(row.item.parent);
+    (row.parent?.children ?? roots).push(row);
+  }
+  function visit(row) {
+    const { item, parent } = row;
+    row.depth = parent ? parent.depth + 1 : 0;
+    row.hidden = !!(item.hidden || parent?.hidden);
+    row.locked = !!(item.locked || parent?.locked);
+    row.foldedAway = !!(parent?.item.folded || parent?.foldedAway);
+    order.push(row);
+    row.children.forEach(visit);
+    row.branch = [row, ...row.children.flatMap(c => c.branch)];
+    row.available = row.branch.filter(r => r.item.kind !== 'group' && !r.hidden && !r.locked).map(r => r.item.id);
+  }
+  roots.forEach(visit);
+  return { rows, roots, order };
+}
+
+function reparent(item, parent) {
+  if (parent) item.parent = parent;
+  else delete item.parent;
+}
+
+export function moveRow(items, id, target, where) {
+  const { rows, order } = hierarchy(items);
+  const row = rows.get(id), to = rows.get(target);
+  if (!row || !to || row.branch.includes(to) || (where === 'inside' && to.item.kind !== 'group')) return;
+  const rest = order.filter(r => !row.branch.includes(r));
+  const index = where === 'before' ? rest.indexOf(to) : rest.findLastIndex(r => to.branch.includes(r)) + 1;
+  reparent(row.item, where === 'inside' ? target : to.item.parent);
+  if (where === 'inside') delete to.item.folded;
+  rest.splice(index, 0, ...row.branch);
+  items.splice(0, items.length, ...rest.map(r => r.item));
+}
+
+export function groupRows(items, ids, id, name) {
+  const { order } = hierarchy(items);
+  const members = order.filter(r => ids.includes(r.item.id));
+  const group = { id, name, kind: 'group' };
+  if (members.every(r => r.parent === members[0].parent)) reparent(group, members[0].item.parent);
+  items.splice(items.indexOf(members[0].item), 0, group);
+  for (const row of members) reparent(row.item, id);
+}
+
+export function ungroupRow(items, id) {
+  const { rows, order } = hierarchy(items), row = rows.get(id);
+  for (const child of row.children) reparent(child.item, row.item.parent);
+  items.splice(0, items.length, ...order.filter(r => r !== row).map(r => r.item));
+  return row.children.map(c => c.item.id);
+}

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { validBody, validPosebook } from '../lib/poses.js';
 import { validSketchbook } from '../lib/sketches.js';
-import { FRAMES, MOST_PEOPLE, PARTS, PART_ORDER, PRESETS, ZOOM, zoomOf, zoomedTo, addPerson, anyoneShown, bodyWords, camera, cutOff, drag, drawn, fitted, fromTurn, inRoom, inWords, limbsOf, lookFrom, markOf, marksOf, figuresOf, mirrored, moved, newPose, onPicture, putter, reach, setSlider, sliderValue, solve, startFrom, startingBody, toTurn, unputter, upgraded, withPerson, zoomedAt } from '../public/pose-figure.js';
+import { FRAMES, MOST_PEOPLE, PARTS, PART_ORDER, PRESETS, ZOOM, gripOf, held, pinned, swing, towards, turnedBy, zoomOf, zoomedTo, addPerson, anyoneShown, bodyWords, camera, cutOff, drag, drawn, fitted, fromTurn, inRoom, inWords, limbsOf, lookFrom, markOf, marksOf, figuresOf, mirrored, moved, newPose, onPicture, putter, reach, setSlider, sliderValue, solve, startFrom, startingBody, toTurn, unputter, upgraded, withPerson, zoomedAt } from '../public/pose-figure.js';
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-poses-'));
 process.env.PROMPT_MAKER_DATA = path.join(tmp, 'data');
@@ -346,6 +346,31 @@ test('the zoom bar: a step in never makes anyone smaller, a typed zoom is exact,
     page = zoomedTo(page, zoom);
     assert.equal(zoomOf(page), zoom);
   }
+});
+
+test('a swung limb follows the pointer, and only what hangs from its joint moves', () => {
+  const page = newPose('portrait'), one = page.people[0], put = putter(one.place), still = solve(one.body).at;
+  for (const around of [0, 35, 90, 180]) {
+    const cam = camera({ ...page, view: [around, 4, 1, 0, 0] });
+    for (const [part, moves] of [['lShoulder', 'lElbow lWrist'], ['rElbow', 'rWrist'], ['rHip', 'rAnkle rKnee'], ['lKnee', 'lAnkle']]) {
+      const [x, y] = onPicture(cam, put(gripOf(one.body, part))), body = swing(one, part, cam, x + 25, y - 40, towards(one, part, cam));
+      const [x2, y2] = onPicture(cam, put(gripOf(body, part))), at = solve(body).at;
+      assert(Math.hypot(x2 - x - 25, y2 - y + 40) < 5, `${part} from ${around}: under the pointer`);
+      assert.equal(Object.keys(at).filter(k => Math.hypot(...at[k].map((n, i) => n - still[k][i])) > .003).sort().join(' '), moves, `${part} from ${around}`);
+    }
+  }
+});
+test('a ring turns one joint and stops at its limits; what is kept in place stays, and is saved', () => {
+  const { body } = newPose('portrait').people[0], far = (a, b) => Math.hypot(...a.map((n, i) => n - b[i]));
+  const turned = turnedBy(body, 'lKnee', 0, 70);
+  for (const name of Object.keys(body.turn)) if (name !== 'lKnee') assert.deepEqual(turned.turn[name], body.turn[name]);
+  assert.equal(turnedBy(body, 'lKnee', 0, 500).turn.lKnee[0], 160);
+  assert(Math.abs(turnedBy(body, 'lWrist', 2, 200).turn.lWrist[2]) <= 60);
+  const kept = pinned(pinned(body, 'lWrist', true), 'rAnkle', true), before = solve(kept).at;
+  const after = solve(held(kept, turnedBy(kept, 'chest', 0, 20))).at;
+  assert(far(before.lWrist, after.lWrist) < .01 && far(before.rWrist, after.rWrist) > .03);
+  assert(validBody(kept) && !validBody({ ...kept, pins: ['head'] }) && !validBody({ ...kept, pins: [] }));
+  assert.equal(pinned(pinned(kept, 'lWrist', false), 'rAnkle', false).pins, undefined);
 });
 
 test('a pose saved before there could be several people makes the same picture', () => {

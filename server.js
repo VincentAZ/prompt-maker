@@ -30,6 +30,8 @@ import { usesPlaceAndPerson } from './public/picture-roles.js';
 import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
 import * as wf from './lib/workflows.js';
+import { modelFile, upload as uploadScene } from './lib/scene-models.js';
+import * as photo from './lib/photo.js';
 import { isMossPose, POSE_KEY, poseChoice, poseChoices, withPoseFiles } from './lib/moss-pose.js';
 import * as models from './lib/models.js';
 import * as loras from './lib/loras.js';
@@ -2347,7 +2349,7 @@ async function route(req, res) {
   const m = req.method;
   let match;
   // Your renders, pictures and videos are as private as the API: another website can't fetch them either.
-  if (/^\/(api|renders|videos|images)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (/^\/(api|renders|videos|images|sketch-pictures)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
 
   if (p === '/api/models' && m === 'GET') return sendJson(res, 200, (await store.listModels()).map(x => ({ ...x, family: loras.familyOf(x) })));
   if (p === '/api/models' && m === 'POST') {
@@ -2785,11 +2787,40 @@ async function route(req, res) {
     const file = store.videoPath(match[1]);
     return sendJson(res, 200, { exists: Boolean(file) && (await fs.access(file).then(() => true, () => false)) });
   }
-  if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, { ...await store.getSketches(), views: true }); // views: this server keeps a sketch's zoom
+  // views: this server keeps a sketch's zoom. drawing: it knows brushes, layers, the eraser, fills and pictures.
+  if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, { ...await store.getSketches(), views: true, drawing: true });
   if (p === '/api/sketches' && m === 'PUT') return sendJson(res, 200, await store.saveSketches(await readBody(req)));
-  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, await store.getPoses());
+  // A picture to put in a sketch: the raw file as the body.
+  if (p === '/api/sketches/pictures' && m === 'POST') {
+    if (Number(req.headers['content-length']) > store.MAX_SKETCH_PICTURE) throw store.httpError(413, 'That picture is too big (over 20 MB).');
+    return sendJson(res, 200, { file: await store.saveSketchPicture(req) });
+  }
+  // A photo dropped on Pose or 3D scene: what is still needed to read one, and reading it.
+  if (p === '/api/photo' && m === 'GET') {
+    const { comfyUrl } = await store.getSettings();
+    return sendJson(res, 200, photo.needs(await comfy.objectInfo(comfyUrl, { fresh: true })));
+  }
+  if (p === '/api/photo' && m === 'POST') {
+    const settings = await store.getSettings(), body = await readBody(req);
+    const [, mime, data] = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image || '')) || [];
+    if (!data) return sendJson(res, 400, { error: 'That is not a photo Prompt Maker can read. Use a JPG or a PNG.' });
+    return sendJson(res, 200, await photo.read(settings.comfyUrl, { buffer: Buffer.from(data, 'base64'), mime },
+      (promptIds, image) => forgetInComfy(settings, { promptIds, inputs: [image] })));
+  }
+  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, { ...await store.getPoses(), pins: true }); // pins: this server keeps which hands and feet stay still
   if (p === '/api/poses' && m === 'PUT') return sendJson(res, 200, await store.savePoses(await readBody(req)));
-  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...await store.getScenes(), views: true }); // views: this server keeps a scene's zoom
+  if (p === '/api/scene-models' || p.startsWith('/api/scene-models/')) {
+    if (req.headers['x-scene-model'] !== '1' || req.headers.origin === 'null' ||
+        (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) return sendJson(res, 403, { error: 'Forbidden' });
+    if (p === '/api/scene-models' && m === 'POST') {
+      const { book, files } = await uploadScene(req);
+      return sendJson(res, 200, await store.saveScenes(book, files));
+    }
+    const file = m === 'GET' && await modelFile(store.SCENE_MODELS_DIR, p.slice('/api/scene-models/'.length));
+    return file ? serveFile(req, res, file, { ...PRIVATE, 'Content-Type': 'model/gltf-binary',
+      'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }) : sendJson(res, 404, { error: 'Model not found.' });
+  }
+  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...await store.getScenes(), views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);
@@ -3185,6 +3216,10 @@ async function route(req, res) {
     return file ? serveFile(req, res, file, PRIVATE) : sendJson(res, 404, { error: 'Not found' });
   }
 
+  if (p.startsWith('/sketch-pictures/') && m === 'GET') {
+    const file = store.sketchPicturePath(decodeURIComponent(p.slice('/sketch-pictures/'.length)));
+    return file ? serveFile(req, res, file, { ...PRIVATE, 'X-Content-Type-Options': 'nosniff' }) : sendJson(res, 404, { error: 'Not found' });
+  }
   if (p.startsWith('/videos/') && m === 'GET') {
     const file = store.videoPath(decodeURIComponent(p.slice('/videos/'.length)));
     return file ? serveFile(req, res, file, PRIVATE) : sendJson(res, 404, { error: 'Not found' });

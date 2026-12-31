@@ -159,6 +159,11 @@ export function buildItem(item) {
 
 export function release(group) {
   group.removeFromParent();
+  if (group.userData.imported) {
+    // The import cache owns the shared materials and geometry.
+    for (const mesh of group.children) if (mesh.isInstancedMesh) mesh.dispose();
+    return;
+  }
   const materials = new Set();
   group.traverse(child => {
     child.geometry?.dispose();

@@ -1,0 +1,9 @@
+/* Dropping a photo on Sketch, Pose or 3D scene (from-photo.js). */
+.view:has(> .photo-drop) { position: relative; }
+.photo-drop { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; border: 3px dashed var(--hot); border-radius: 14px; background: color-mix(in srgb, var(--panel) 82%, transparent); pointer-events: none; }
+.photo-drop[hidden] { display: none; }
+.photo-drop b { position: sticky; top: 40vh; padding: 14px 22px; border-radius: 12px; background: var(--hot); color: var(--panel); font-size: 17px; }
+.photo-setup { width: min(440px, 92vw); padding: 22px; }
+.photo-setup h2 { margin: 0 0 8px; }
+.photo-setup progress { width: 100%; height: 8px; accent-color: var(--hot); }
+.photo-setup .sk-row { justify-content: flex-end; margin-top: 14px; }

@@ -2,9 +2,9 @@
 #view-studio3d .page-head { justify-content: space-between; margin: 0; }
 #view-studio3d .page-head p { margin: 2px 0 0; }
 #view-studio3d h2 { color: var(--text); font-size: 15px; letter-spacing: -.2px; margin: 0; }
-#view-studio3d :is(select, input) { min-width: 0; padding: 7px; font-size: 13px; }
-#view-studio3d select { width: auto; max-width: 100%; padding-right: 26px; }
-.sc-work { display: grid; grid-template-columns: 222px minmax(0, 1fr) 268px; gap: 14px; }
+#view-studio3d :is(select, input:not([data-insp-field])) { min-width: 0; padding: 7px; font-size: 13px; }
+#view-studio3d .sc-work select, #view-studio3d select { width: auto; max-width: 100%; padding-right: 32px; }
+.sc-work { display: grid; grid-template-columns: 222px minmax(0, 1fr) 284px; gap: 14px; }
 .sc-side { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .sc-side .btn { padding: 7px; white-space: normal; overflow-wrap: anywhere; }
 #scList, #scLibrary { display: grid; gap: 5px; }
@@ -19,22 +19,23 @@
 .sc-scenes { margin-bottom: 12px; font-size: 13px; }
 #view-studio3d #scPages, #scTitle { width: 150px; }
 #scStarters { margin-left: auto; }
-.sc-tools { padding: 0 12px 10px; }
+.sc-tools { padding: 0 12px 10px; column-gap: 5px; }
 .sc-tools [data-sc-tool=view] { margin-left: auto; }
-#scZoom { flex: 1 1 360px; justify-content: flex-end; }
+#scZoom { flex: 1 1 320px; justify-content: flex-end; }
 #scZoom input[type=range] { flex-basis: 80px; min-width: 80px; padding: 0; }
 #scZoom input[type=number] { width: 68px; padding: 6px 4px 6px 8px; }
 #scFacing button { flex: 1; min-height: 36px; padding-inline: 4px; white-space: nowrap; }
 #scProperties { display: grid; gap: 12px; }
 .sc-pair { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 10px; }
 #scProperties label { font-size: 12px; color: var(--muted); }
-#scProperties input { width: 100%; height: 34px; display: block; margin-top: 3px; }
+#scProperties .sc-pair input { width: 100%; height: 34px; display: block; margin-top: 3px; }
 #scColour { cursor: pointer; }
-.sc-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 7px; }
-.sc-axes + .sc-axes { margin-top: 9px; }
-#scProperties #scHeight { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: var(--text); font-size: 13px; font-weight: 600; }
-#scProperties #scHeight input { width: 84px; margin: 0; }
-.sc-axes strong { grid-column: 1/-1; font-weight: 600; }
+#scProperties, .sc-side .insp, .sc-side .insp section { min-width: 0; }
+#scAxes .insp-row { grid-template-columns: 1fr 24px; gap: 2px; }
+#scAxes .insp-fields { grid-area: 2 / 1 / 3 / -1; }
+#scAxes .insp-label { font-weight: 600; }
+.sc-side .insp-box { height: 32px; }
+#scSun, #scSliders { margin-top: 8px; }
 #scLibrary, #scList { overflow-y: auto; padding: 3px; align-content: start; }
 #scLibrary button { display: flex; flex-direction: column; gap: 4px; text-align: center; font-size: 12px; padding: 4px; }
 #scLibrary canvas { width: 100%; height: auto; border-radius: 5px; pointer-events: none; }
@@ -48,7 +49,6 @@
 #scPerson { display: grid; gap: 8px; }
 #view-studio3d #scPerson select { width: 100%; display: block; margin-top: 3px; }
 #scParts p, .sc-side p { font-size: 12px; color: var(--muted); margin: 0; }
-#scSliders label { display: block; margin-top: 7px; }
 .sc-work { --board: clamp(540px, 100dvh - 270px, 1160px); }
 .sc-work .sk-board { height: var(--board); min-width: 0; }
 .sc-work .sk-mat { min-height: 0; }
@@ -58,10 +58,8 @@
 .sc-side { min-width: 0; max-height: var(--board); overflow: auto; }
 .sc-side > * { flex-shrink: 0; }
 .sc-side summary { cursor: pointer; color: var(--muted); }
-#scLight label { display: grid; margin-top: 8px; }
-#scLight input { width: 100%; }
 #scLibrary { flex: 1 1 0; min-height: 110px; }
-#scList { flex: 0 1 auto; max-height: calc((var(--board) - 190px) / 2); min-height: 44px; }
+#scList { flex: 0 1 auto; max-height: calc((var(--board) - 225px) / 2); min-height: 44px; }
 #scLost { padding: 16px; background: var(--panel); }
 @container (max-width: 1050px) {
   .sc-work { grid-template-columns: 190px minmax(0, 1fr) 242px; gap: 9px; }
@@ -91,3 +89,31 @@
   #view-studio3d .page-head .btn { padding: 9px; font-size: 13px; }
   .sc-work .sk-bar { min-height: 0; padding: 7px; }
 }
+/* app.css gives text inputs more padding than an axis field can fit. */
+#view-studio3d .insp-box input { padding: 0 3px; border: 0; background: none; font: inherit; box-shadow: none; }
+#scAxes .insp-box:focus-within i { display: none; }
+#scAxes .insp-box i { padding-right: 3px; }
+#view-studio3d #scFrame { padding-right: 30px; }
+.sc-organise { gap: 4px; }
+.sc-organise .btn { font-size: 12px; padding: 5px; flex: auto; }
+.sc-entry { display: flex; gap: 1px; align-items: center; border-radius: 5px; }
+#scList .sc-entry button { flex: none; min-width: 22px; min-height: 32px; padding: 2px; justify-content: center; font-size: 13px; }
+#scList .sc-entry :is(input, button[data-item]) { min-width: 0; flex: 1; }
+#scList .sc-entry button[data-item] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px; font-size: 12px; }
+.sc-grip { background: transparent; color: var(--muted); border: 0; cursor: grab; touch-action: none; }
+.sc-entry[data-drop=before] { box-shadow: 0 -3px var(--hot); }
+.sc-entry[data-drop=after] { box-shadow: 0 3px var(--hot); }
+.sc-entry[data-drop=inside] { outline: 2px solid var(--hot); }
+#scCount { align-self: center; }
+#scCanvas[data-tool=select] { cursor: crosshair; }
+@media (pointer: coarse) {
+  #scList .sc-entry button { min-height: 36px; min-width: 28px; }
+}
+#view-studio3d #scSpace { font-size: 12px; padding-block: 6px; }
+#scHover { position: absolute; pointer-events: none; max-width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); font-size: 12px; font-weight: 600; border-radius: 6px; padding: 4px 8px; box-shadow: 0 2px 8px #0002; }
+#scTrace { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .34; pointer-events: none; }
+#scTraceBox { white-space: nowrap; cursor: pointer; }
+#scTip { flex: 1 1 195px; }
+#scPins { margin: 0; padding: 6px 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#scPins legend { padding: 0; font-weight: 600; }
+#scPins label { display: flex; align-items: center; gap: 4px; cursor: pointer; }

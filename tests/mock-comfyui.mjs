@@ -268,6 +268,12 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     send(clientId, { type: 'executing', data: { node: '9', prompt_id: id } });
     // MP4TEST (with an mp4 to give): the render is a little video, as a video workflow would make.
     const video = mp4 && text.includes('MP4TEST');
+    if (photo && text.includes('RTDETR_detect')) { // reading a photo: its answers are texts
+      await sleep(photo.wait || 0);
+      history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['4']], outputs: { 4: { text: [photo.things] }, 8: { text: ['40.5'] }, ...(prompt[12] && { 12: { text: [photo.people] } }) }, status: { status_str: 'success', completed: true, messages: [] } };
+      running = null;
+      return;
+    }
     const made = `mock_${id.slice(0, 6)}.${video ? 'mp4' : 'png'}`;
     if (outputDir || root) fs.writeFileSync(path.join(outputDir || path.join(root, 'output'), made), video ? mp4 : png);
     history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['9']], outputs: { 9: { [video ? 'videos' : 'images']: [{ filename: made, subfolder: '', type: 'output' }] } }, status: { status_str: 'success', completed: true, messages: [] } };
@@ -284,6 +290,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     { id: 'image', name: 'z_image_turbo_bf16.safetensors', role: 'main', device: 'cuda:0', bytes: 4 * 2 ** 30 },
     { id: 'encoder', name: 'qwen_3_4b.safetensors', role: 'text', device: 'cuda:0', bytes: 2 ** 30 },
   ];
+  let photo = null;
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
@@ -301,12 +308,18 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     if (p === '/free' && req.method === 'POST') return json(200, {});
     if (p === '/system_stats' && healthFailed) return json(500, 'Internal Server Error');
     if (p === '/system_stats') return json(200, { system: { comfyui_version: '0.38.0-mock' }, devices: [{ name: 'cuda:0 Mock GPU : cudaMallocAsync', vram_total: 8 * 2 ** 30, vram_free: 6 * 2 ** 30 }] });
+    if (p === '/object_info/LoadImage') return json(200, { LoadImage: { input: { required: { image: ['COMBO', { options: root ? filesIn(path.join(root, 'input')) : [] }] } } } });
     if (p === '/object_info') {
       const info = structuredClone(OBJECT_INFO);
       if (root) info.CheckpointLoaderSimple.input.required.ckpt_name[0].push(...filesIn(path.join(root, 'models', 'checkpoints')));
       info.LoraLoaderModelOnly.input.required.lora_name[0] = lorasNow();
       if (root && parts) for (const [type, input, folder] of [['UNETLoader', 'unet_name', 'diffusion_models'], ['CLIPLoader', 'clip_name', 'text_encoders'], ['VAELoader', 'vae_name', 'vae']]) {
         info[type] = { ...info[type], input: { required: { ...info[type]?.input?.required, [input]: [filesIn(path.join(root, 'models', folder))] } } };
+      }
+      if (photo) {
+        for (const node of ['LoadImage', 'PreviewAny', 'RTDETR_detect', 'SAM3DBody_Predict', 'MoGeInference', 'MoGeGeometryToFOV']) info[node] ||= {};
+        info.UNETLoader = { ...info.UNETLoader, input: { required: { ...info.UNETLoader?.input?.required, unet_name: [[...(info.UNETLoader?.input?.required?.unet_name?.[0] || []), ...(photo.ready ? ['rt_detr_v4-x-hgnet_fp16.safetensors'] : [])]] } } };
+        for (const [node, input, file] of [['SAM3DBody_Loader', 'model_file', 'sam_3d_body_dinov3_bf16.safetensors'], ['LoadMoGeModel', 'model_name', 'moge_2_vitl_normal_fp16.safetensors']]) info[node] = { input: { required: { [input]: ['COMBO', { options: photo.ready ? [file] : [] }] } } };
       }
       return json(200, info);
     }
@@ -445,6 +458,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
   });
 
   return {
+    setPhoto(value) { photo = value; }, // { ready: its model files are here, things, people: the texts it answers }
     prompts,
     uploads,
     history,

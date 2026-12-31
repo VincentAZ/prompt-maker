@@ -86,6 +86,128 @@
   .sk-bar .sk-row { margin-left: 0; }
 }
 
+/* ---------- the Sketch page itself. What is above is shared with Pose and 3D scene. ---------- */
+.sk-desk { display: grid; grid-template-columns: 46px minmax(0, 1fr) 248px; gap: 12px; align-items: start; }
+.sk-desk button { touch-action: manipulation; }
+.sk-strip { display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.sk-strip > div { display: grid; gap: 1px; }
+.sk-strip > div + div { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.sk-strip button { display: grid; place-items: center; width: 36px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); }
+.sk-strip button:hover { background: var(--panel-3); }
+.sk-strip button[aria-pressed=true] { background: var(--hot); color: var(--on-hot); }
+.sk-strip [data-tool] { touch-action: none; }
+.sk-desk svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#view-sketch .sk-board { overflow: visible; }
+#view-sketch .sk-mat { flex: none; min-height: 0; height: clamp(360px, 100dvh - 290px, 1064px); }
+#view-sketch #skPaper { width: min(1344px, calc(100cqw - 24px), calc((100cqh - 24px) * var(--ratio))); }
+.sk-options { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 7px 10px; font-size: 12px; color: var(--muted); }
+#skOptions { flex: 1; gap: 6px 10px; }
+#view-sketch .sk-board .btn.small { padding: 6px 10px; min-height: 33px; }
+#view-sketch #skDelete { color: var(--danger); }
+.sk-steps { gap: 4px; flex-wrap: nowrap; align-self: flex-start; }
+#view-sketch .sk-board .btn.sk-icon { padding: 5px 7px; }
+#view-sketch .sk-options [hidden], .sk-desk [hidden] { display: none; }
+.sk-slide { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#view-sketch .sk-slide input[type=range] { width: 76px; min-width: 60px; margin: 0; padding: 0; }
+#view-sketch .sk-slide input[type=number] { width: 45px; min-height: 0; padding: 5px 2px 5px 7px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sk-pair { display: flex; }
+.sk-pair .btn:first-child { border-radius: 7px 0 0 7px; }
+.sk-pair .btn:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+#view-sketch .btn[aria-pressed=true] { color: var(--hot); border-color: var(--hot); background: color-mix(in srgb, var(--hot) 10%, var(--panel)); position: relative; }
+.sk-pop { position: relative; }
+.sk-pop > summary { list-style: none; cursor: pointer; }
+.sk-pop > summary::-webkit-details-marker { display: none; }
+.sk-pop > summary::after { content: "▾"; font-size: 10px; }
+.sk-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: max-content; padding: 10px; display: grid; gap: 8px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); }
+.sk-menu .sk-row { gap: 4px; flex-wrap: nowrap; }
+.sk-menu p { margin: 2px 0 -4px; }
+#view-sketch .sk-bottom { min-height: 0; padding: 8px 14px; }
+#view-sketch .sk-zoom { padding: 0 14px 10px; }
+
+#skGrid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#skGrid path { fill: none; stroke: #2581f3; stroke-opacity: .32; }
+#skSelection { inset: 0; outline: 0; box-shadow: none; }
+#skSelection b { position: absolute; outline: 1.5px dashed #2581f3; box-shadow: 0 0 0 1.5px #ffffffb0; }
+#skSelection i, #skSelection i:first-child, #skSelection i:last-child { width: 13px; height: 13px; }
+#skSelection i.turn { background: #fff; border: 0; width: 20px; height: 20px; }
+#skSelection i.turn::after { content: "↻"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 14px/1 var(--sans, sans-serif); color: #1472de; }
+#skBox { position: absolute; pointer-events: none; border: 1px solid #2581f3; background: #2581f31f; }
+#skCursor { position: absolute; pointer-events: none; aspect-ratio: 1; border-radius: 50%; border: 1px solid #fff; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #0006; transform: translate(-50%, -50%); }
+#skCursor.marker { border-radius: 2px; aspect-ratio: 3; transform: translate(-50%, -50%) rotate(-45deg); }
+#skCursor.drop { width: 46px; border: 4px solid #fff; transform: translate(-50%, -130%); }
+#skWorking { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 7px 14px; border-radius: 99px; background: var(--panel); color: var(--text); font-size: 13px; white-space: nowrap; box-shadow: 0 2px 12px #0005; }
+#skWorking::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--hot); border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+
+.sk-panels { display: grid; gap: 8px; min-width: 0; font-size: 12px; }
+.sk-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); min-width: 0; }
+.sk-panel > summary { padding: 9px 12px; cursor: pointer; font-size: 13px; font-weight: 550; }
+.sk-panel > div { display: grid; gap: 9px; padding: 0 12px 12px; min-width: 0; }
+.sk-panel p { margin: 0; color: var(--muted); }
+.sk-panel > p { padding: 0 12px 12px; }
+.sk-panel .sk-people { margin: 0; }
+.sk-panel label { display: inline-flex; align-items: center; gap: 6px; }
+.sk-panel .sk-row { gap: 6px; }
+#view-sketch .sk-panel .btn.small { padding: 5px 9px; font-size: 12px; }
+#view-sketch .sk-panel select { font-size: 12px; padding-block: 5px; max-width: 150px; }
+#skLayers .sk-slide input[type=range] { flex: 1; }
+.sk-pad { position: relative; height: 128px; border-radius: 8px; cursor: crosshair; touch-action: none; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
+.sk-pad i { position: absolute; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 2px #000c; transform: translate(-50%, -50%); pointer-events: none; }
+input.sk-hue.sk-hue { width: 100%; height: 10px; margin: 3px 0; padding: 0; background: linear-gradient(to right, red, #ff0, lime, cyan, blue, magenta, red); }
+.sk-code.sk-row { flex-wrap: nowrap; }
+.sk-now { width: 32px; height: 32px; flex: none; border-radius: 8px; box-shadow: inset 0 0 0 1px #8886; }
+#view-sketch .sk-code input[type=text] { min-width: 0; padding: 6px 9px; font: 13px var(--mono); }
+#view-sketch .sk-inks { margin: 0; justify-content: flex-start; flex-wrap: wrap; gap: 5px; }
+#view-sketch .sk-inks button, #view-sketch .sk-inks input[type=color] { width: 29px; height: 29px; padding: 0; border: 3px solid var(--panel); border-radius: 50%; background: var(--swatch); box-shadow: 0 0 0 1px var(--line-2); }
+#view-sketch .sk-inks input[type=color] { border-radius: 8px; border-width: 1px; }
+#view-sketch .sk-inks button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--text); }
+#view-sketch .sk-used button { width: 22px; height: 22px; border-width: 2px; }
+.sk-layers { display: grid; gap: 4px; max-height: 264px; margin: 0; padding: 2px; overflow: auto; list-style: none; }
+.sk-layer { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); min-width: 0; }
+.sk-layer.picked { border-color: var(--hot); background: color-mix(in srgb, var(--hot) 12%, var(--panel)); }
+.sk-layer.off canvas, .sk-layer.off .sk-name span { opacity: .45; }
+.sk-layer.dragged { position: relative; z-index: 2; box-shadow: 0 4px 14px #0005; }
+.sk-layer button { flex: none; display: grid; place-items: center; width: 28px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.sk-layer .sk-grip { width: 20px; cursor: grab; touch-action: none; }
+.sk-layer .sk-grip svg { stroke-width: 2.6; }
+.sk-layer .sk-name { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text); text-align: left; }
+.sk-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-name canvas { max-width: 38px; max-height: 32px; flex: none; box-shadow: 0 0 0 1px #0003; }
+.sk-layer .sk-lock[aria-pressed=true], .sk-layer .sk-eye[aria-pressed=true] { color: var(--text); }
+#skPhoto { width: min(440px, 92vw); padding: 22px; }
+#skPhoto[open] { display: grid; gap: 14px; }
+#skPhoto h2 { font-size: 17px; }
+#skPhotoSeen { justify-self: center; max-width: 100%; max-height: 32vh; border-radius: 8px; }
+.sk-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sk-ways .btn { flex-direction: column; gap: 3px; padding: 12px; white-space: normal; }
+.sk-ways small { color: var(--muted); font-size: 12px; font-weight: 400; }
+#skPhoto > .sk-row { justify-content: flex-end; }
+@container (max-width: 980px) { .sk-desk { grid-template-columns: 46px minmax(0, 1fr) 214px; gap: 8px; } }
+/* Room for two lines, so that the paper stays where it is when a mark is picked. */
+@container (max-width: 1240px) {
+  .sk-options { min-height: 88px; align-items: flex-start; }
+  #view-sketch .sk-mat { height: clamp(360px, 100dvh - 330px, 1064px); }
+}
+@container (max-width: 720px) {
+  .sk-desk { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  .sk-desk .sk-board { order: 0; }
+  .sk-strip { order: 1; position: sticky; bottom: 6px; z-index: 15; flex-direction: row; overflow-x: auto; scrollbar-width: none; box-shadow: 0 2px 12px #0004; }
+  .sk-strip > div { display: flex; }
+  .sk-strip > div + div { margin: 0 0 0 4px; padding: 0 0 0 4px; border: 0; border-left: 1px solid var(--line); }
+  .sk-strip button { width: 38px; height: 42px; flex: none; }
+  .sk-strip::after { content: ""; position: sticky; right: -4px; flex: none; width: 26px; margin: -4px -4px -4px -26px; background: linear-gradient(to right, transparent, var(--panel)); pointer-events: none; } /* there is more to the right */
+  .sk-strip [data-tool] { touch-action: pan-x; }
+  .sk-panels { order: 2; }
+  #view-sketch .sk-mat { height: min(520px, 100vw, 62dvh); }
+  #view-sketch #skPaper { width: min(calc(100cqw - 12px), calc((100cqh - 12px) * var(--ratio))); }
+  .sk-options { padding: 7px; min-height: 124px; }
+  #view-sketch .sk-slide input[type=range] { width: 74px; }
+  #skOptions .sk-slide input[type=number], #skOptions .sk-slide input[type=number] + span { display: none; }
+  #skOptions { gap: 6px; }
+  .sk-layer button { width: 40px; height: 46px; }
+  .sk-layer .sk-grip { width: 34px; }
+  #view-sketch .sk-inks button { width: 34px; height: 34px; }
+}
+
 /* The zoom controls Sketch, Pose and 3D scene share (zoom-bar.js). */
 .zoom-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
 .zoom-bar.zoom-bar input[type=range] { flex: 1 1 110px; width: auto; min-width: 80px; max-width: 240px; margin: 0; padding: 0; }

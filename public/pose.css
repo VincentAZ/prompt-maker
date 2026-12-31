@@ -6,7 +6,7 @@
 #view-pose select { width: auto; max-width: 200px; padding: 7px 28px 7px 10px; }
 #view-pose .sk-work { align-items: start; }
 /* A fixed height: the picture must not change size when the tool column grows (it would slide from under a drag). */
-.po-mat { flex: none; height: clamp(440px, calc(100vh - 330px), 1100px); display: flex; align-items: stretch; gap: 0; container-type: normal; background: #101214; }
+.po-mat { flex: none; height: clamp(400px, calc(100vh - 345px), 1100px); display: flex; align-items: stretch; gap: 0; container-type: normal; background: #101214; }
 .po-stage { flex: 1; min-width: 0; container-type: size; display: grid; place-items: center; }
 #poPaper {
   position: relative; background: #000; aspect-ratio: var(--ratio);
@@ -33,17 +33,10 @@
 #view-pose .po-pair select { width: 100%; max-width: none; }
 .po-views { margin-top: 9px; }
 .po-views + .po-views { margin-top: 6px; }
-#poExact { margin-top: 8px; }
-#poExact summary { margin-bottom: 8px; }
-#poSliders { display: grid; gap: 10px; margin-bottom: 10px; }
-.po-slider { display: grid; gap: 2px; font-size: 12px; }
-.po-slider > span:first-child { display: flex; align-items: baseline; gap: 6px; }
-.po-slider b { font-weight: 600; color: var(--text); }
-.po-slider em { font-style: normal; font-size: 10px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; }
-.po-slider output { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-.po-slider input { width: 100%; margin: 2px 0 0; padding: 0; }
-.po-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
-.po-ends i { font-style: normal; }
+.po-part { justify-content: space-between; }
+#view-pose .po-part select { max-width: 150px; padding-block: 5px; font-size: 12px; }
+#poProps { margin: 8px 0; }
+#poPins input { flex: none; }
 #poPages { display: flex; overflow: auto; gap: 12px; padding: 3px; }
 #poPages button { background: #000; border: 1px solid var(--line-2); width: 92px; flex: none; height: 112px; border-radius: 8px; display: grid; place-items: center; }
 #poPages canvas { max-width: 84px; max-height: 104px; }
@@ -62,3 +55,5 @@
   #poSide > div { width: 96px; flex: none; }
   #view-pose .page-head .btn { font-size: 13px; padding: 9px; }
 }
+/* The picture stays in sight while the longer tool column scrolls past it. */
+@container (min-width: 851px) { #view-pose .sk-board { position: sticky; top: 10px; } }

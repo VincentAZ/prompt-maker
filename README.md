@@ -48,7 +48,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
 - **[Pose](docs/guide.md#pose) one person or several.** Drag hands, feet, knees and hips, turn your view, zoom in for a close-up, and send what you see to Create. Try the same pose with MOSS SFT, MOSS Base or three versions of Dirty-Moss.
-- **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes and people onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
+- **[Sketch](docs/guide.md#sketch) the layout.** Draw with pens and brushes on layers, drag shapes and people onto the paper, or turn a photo into lines. Use the sketch as a reference on Create or download it as a PNG.
 - **[3D scene](docs/guide.md#3d-scene).** Arrange people and objects in a room or street, choose your view, and use the picture on Create as a reference or send just the people’s poses.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
@@ -68,6 +68,15 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.114.0 — Drop in a photo and get a sketch, a pose or a 3D scene. Sketch is a real drawing tool now, and Pose moves only what you pick.**
+
+- **From a photo:** drop, paste or choose one. [Sketch](docs/guide.md#sketch) turns it into pen lines you can change, [Pose](docs/guide.md#pose) gives you everyone in it as figures in the same pose, and [3D scene](docs/guide.md#3d-scene) places the people and the furniture it recognises, seen from where the camera was. Your photo stays on your computer. Pose and 3D scene need one free download the first time (3.6 GB).
+- **[Sketch](docs/guide.md#sketch):** pencil, marker and soft brush beside the pen, pen pressure, any color, an eraser, fill, layers, pictures on the paper, picking and lining up several marks, a grid, and 200 undo steps.
+- **[Pose](docs/guide.md#pose):** click a body part to pick it, then drag. Nothing you didn't pick moves. Colored rings turn it, **Properties** takes exact numbers and sums, and **Keep in place** holds a hand or a foot still.
+- **[3D scene](docs/guide.md#3d-scene):** pick several things, group, hide, lock and snap them, set exact numbers in the same **Properties**, and import your own 3D models (GLB).
+
+Restart Prompt Maker once after this update (**Settings → Updates**). Furniture from a photo is a rough start: expect to move some of it.
 
 **1.113.0 — Choose exactly which part goes into the picture, in Sketch, Pose and 3D scene.** All three have the same bar above the picture: a zoom slider, small **−** and **＋** steps, an exact percentage you can type, **Slide** to move the picture under your hand, and **Fit** to see everything again. What you see is what is sent, at full size; the rest of your sketch, pose or scene is kept. See [Sketch](docs/guide.md#sketch), [Pose](docs/guide.md#pose) and [3D scene](docs/guide.md#3d-scene).
 

@@ -165,6 +165,19 @@ export function limbsOf(body) {
   return limbs;
 }
 
+// The part each of those limbs belongs to, in the same order: a click on a forearm means the elbow, which moves it.
+export const LIMB_PART = ['hips', 'chest', 'chest', 'chest', 'head', 'head', 'head',
+  ...['l', 'r'].flatMap(k => ['Shoulder', 'Elbow', 'Wrist', 'Hip', 'Knee', 'Ankle'].map(name => k + name))];
+// Which parts' limbs a drag on a part moves: what lights up before anything moves.
+export function moves(part) {
+  if (part === 'base' || part === 'hips') return PART_ORDER;
+  const k = part[0];
+  if (part === 'chest') return PART_ORDER.filter(name => name === 'head' || name === 'chest' || /^[lr](Shoulder|Elbow|Wrist)$/.test(name));
+  if (/Wrist$|Shoulder$/.test(part)) return [`${k}Shoulder`, `${k}Elbow`, `${k}Wrist`];
+  if (/Ankle$|Hip$/.test(part)) return [`${k}Hip`, `${k}Knee`, `${k}Ankle`];
+  return part === 'head' ? ['head'] : /Elbow$/.test(part) ? [part, `${k}Wrist`] : [part, `${k}Ankle`];
+}
+
 // ---------- hands and face ----------
 // A hand in the wrist's own frame: fingers carry on down the forearm (-y), the thumb is on the +z side and the palm
 // faces the body. Each finger: where its knuckle is, its three lengths, and how far it splays.
@@ -377,7 +390,7 @@ export function paint(canvas, page, scale = 1, shot) {
 
 // ---------- changing a pose ----------
 // (A pose here is one person: where they are, how each joint is turned, their hands.)
-const copy = pose => ({ ...pose, at: [...pose.at], hands: [...pose.hands], turn: Object.fromEntries(Object.entries(pose.turn).map(([k, v]) => [k, [...v]])) });
+const copy = pose => ({ ...pose, at: [...pose.at], hands: [...pose.hands], ...(pose.pins && { pins: [...pose.pins] }), turn: Object.fromEntries(Object.entries(pose.turn).map(([k, v]) => [k, [...v]])) });
 const ARMS = { lWrist: ['lShoulder', 'lElbow', 1, 'chest'], rWrist: ['rShoulder', 'rElbow', -1, 'chest'] };
 const LEGS = { lAnkle: ['lHip', 'lKnee', 1, 'hips'], rAnkle: ['rHip', 'rKnee', -1, 'hips'] };
 const AIMS = { lElbow: ['lShoulder', [0, -1, 0]], rElbow: ['rShoulder', [0, -1, 0]], lKnee: ['lHip', [0, -1, 0]], rKnee: ['rHip', [0, -1, 0]], head: ['head', [0, 1, 0]], chest: ['chest', [0, 1, 0]] };
@@ -408,8 +421,13 @@ export function reach(pose, end, target) {
   const bend = add(s.at[top], add(times(along, first * Math.cos(open)), times(bulge, first * Math.sin(open))));
   const upper = unit(sub(bend, s.at[top]));
   const lower = unit(sub(add(s.at[top], times(along, far)), bend));
+  return bent(pose, s, end, upper, lower, times(bulge, -1));
+}
+// An arm or a leg whose two bones point these ways. `spare` says which way it folds when they are in one line.
+function bent(pose, s, end, upper, lower, spare) {
+  const leg = LEGS[end], [top, middle, , parent] = leg || ARMS[end];
   let off = sub(lower, times(upper, dot(lower, upper)));
-  if (size(off) < 1e-5) off = times(sub(bulge, times(upper, dot(bulge, upper))), -1);
+  if (size(off) < 1e-5) off = sub(spare, times(upper, dot(spare, upper)));
   const z = times(unit(off), leg ? -1 : 1); // an elbow folds forward of the upper arm, a knee behind the thigh
   const y = times(upper, -1);
   const next = copy(pose);
@@ -419,8 +437,7 @@ export function reach(pose, end, target) {
   return next;
 }
 // Points an upper arm, a thigh, the upper body or the head at a spot in the room.
-function aim(pose, part, target) {
-  const [joint, rest] = AIMS[part];
+function aim(pose, part, target, [joint, rest] = AIMS[part]) {
   const s = solve(pose);
   const want = unit(sub(target, s.at[joint]));
   if (!size(want)) return pose;
@@ -444,6 +461,92 @@ export function drag(pose, part, target) {
   if (part === 'head') return aim(pose, part, add(target, sub(add(s.at.head, turned(s.turn.head, [0, size(HEAD.middle), 0])), PARTS.head.at(s)))); // the handle is the middle of the head; the neck is what turns
   return AIMS[part] ? aim(pose, part, target) : pose;
 }
+// ---------- one joint at a time ----------
+// The bone a part swings: the joint it turns on, and the bone's far end while nothing is turned. An elbow swings the
+// forearm and a knee the shin; the upper arm and the thigh stay where they are.
+const SWING = {
+  head: ['head', HEAD.middle], chest: ['chest', [0, .3, 0]],
+  ...Object.fromEntries(['l', 'r'].flatMap(k => [['Shoulder', 'Elbow'], ['Elbow', 'Wrist'], ['Hip', 'Knee'], ['Knee', 'Ankle']].map(([joint, end]) => [k + joint, [k + joint, JOINTS[k + end][1]]]))),
+};
+export const swings = part => Object.hasOwn(SWING, part);
+// Where a part is held while it is dragged, in the body's own space: the far end of the bone it swings, or the part itself.
+export function gripOf(body, part) {
+  const s = solve(body), bone = SWING[part];
+  return bone ? add(s.at[bone[0]], turned(s.turn[bone[0]], bone[1])) : PARTS[part].at(s);
+}
+// Is the bone's end nearer to the camera than its joint? A bone flat across the picture swings the way the person
+// faces: an arm lifts to the front.
+export function towards(person, part, cam) {
+  const put = putter(person.place), s = solve(person.body), joint = s.at[SWING[part][0]], end = gripOf(person.body, part);
+  const nearer = dot(sub(put(joint), put(end)), cam.forward), long = size(sub(put(joint), put(end)));
+  if (Math.abs(nearer) > .06 * long) return nearer > 0;
+  return dot(sub(put([0, 0, 0]), put([0, 0, 1])), cam.forward) >= 0;
+}
+// Swings a part's bone so its end is under the spot (x, y) of the picture, as far as the bone goes. It moves on a
+// ball around the joint, on the camera's side of it (near) or the far side, so the end stays under the pointer.
+export function swing(person, part, cam, x, y, near) {
+  const { body, place } = person, put = putter(place), s = solve(body), [joint, rest] = SWING[part];
+  const middle = put(s.at[joint]), ray = unit(sub(inRoom(cam, x, y, 1), cam.from));
+  const long = size(sub(put(gripOf(body, part)), middle));
+  const closest = add(cam.from, times(ray, dot(sub(middle, cam.from), ray))), off = size(sub(closest, middle));
+  const spot = unputter(place)(off < long ? add(closest, times(ray, (near ? -1 : 1) * Math.sqrt(long * long - off * off))) : closest);
+  if (!/Elbow|Knee/.test(joint)) return aim(body, part, spot, [joint, unit(rest)]);
+  const end = joint[0] + (joint.endsWith('Elbow') ? 'Wrist' : 'Ankle'), top = joint[0] + (joint.endsWith('Elbow') ? 'Shoulder' : 'Hip');
+  const upper = unit(sub(s.at[joint], s.at[top])), lower = unit(sub(spot, s.at[joint]));
+  if (!size(lower) || dot(upper, lower) < Math.cos(rad(162))) return body; // a forearm does not fold into the upper arm
+  // In one line, it keeps folding the way it does now.
+  return bent(body, s, end, upper, lower, turned(s.turn[top], [0, 0, joint.endsWith('Elbow') ? 1 : -1]));
+}
+// The turn rings of a part: which way each axis points in the body's space, as [{ axis: 0 | 1 | 2, along, name }].
+export function ringsOf(body, part) {
+  if (part === 'base') return [{ axis: 1, along: [0, 1, 0], name: 'Facing', sign: 1 }];
+  if (!body.turn[part] || !PARTS[part].sliders) return [];
+  const s = solve(body), parent = JOINTS[part][0], hinge = /Elbow|Knee/.test(part);
+  return PARTS[part].sliders.map(([name, , , axis, sign]) => {
+    const unitAxis = [0, 0, 0].with(axis, 1);
+    return { axis, name, sign, along: turned(hinge && axis === 0 ? s.turn[parent] : s.turn[part], unitAxis) };
+  });
+}
+// Where a part's rings are centred: the joint that turns.
+export const pivotOf = (body, part) => { const s = solve(body); return part === 'base' ? PARTS.base.at(s) : s.at[part]; };
+// Turns one joint about one of its own axes, by an angle from the pose the drag began with. It stops where the
+// joint's own limits are.
+export function turnedBy(body, part, axis, degrees) {
+  const thigh = THIGH.has(part), start = body.turn[part];
+  const limits = Object.fromEntries(PARTS[part].sliders.map(([, , , i, sign, lo, hi]) => [i, sign > 0 ? [lo, hi] : [-hi, -lo]]));
+  const next = copy(body);
+  if (/Elbow|Knee/.test(part)) { next.turn[part][axis] = tidy(clamp(start[axis] + degrees, ...limits[axis])); return next; }
+  const spin = [rotX, rotY, rotZ][axis], own = fromTurn(start, thigh);
+  const at = by => toTurn(mul(own, spin(rad(by))), thigh, start).map((n, i) => { // whole turns are left out: a joint reads -180 to 180
+    const [lo, hi] = limits[i]; return hi - lo >= 360 ? tidy(n - 360 * Math.round(n / 360)) : n;
+  });
+  const fits = turn => turn.every((n, i) => n >= Math.min(limits[i][0], start[i]) - 1e-6 && n <= Math.max(limits[i][1], start[i]) + 1e-6);
+  let good = degrees;
+  if (!fits(at(degrees))) { // the last angle it can go to on the way there
+    good = 0;
+    for (let step = Math.sign(degrees); Math.abs(good + step) <= Math.abs(degrees) && fits(at(good + step));) good += step;
+  }
+  next.turn[part] = at(good);
+  return next;
+}
+// Hands and feet that are kept still go back to where they were after something else moved, as near as they reach. A
+// hand keeps the way it was turned too.
+export const PINS = ['lWrist', 'rWrist', 'lAnkle', 'rAnkle'];
+export function held(before, after, except) {
+  const s = solve(before);
+  let next = after;
+  for (const end of before.pins || []) {
+    if (end === except || size(sub(solve(next).at[end], s.at[end])) < .001) continue;
+    next = reach(next, end, s.at[end]);
+    if (ARMS[end]) next.turn[end] = toTurn(mul(flipped(solve(next).turn[ARMS[end][1]]), s.turn[end]), false, next.turn[end]);
+  }
+  return next;
+}
+export function pinned(body, end, on) {
+  const pins = PINS.filter(name => (name === end ? on : body.pins?.includes(name)));
+  const { pins: _, ...rest } = body;
+  return pins.length ? { ...rest, pins } : rest;
+}
 // One slider of a part, read and written in the words on screen (forward, out, bent…).
 export const sliderValue = (pose, part, i) => { const [, , , axis, sign] = PARTS[part].sliders[i]; return Math.round(pose.turn[part][axis] * sign) + 0; };
 export function setSlider(pose, part, i, value) {
@@ -459,6 +562,7 @@ export function mirrored(pose) {
   for (const name of TURNS) { const [x, y, z] = pose.turn[other(name)]; next.turn[name] = [x, -y + 0, -z + 0]; }
   next.at = [-pose.at[0] + 0, pose.at[1], pose.at[2]];
   next.hands = [pose.hands[1], pose.hands[0]];
+  if (pose.pins) next.pins = PINS.filter(name => pose.pins.includes(other(name)));
   return next;
 }
 
@@ -590,13 +694,17 @@ export function addPerson(page, like) {
 // ---------- people as marks ----------
 // A person on the picture as a flat mannequin: each limb [x1, y1, x2, y2, width] in picture pixels, the farthest
 // first. Pose draws its faint bodies from this, and a person in a sketch is this, kept as fractions of its box.
-export function onPictureLimbs(body, cam, put = p => p) {
+// (limbsSeen says which part each one belongs to and how far away it is, too.)
+export function limbsSeen(body, cam, put = p => p) {
   const k = size(sub(put([1, 0, 0]), put([0, 0, 0])));
-  return limbsOf(body).map(({ a, b, r }) => {
+  return limbsOf(body).map(({ a, b, r }, i) => {
     const p = onPicture(cam, put(a)), q = onPicture(cam, put(b));
-    return p && q ? { far: (p[2] + q[2]) / 2, limb: [p[0], p[1], q[0], q[1], 2 * r * k * cam.focal / ((p[2] + q[2]) / 2)] } : null;
-  }).filter(Boolean).sort((a, b) => b.far - a.far).map(l => l.limb);
+    if (!p || !q) return null;
+    const far = (p[2] + q[2]) / 2, limb = [p[0], p[1], q[0], q[1], 2 * r * k * cam.focal / far];
+    return { far, limb, part: LIMB_PART[i] };
+  }).filter(Boolean).sort((a, b) => b.far - a.far);
 }
+export const onPictureLimbs = (body, cam, put) => limbsSeen(body, cam, put).map(l => l.limb);
 // Limbs in picture pixels, as a sketch keeps them: a box, and each limb as fractions of that box (x of its width, y
 // and the limb's own width of its height). The box is the one around the limbs, or with `paper` ([W, H]) the part
 // of it on the paper: a close-up is bigger than its paper, and its box is what you take hold of in Sketch. Limbs
@@ -646,6 +754,108 @@ export function figuresOf(page) {
 export function markOf(body, around = 0, raised = 4) {
   const page = fitted({ frame: 'portrait', view: [around, raised, 1, 0, 0], people: [{ body, place: HOME() }] });
   return asMark(onPictureLimbs(body, camera(page)));
+}
+
+// ---------- people from a photo ----------
+// A photo is read by SAM 3D Body (lib/photo.js): 70 points of each person, in metres, x to the right of the photo, y
+// down, z away from the camera. Here they become this figure: the same turns a person would make by hand, so a pose
+// from a photo is edited like any other.
+const SEEN = { nose: 0, lEar: 3, rEar: 4, lShoulder: 5, rShoulder: 6, lElbow: 7, rElbow: 8, lHip: 9, rHip: 10, lKnee: 11, rKnee: 12, lAnkle: 13, rAnkle: 14, lToe: 15, lHeel: 17, rToe: 18, rHeel: 20, rHand: 21, rWrist: 41, lHand: 42, lWrist: 62 };
+const middle = (a, b) => times(add(a, b), .5);
+// A frame from the way its x axis points and, as near as that allows, its y axis.
+function frame(x, y) { const X = unit(x), Z = unit(cross(X, y)); return size(Z) ? fromAxes(X, cross(Z, X), Z) : null; }
+// Which hand shape this is, from how far each fingertip is from the wrist (tip, two joints, knuckle for each finger).
+function handShape(points, from) {
+  const wrist = points[from + 20], open = [1, 2, 3, 4].map(f => {
+    const knuckle = points[from + f * 4 + 3], tip = points[from + f * 4];
+    return size(sub(tip, wrist)) / Math.max(size(sub(knuckle, wrist)), 1e-6);
+  });
+  const rest = (open[1] + open[2] + open[3]) / 3;
+  if (rest < 1.25) return open[0] > 1.55 ? 'point' : 'fist';
+  return rest > 1.75 && open[0] > 1.7 ? 'open' : 'relaxed';
+}
+// One person's points as a body that stands at the middle of the room, and which way they face and how big they are.
+export function bodyFromPhoto(points) {
+  const at = name => { const [x, y, z] = points[SEEN[name]]; return [x, -y, -z]; }; // our way round: y up, z towards the camera
+  const hips = middle(at('lHip'), at('rHip')), neck = middle(at('lShoulder'), at('rShoulder'));
+  const spine = sub(neck, hips), across = sub(at('lHip'), at('rHip'));
+  const pelvis = frame(across, spine);
+  if (!pelvis) return null;
+  // The way they face goes to their place; the body keeps the rest.
+  const front = [pelvis[2], 0, pelvis[8]], facing = size(front) > .35 ? deg(Math.atan2(front[0], front[2])) : 0;
+  const home = rotY(rad(-facing)), here = v => turned(home, v), spot = name => here(at(name));
+  let body = { ...newPose('portrait').people[0].body, seat: false };
+  body = copy(body);
+  const put = (joint, world, parent) => { body.turn[joint] = toTurn(mul(flipped(parent), world), THIGH.has(joint)); };
+  const none = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  put('hips', mul(home, pelvis), none);
+  const chest = frame(here(sub(at('lShoulder'), at('rShoulder'))), here(spine));
+  if (chest) put('chest', chest, solve(body).turn.hips);
+  // The head: its ears give left and right, the nose the way it looks. (The nose sits a little under the ears here too.)
+  const ears = sub(spot('lEar'), spot('rEar')), look = sub(spot('nose'), middle(spot('lEar'), spot('rEar')));
+  const X = unit(ears), Z = unit(sub(look, times(X, dot(look, X))));
+  if (size(X) && size(Z)) {
+    const tilt = rotX(-Math.atan2(HEAD.lEar[1] - HEAD.nose[1], HEAD.nose[2] - HEAD.lEar[2]));
+    put('head', mul(fromAxes(X, cross(Z, X), Z), tilt), solve(body).turn.chest);
+  }
+  for (const k of ['l', 'r']) {
+    for (const [end, top, mid] of [['Wrist', 'Shoulder', 'Elbow'], ['Ankle', 'Hip', 'Knee']]) {
+      const upper = unit(sub(spot(k + mid), spot(k + top))), lower = unit(sub(spot(k + end), spot(k + mid)));
+      if (!size(upper) || !size(lower)) continue;
+      const s = solve(body), leg = end === 'Ankle';
+      // A straight leg turns its knee the way its foot points; a straight arm folds to the front of the chest.
+      const spare = leg ? times(sub(spot(`${k}Toe`), spot(`${k}Heel`)), -1) : turned(s.turn.chest, [0, 0, 1]);
+      let away = sub(lower, times(upper, dot(lower, upper)));
+      if (size(away) < .12) away = sub(spare, times(upper, dot(spare, upper))); // (nearly straight: its few degrees say nothing)
+      const bend = clamp(Math.acos(clamp(dot(upper, lower), -1, 1)), 0, rad(160));
+      const fold = size(away) > 1e-6 ? unit(away) : unit(spare);
+      body = bent(body, s, k + end, upper, add(times(upper, Math.cos(bend)), times(fold, Math.sin(bend))), spare);
+    }
+    // The hand: along its middle finger's knuckle, with the first finger on the thumb's side.
+    const from = SEEN[`${k}Hand`], knuckle = f => here((([x, y, z]) => [x, -y, -z])(points[from + f * 4 + 3]));
+    const y = unit(sub(spot(`${k}Wrist`), knuckle(2))), side = sub(knuckle(1), knuckle(4));
+    const z = unit(sub(side, times(y, dot(side, y))));
+    if (size(y) && size(z)) {
+      const own = toTurn(mul(flipped(solve(body).turn[`${k}Elbow`]), fromAxes(cross(y, z), y, z)), false);
+      body.turn[`${k}Wrist`] = own.map((n, i) => { const row = PARTS[`${k}Wrist`].sliders.find(r => r[3] === i), most = Math.max(-row[5], row[6]); return clamp(n, -most, most); });
+    }
+  }
+  body.hands = ['l', 'r'].map(k => handShape(points, SEEN[`${k}Hand`]));
+  // How big they are: their long bones against this figure's.
+  const s = solve(body), bones = [['Shoulder', 'Elbow'], ['Elbow', 'Wrist'], ['Hip', 'Knee'], ['Knee', 'Ankle']].flatMap(([a, b]) => ['l', 'r'].map(k => [k + a, k + b]));
+  const theirs = bones.reduce((sum, [a, b]) => sum + size(sub(at(a), at(b))), 0), ours = bones.reduce((sum, [a, b]) => sum + size(sub(s.at[a], s.at[b])), 0);
+  // The lowest part of them stands on the floor.
+  const low = Math.min(...limbsOf(body).map(({ a, b, r }) => Math.min(a[1], b[1]) - r));
+  body.at = [0, clamp(body.at[1] - low, 0, 4), 0].map(n => Math.round(n * 1000) / 1000 + 0);
+  return { body, facing: Math.round(facing * 10) / 10 + 0, size: clamp(theirs / ours, ...PLACE.size) };
+}
+// Everyone in a photo as a page: people: [{ points, camera: where the camera has them ([x, y, z], added to the
+// points), flat: their points on the photo }], size: the photo's [W, H]. They stand as far apart as they did, and the
+// view is moved until they are where they were in the photo.
+export function pageFromPhoto(people, [W, H], floor = true) {
+  const shape = Object.entries(FRAMES).map(([id, [w, h]]) => [Math.abs(Math.log(w / h / (W / H))), id]).sort((a, b) => a[0] - b[0])[0][1];
+  const found = people.map(one => ({ one, made: bodyFromPhoto(one.points) })).filter(f => f.made).slice(0, MOST_PEOPLE);
+  if (!found.length) return null;
+  const spots = found.map(({ one }) => { const m = middle(one.points[SEEN.lHip], one.points[SEEN.rHip]); return [m[0] + one.camera[0], -(m[2] + one.camera[2])]; });
+  const centre = [0, 1].map(i => (Math.min(...spots.map(p => p[i])) + Math.max(...spots.map(p => p[i]))) / 2);
+  const list = found.map(({ made }, i) => moved({ body: made.body, place: HOME() }, { at: [spots[i][0] - centre[0], 0, spots[i][1] - centre[1]], turn: made.facing, size: made.size }));
+  // Feet at different heights in the photo (someone on a step, or mid-jump) stay so: the lowest is the floor.
+  const lows = found.map(({ one }) => -Math.max(...one.points.slice(0, 21).map(p => p[1])) - one.camera[1]), floorAt = Math.min(...lows);
+  let page = { rig: RIG, frame: shape, view: [0, 0, 1, 0, 0, 0], floor, people: list.map((person, i) => (lows[i] - floorAt > .15 ? moved(person, { at: person.place.at.with(1, lows[i] - floorAt) }) : person)) };
+  page = fitted(page);
+  // Where each joint was on the photo, on a picture of this shape (the photo is covered, so its middle stays).
+  const [w, h] = FRAMES[shape], k = Math.max(w / W, h / H), names = ['lShoulder', 'rShoulder', 'lElbow', 'rElbow', 'lWrist', 'rWrist', 'lHip', 'rHip', 'lKnee', 'rKnee', 'lAnkle', 'rAnkle'];
+  const goal = found.flatMap(({ one }) => names.map(n => [w / 2 + (one.flat[SEEN[n]][0] - W / 2) * k, h / 2 + (one.flat[SEEN[n]][1] - H / 2) * k]));
+  const mean = list => [0, 1].map(i => list.reduce((sum, p) => sum + p[i], 0) / list.length);
+  const wide = (list, m) => Math.sqrt(list.reduce((sum, p) => sum + (p[0] - m[0]) ** 2 + (p[1] - m[1]) ** 2, 0) / list.length);
+  for (let i = 0; i < 12; i++) {
+    const cam = camera(page), now = page.people.flatMap(person => { const s = solve(person.body), put = putter(person.place); return names.map(n => onPicture(cam, put(s.at[n]))); });
+    if (now.some(p => !p)) break;
+    const a = mean(now), b = mean(goal), by = wide(goal, b) / Math.max(wide(now, a), 1), metre = cam.reach / cam.focal;
+    const [around, raised, zoom, x = 0, y = 0, toward = 0] = page.view, next = clamp(zoom * by, ...ZOOM);
+    page = { ...page, view: [around, raised, round3(next), round3(clamp(x + (a[0] - w / 2 - (b[0] - w / 2) / by) * metre, -PAN, PAN)), round3(clamp(y - (a[1] - h / 2 - (b[1] - h / 2) / by) * metre, -PAN, PAN)), toward] };
+  }
+  return page;
 }
 
 // ---------- the pose in words ----------

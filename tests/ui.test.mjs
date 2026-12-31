@@ -10360,6 +10360,8 @@ esac
     };
     await open();
     await choose('#skFrame', 'landscape');
+    await js('document.querySelector("#skCanvas").focus()');
+    await press('r'); // the rectangle, without adding one
     await click('#view-sketch [data-fill="true"]');
     const start = await locate('#view-sketch [data-tool="rectangle"]');
     await drag(start, await paper(300, 240));
@@ -10469,15 +10471,18 @@ esac
       await waitFor('!document.querySelector("#skUse").disabled', 'finger stroke');
       eq((await saved())[0].kind, 'pen', 'touch draws on the paper');
       await click('#view-sketch [data-tool="select"]');
-      await press(']');
+      await press('Tab');
       await press('Delete');
       eq((await saved()).length, 0, 'a stroke can be selected and deleted');
       await js('document.querySelector("#skCanvas").scrollIntoView({ block: "start" })');
       const triangle = await js(`(() => {
-        const r = document.querySelector('#view-sketch [data-tool="triangle"]').getBoundingClientRect();
+        const button = document.querySelector('#view-sketch [data-tool="triangle"]');
+        button.closest('.sk-strip').scrollLeft = 200; // (the tools go on to the right)
+        const r = button.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       })()`);
       await touch('touchStart', triangle);
+      await touch('touchMove', { ...triangle, y: triangle.y - 60 });
       await touch('touchMove', await paper(30, 700));
       await touch('touchEnd');
       await waitFor('!document.querySelector("#skUse").disabled', 'touch drop');
@@ -10490,6 +10495,445 @@ esac
       await viewport(1440, 900);
     }
     assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  // The Sketch page with these sketches in it, and the hands to draw on it.
+  async function sketching(pages) {
+    await goto(APP + '/#help');
+    await js('localStorage.removeItem("pm.sketch")');
+    const { revision } = await fetch(APP + '/api/sketches').then(r => r.json());
+    const put = await fetch(APP + '/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, current: 0, pages }) });
+    assert(put.ok, `the sketches are taken: ${put.ok || await put.text()}`);
+    await goto(APP + '/#sketch');
+    await waitFor('document.querySelector("#skCanvas")?.offsetWidth', 'paper ready');
+    const paper = (x, y) => js(`(() => {
+      const c = document.querySelector('#skCanvas'), r = c.getBoundingClientRect();
+      return { x: r.left + r.width * ${x} / c.width, y: r.top + r.height * ${y} / c.height };
+    })()`);
+    const mouse = async (type, [x, y, force], more = {}) => cdp.send('Input.dispatchMouseEvent', { type, ...await paper(x, y), button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...(force === undefined ? {} : { pointerType: 'pen', force }), ...more });
+    return {
+      paper, mouse,
+      draw: async (points, more) => {
+        await mouse('mousePressed', points[0], more);
+        for (const p of points.slice(1)) await mouse('mouseMoved', p, more);
+        await mouse('mouseReleased', points.at(-1), more);
+        await sleep(40);
+      },
+      tool: kind => click(`#view-sketch [data-tool="${kind}"]`),
+      saved: async () => {
+        await waitFor('document.querySelector("#skStatus").textContent.match(/^(Saved|Saves automatically)$/)', 'sketch saved');
+        const book = await fetch(APP + '/api/sketches').then(r => r.json());
+        return book.pages[book.current];
+      },
+      pixel: (x, y) => js(`[...document.querySelector('#skCanvas').getContext('2d').getImageData(${x}, ${y}, 1, 1).data].slice(0, 3).join()`),
+      // Is what is on the page the same as the same sketch painted in one go?
+      exact: () => js(`(async () => {
+        const { paint } = await import('/sketch-paint.js'), { pages, current } = await fetch('/api/sketches').then(r => r.json()), shown = document.querySelector('#skCanvas');
+        const fresh = paint(document.createElement('canvas'), pages[current], 1), [a, b] = [shown, fresh].map(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+        let off = 0;
+        for (let i = 0; i < a.length; i++) off = Math.max(off, Math.abs(a[i] - b[i]));
+        return off;
+      })()`),
+    };
+  }
+
+  await test('Sketch tools: a sketch from before looks exactly the same', async () => {
+    const box = { x: 60.5, y: 80, w: 240, h: 164, ink: '#245aca', weight: 9, fill: false, label: '' };
+    const limbs = [[.3, .1, .3, .1, .12], [.5, .2, .5, .6, .2], [.5, .6, .3, 1, .08], [.5, .6, .7, 1, .08]];
+    const items = [
+      { ...box, kind: 'pen', points: [0, 0, .2, .9, .5, .1, .8, 1, 1, .3] }, { ...box, kind: 'pen', x: 20, y: 20, w: 1, h: 1, points: [0, 0] },
+      ...['rectangle', 'ellipse', 'triangle'].flatMap((kind, i) => [{ ...box, kind, x: 330 + i * 60, y: 60 + i * 210, label: 'Window' }, { ...box, kind, x: 640, y: 40 + i * 230, fill: true, ink: i ? '#f3b63e' : '#bf3241', label: 'Door', weight: 4 }]),
+      { ...box, kind: 'line', y: 300, h: -90 }, { ...box, kind: 'arrow', y: 420, w: -40, x: 200, weight: 18 }, { ...box, kind: 'text', y: 520, h: 80, label: 'Sky' },
+      { ...box, kind: 'person', y: 620, w: 160, h: 300, limbs, label: 'Ann' }, { ...box, kind: 'person', x: 300, y: 660, w: 160, h: 300, limbs, fill: true, weight: 4 },
+    ];
+    const pages = [{ frame: 'square', items }, { frame: 'square', items, view: [2.5, 200.25, 60] }, { frame: 'portrait2', items, view: [.6, -80, -40] }];
+    const { exact } = await sketching(pages);
+    const old = await fs.readFile(new URL('./sketch-old-paint.js', import.meta.url), 'utf8');
+    const off = await js(`(async () => {
+      const then = (() => { ${old.replace('export function', 'function')}; return { paint }; })(), now = await import('/sketch-paint.js'), pages = ${JSON.stringify(pages)}, out = [];
+      for (const page of pages) for (const scale of [1, 1 / 8]) {
+        const [a, b] = [then, now].map(by => { const c = document.createElement('canvas'); by.paint(c, page, scale); return c.getContext('2d').getImageData(0, 0, c.width, c.height); });
+        out.push(a.width === b.width && a.height === b.height && a.data.some(n => n < 200) ? a.data.reduce((n, v, i) => Math.max(n, Math.abs(v - b.data[i])), 0) : 'size');
+      }
+      return out.join();
+    })()`);
+    eq(off, '0,0,0,0,0,0', 'the biggest difference in any pixel, whole and small, plain and zoomed');
+    eq(await exact(), 0, 'and on the page');
+  });
+
+  await test('Sketch tools: brushes with pressure, straight lines, the eraser, 120 steps of Undo and Escape', async () => {
+    const before = problems.length, { draw, mouse, tool, saved, pixel, exact } = await sketching([{ frame: 'square', items: [] }]);
+    const wave = (y, n = 40) => Array.from({ length: n }, (_, i) => [100 + i * 20, y + 40 * Math.sin(i / 5)]);
+    for (const [i, kind] of ['pen', 'pencil', 'marker', 'soft'].entries()) { await tool(kind); await draw(wave(150 + i * 200)); }
+    let page = await saved();
+    eq(page.items.map(o => o.brush).join(), 'pen,pencil,marker,soft', 'four brushes');
+    assert(page.items.every(o => typeof o.path === 'string' && o.path.length < 500 && !o.points), 'kept small');
+    eq(await exact(), 0, 'what was drawn live is what is kept');
+    // The eraser rubs part of them away, on the picked layer only.
+    await tool('eraser');
+    await draw([[500, 60], [500, 400], [505, 900]]);
+    page = await saved();
+    eq(page.items.filter(o => o.rubs).length, 4, 'the eraser went over all four');
+    eq(await pixel(502, 550), '255,255,255', 'rubbed out');
+    assert((await pixel(300, 550 + Math.round(40 * Math.sin(2)))) !== '255,255,255', 'the rest is still there');
+    assert(await exact() <= 1, 'the rubbed marks are kept as they look');
+    await click('#skUndo');
+    eq((await saved()).items.filter(o => o.rubs).length, 0, 'one Undo');
+    await click('#view-sketch [data-whole="true"]');
+    await draw([[300, 60], [300, 300], [300, 470]]);
+    eq((await saved()).items.map(o => o.brush).join(), 'marker,soft', 'whole marks');
+    eq(await exact(), 0, 'only they are gone from the picture');
+    // Pressure, and Shift for a straight line.
+    await tool('pen');
+    await draw(Array.from({ length: 30 }, (_, i) => [100 + i * 20, 80, (i + 1) / 30]));
+    page = await saved();
+    assert(page.items.at(-1).force, 'a pen presses');
+    await draw([[100, 960], [400, 975], [800, 985]], { modifiers: 8 });
+    page = await saved();
+    assert(page.items.at(-1).h <= 1 && !page.items.at(-1).force, 'Shift draws straight, a mouse does not press');
+    await press('[');
+    assert(await js('Number(document.querySelector("#skWidth input[type=number]").value) < 9'), '[ makes it smaller');
+    // Escape in the middle of a line.
+    const had = JSON.stringify(page);
+    await mouse('mousePressed', [100, 500]);
+    await mouse('mouseMoved', [600, 700]);
+    await press('Escape');
+    await mouse('mouseReleased', [600, 700]);
+    eq(JSON.stringify(await saved()), had, 'Escape draws nothing');
+    eq(await exact(), 0, 'and leaves nothing on the paper');
+    const { length } = page.items;
+    for (let i = 0; i < 120; i++) await draw([[20 + i * 8, 20], [24 + i * 8, 24]]);
+    eq((await saved()).items.length, length + 120, '120 lines');
+    for (let i = 0; i < 120; i++) await press('z', { ctrl: true });
+    eq(JSON.stringify((await saved()).items), JSON.stringify(page.items), '120 steps back');
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('Sketch tools: a soft eraser leaves what it showed, also with a mark between that it never touched', async () => {
+    const box = (x, y, ink) => ({ kind: 'rectangle', x, y, w: 300, h: 160, ink, weight: 6, fill: true, label: '' });
+    const { draw, tool, saved, exact, pixel } = await sketching([{ frame: 'square', items: [box(100, 100, '#245aca'), box(600, 80, '#bf3241'), box(140, 130, '#245aca')] }]);
+    await tool('eraser');
+    await js(`(() => { const e = document.querySelector('#skSoft input'); e.value = 80; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); })()`);
+    await draw([[60, 60], [250, 200], [900, 700]]);
+    const page = await saved();
+    eq(page.items.map(o => (o.rubs ? 1 : 0)).join(), '1,0,1', 'only what it touched');
+    assert(await exact() <= 1, `painted as it looked, off by ${await exact()}`);
+    eq(await pixel(750, 160), '191,50,65', 'the other mark is whole');
+  });
+
+  await test('Sketch tools: fast with thousands of marks', async () => {
+    const pen = i => ({ kind: 'pen', ink: '#245aca', weight: 4, fill: false, label: '', x: 20 + (i % 60) * 16, y: 20 + Math.floor(i / 60) * 12, w: 14, h: 10, points: Array.from({ length: 12 }, (_, k) => [k / 11, (k % 3) / 2]).flat() });
+    const { draw, tool, saved } = await sketching([{ frame: 'square', items: Array.from({ length: 4800 }, (_, i) => pen(i)) }]);
+    await js(`window.__moves = []; const root = document.querySelector('#view-sketch'), was = root.onpointermove; root.onpointermove = e => { const s = performance.now(); was(e); __moves.push(performance.now() - s); }; 1`);
+    for (const kind of ['pen', 'soft', 'eraser']) {
+      if (kind === 'eraser') eq((await saved()).items.length, 4802, 'two lines more');
+      await js('__moves.length = 0');
+      await tool(kind);
+      await draw(Array.from({ length: 150 }, (_, i) => [100 + i * 5, 500 + 300 * Math.sin(i / 20)]));
+      const middle = await js('__moves.toSorted((a, b) => a - b)[__moves.length >> 1]');
+      assert(middle < 8, `${kind}: ${middle.toFixed(1)} ms for one move`); // (painting all of them takes hundreds)
+    }
+    assert((await saved()).items.length < 4802, 'marks with nothing left of them are gone');
+  });
+
+  await test('Sketch tools: any colour, the bucket, layers, picking several, groups and turning', async () => {
+    const before = problems.length, { draw, tool, saved, pixel, exact } = await sketching([{ frame: 'square', items: [] }]);
+    const fields = o => js(`(() => { const [sel, v] = ${JSON.stringify(o)}, e = document.querySelector(sel); e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); })()`);
+    await js('document.querySelector("#skCanvas").focus()');
+    await press('o');
+    await draw([[200, 200], [300, 300], [500, 420]]);
+    await fields(['#skColour .sk-code input', '#12ab34']);
+    eq((await saved()).items[0].ink, '#12ab34', 'a typed colour goes to the picked mark');
+    eq(await count('#skColour .sk-used button'), 1, 'and is offered again');
+    await fields(['#skColour .sk-code input', '#ff8800']);
+    await click('#skUndo');
+    await tool('pour');
+    await draw([[350, 300], [350, 300]]);
+    let page = await saved();
+    eq(page.items.map(o => o.kind).join(), 'fill,ellipse', 'filled, under the line round it');
+    eq(await pixel(350, 300), '255,136,0', 'inside');
+    eq(await pixel(150, 150), '255,255,255', 'not outside');
+    await click('#skColour [data-ink="#245aca"]');
+    await draw([[350, 300], [350, 300]]);
+    eq((await saved()).items.length, 2, 'filled again: another colour, not another mark');
+    eq(await pixel(350, 300), '36,90,202', 'the new colour');
+    await tool('dropper');
+    await draw([[200, 310], [200, 310]]);
+    eq(await js('document.querySelector("#skColour .sk-code input").value.toLowerCase()'), '#12ab34', 'a colour from the paper');
+    // A box round both, one group, turned a quarter: one step of Undo each.
+    await tool('select');
+    await draw([[100, 100], [300, 300], [600, 600]]);
+    assert((await text('#skTip')).startsWith('2 marks'), 'both picked');
+    await press('g', { ctrl: true });
+    const [x, y] = await js(`(() => { const d = document.querySelector('#skSelection i.turn').getBoundingClientRect(), c = document.querySelector('#skCanvas'), r = c.getBoundingClientRect(); return [(d.left + d.width / 2 - r.left) * c.width / r.width, (d.top + d.height / 2 - r.top) * c.height / r.height]; })()`);
+    await draw([[x, y], [500, 200], [650, 310]]);
+    page = await saved();
+    assert(page.items.every(o => o.turn === 90 && o.group === page.items[0].group), 'turned as a group');
+    assert(await exact() <= 1, 'painted where they are');
+    await press('d', { ctrl: true });
+    page = await saved();
+    assert(page.items.length === 4 && page.items[2].group === page.items[3].group && page.items[2].group !== page.items[0].group, 'a copy is a group of its own');
+    await press('Delete');
+    await click('#skUndo');
+    await click('#skUndo');
+    await click('#skUndo');
+    assert((await saved()).items.every(o => !o.turn), 'turned back in one step');
+    // Layers.
+    await click('#skAddLayer');
+    await tool('pen');
+    await draw([[100, 800], [500, 850], [900, 800]]);
+    page = await saved();
+    eq(page.items.at(-1).layer, page.layers[1].id, 'drawn on the new layer');
+    await fields(['#skLayerOpacity input', '40']);
+    eq((await saved()).layers[1].opacity, .4, 'see-through');
+    await click('#skLayers .sk-layer.picked .sk-eye');
+    eq(await pixel(500, 837), '255,255,255', 'hidden');
+    await draw([[100, 900], [900, 900]]);
+    eq((await saved()).items.length, page.items.length, 'nothing is drawn on a hidden layer');
+    await click('#skLayers .sk-layer.picked .sk-eye');
+    const [grip, low] = await js(`['.sk-layer:first-child .sk-grip', '.sk-layer:last-child'].map(s => { const r = document.querySelector('#skLayers ' + s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * .8 }; })`);
+    for (const [type, at] of [['mousePressed', grip], ['mouseMoved', { ...grip, y: grip.y + 20 }], ['mouseMoved', { ...grip, y: low.y }], ['mouseReleased', { ...grip, y: low.y }]]) await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    eq((await saved()).layers.map(l => l.name).join(), `${page.layers[1].name},${page.layers[0].name}`, 'dragged under the other');
+    await click('#skUndo');
+    await click('#skMerge');
+    assert(!((await saved()).layers?.length > 1), 'merged');
+    assert(await exact() <= 1, 'the page shows what is kept');
+    // The grid is for you, not for the picture.
+    const png = () => js('document.querySelector("#skCanvas").toDataURL()'), plain = await png();
+    await click('#skShowGrid');
+    assert(await visible('#skGrid'), 'a grid');
+    eq(await png(), plain, 'not in the picture');
+    await viewport(390, 844, true);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth'), 'fits a phone');
+    await viewport(1440, 900);
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('Sketch tools: a photo as a picture or as lines, dropped once, gone with one Undo', async () => {
+    const before = problems.length, { draw, tool, saved, exact } = await sketching([{ frame: 'square', items: [] }]);
+    const drop = () => js(`(async () => {
+      const c = document.createElement('canvas'); c.width = 640; c.height = 400;
+      const g = c.getContext('2d'); g.fillStyle = '#dde8f0'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#883322'; g.fillRect(120, 90, 260, 220); g.fillStyle = '#225588'; g.beginPath(); g.arc(480, 200, 90, 0, 7); g.fill();
+      const file = new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'photo.png', { type: 'image/png' }), data = new DataTransfer();
+      data.items.add(file);
+      for (const type of ['dragenter', 'dragover', 'drop']) document.querySelector('#skCanvas').dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+    })()`);
+    const files = () => fs.readdir(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures'));
+    const waitUntil = async (ready, what) => { for (let i = 0; i < 100; i++) { if (await ready()) return; await sleep(50); } throw new Error(`Timed out waiting: ${what}`); };
+    await drop();
+    await waitFor('document.querySelector("#skPhoto").open', 'two choices');
+    await click('#skAsPicture');
+    await waitFor('document.querySelectorAll("#skLayers .sk-layer").length === 2', 'a layer of its own');
+    let page = await saved();
+    eq(page.items.length, 1, 'it arrives once');
+    eq(page.items[0].kind, 'picture', 'as a picture');
+    assert(Math.abs(page.items[0].w / page.items[0].h - 1.6) < .01, 'in its own shape');
+    eq((await files()).join(), page.items[0].file, 'one file beside the sketches');
+    assert(!JSON.stringify(page).includes('base64'), 'not in the sketchbook');
+    eq((await fetch(`${APP}/sketch-pictures/${page.items[0].file}`, { headers: { Origin: 'https://elsewhere.example' } })).status, 403, 'only for this app');
+    await press('Delete');
+    await saved();
+    await waitUntil(async () => !(await files()).length, 'the file goes with it');
+    await click('#skUndo');
+    await waitUntil(async () => (await files()).length === 1, 'and Undo brings it back');
+    await click('#skUndo');
+    assert(!(await saved()).layers, 'gone in one step');
+    // Lines.
+    await drop();
+    await waitFor('document.querySelector("#skPhoto").open', 'two choices again');
+    await click('#skTrace');
+    await click('#skAsLines');
+    await waitFor('document.querySelectorAll("#skLayers .sk-layer").length === 3', 'the photo and its lines', 20000);
+    page = await saved();
+    const lines = page.items.filter(o => o.kind === 'pen');
+    assert(lines.length > 1 && lines.every(o => o.layer === page.layers[2].id), 'pen lines on a layer of their own');
+    assert(page.layers[1].opacity < .5 && page.items.find(o => o.kind === 'picture').layer === page.layers[1].id, 'the photo faintly under them');
+    assert(await visible('#skDetail'), 'less or more detail');
+    await js(`(() => { const e = document.querySelector('#skDetail input'); e.value = 100; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await waitFor('document.querySelector("#skWorking").hidden', 'drawn again', 20000);
+    await saved();
+    await tool('pen');
+    await draw([[60, 60], [200, 80]]);
+    assert(!(await visible('#skDetail')), 'yours to change from here');
+    await saved();
+    await click('#skUndo');
+    await click('#skUndo');
+    page = await saved();
+    assert(!page.items.length && !page.layers, 'one Undo for the photo and all its lines');
+    eq(await exact(), 0, 'white paper');
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('Sketch tools: nothing changes a mark on a locked or hidden layer', async () => {
+    const box = (x, y, more) => ({ kind: 'rectangle', x, y, w: 120, h: 80, ink: '#245aca', weight: 6, fill: true, label: '', group: 'g', ...more });
+    for (const kept of ['locked', 'hidden']) {
+      const start = { frame: 'square', layers: [{ id: '1', name: 'Layer 1' }, { id: '2', name: 'Kept', [kept]: true }],
+        items: [box(100, 100), box(400, 100, { layer: '2' }), box(100, 400), box(400, 400, { layer: '2', group: 'h' }), box(700, 700, { group: 'h' })] };
+      const { draw, tool, saved } = await sketching([start]);
+      const theirs = JSON.stringify(start.items.filter(o => o.layer === '2'));
+      const set = (sel, v) => js(`(() => { const e = document.querySelector(${q(sel)}); e.value = ${q(v)}; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); })()`);
+      // Each way to change what is picked, from the same start. grab: what is picked by a click on the free mark.
+      const ways = {
+        drag: () => draw([[160, 140], [200, 200], [260, 260]]),
+        nudge: () => press('ArrowRight'),
+        recolour: () => set('#skColour .sk-code input', '#12ab34'),
+        opacity: () => set('#skOpacity input', '40'),
+        'line width': () => press(']'),
+        outline: () => click('#view-sketch [data-fill="false"]'),
+        'flip and line up': async () => { await click('#skArrange summary'); for (const b of ['#skFlipAcross', '#skFlipOver', '[data-align="bottom"]', '[data-align="right"]', '#skFront', '#skBack', '[data-order="forward"]']) await js(`document.querySelector('#skArrange ' + ${q(b)}).click()`); },
+        group: () => press('g', { ctrl: true }),
+        copy: () => press('d', { ctrl: true }),
+        frame: null, // (the paper itself: everything on it keeps its place)
+        'delete': () => press('Delete'),
+      };
+      for (const [name, act] of Object.entries(ways)) {
+        if (!act) continue;
+        await tool('select');
+        await draw([[160, 140], [160, 140]]);
+        const before = JSON.stringify((await saved()).items);
+        await act();
+        const now = (await saved()).items;
+        eq(JSON.stringify(now.filter(o => o.layer === '2')), theirs, `${kept}: ${name} leaves the marks of that layer alone`);
+        if (name !== 'group') assert(JSON.stringify(now) !== before, `${kept}: ${name} did change the free marks`);
+        while (JSON.stringify((await saved()).items) !== JSON.stringify(start.items) && !(await js('document.querySelector("#skUndo").disabled'))) await click('#skUndo');
+        eq(JSON.stringify((await saved()).items), JSON.stringify(start.items), `${kept}: back to the start after ${name}`);
+      }
+      // A box round all of it, and Ctrl+A.
+      for (const all of [() => draw([[20, 20], [500, 500], [1000, 1000]]), () => press('a', { ctrl: true })]) {
+        await tool('select');
+        await js('document.querySelector("#skCanvas").focus()');
+        await all();
+        assert((await text('#skTip')).startsWith('3 marks'), `${kept}: only the free marks are picked`);
+        await press('Delete');
+        eq(JSON.stringify((await saved()).items), theirs, `${kept}: only those are deleted`);
+        await click('#skUndo');
+      }
+      // The eraser on the free layer, on that layer, and Clear.
+      await tool('eraser');
+      await click('#view-sketch [data-whole="true"]');
+      await draw([[60, 140], [300, 140], [560, 140]]);
+      eq(JSON.stringify((await saved()).items.filter(o => o.layer === '2')), theirs, `${kept}: whole marks`);
+      await click('#skUndo');
+      await click('#view-sketch [data-whole="false"]');
+      await click('#skLayers .sk-layer:first-child .sk-name');
+      await draw([[60, 440], [560, 440]]);
+      eq(JSON.stringify((await saved()).items), JSON.stringify(start.items), `${kept}: the eraser on it does nothing`);
+      assert(await js('document.querySelector("#skMerge").disabled'), `${kept}: no Merge down from it`);
+      await click('#skClear');
+      await click('#skOK');
+      eq(JSON.stringify((await saved()).items), theirs, `${kept}: Clear leaves that layer`);
+    }
+  });
+
+  await test('Sketch tools: Undo brings a picture back after its own file is gone, and a picture that is lost is not "Saved"', async () => {
+    const { saved } = await sketching([{ frame: 'square', items: [] }]);
+    const files = () => fs.readdir(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures'));
+    const until = async (ready, what) => { for (let i = 0; i < 100; i++) { if (await ready()) return; await sleep(50); } throw new Error(`Timed out waiting: ${what}; the page says ${await text('#skStatus')}`); };
+    const own = path.join(tmp, 'sketch-photo.webp');
+    await fs.copyFile(path.join(ROOT, 'docs', 'renders', 'lighthouse-storm.webp'), own);
+    await click('#view-sketch [data-tool="picture"]');
+    const { root } = await cdp.send('DOM.getDocument'), { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#view-sketch input[type=file]' });
+    await cdp.send('DOM.setFileInputFiles', { nodeId, files: [own] });
+    await waitFor('document.querySelector("#skPhoto").open', 'two choices');
+    await click('#skAsPicture');
+    await waitFor('document.querySelectorAll("#skLayers .sk-layer").length === 2', 'the picture');
+    const { file } = (await saved()).items[0];
+    await fs.unlink(own); // moved away
+    await press('Delete');
+    await saved();
+    await until(async () => !(await files()).length, 'gone with the mark');
+    await click('#skUndo');
+    await until(async () => (await files()).includes(file), 'Undo brings it back');
+    eq((await saved()).items[0].file, file, 'saved with it');
+    await goto(APP + '/#help');
+    await goto(APP + '/#sketch');
+    await waitFor('document.querySelector("#skCanvas")?.offsetWidth', 'paper ready');
+    await waitFor(`(() => { const c = document.querySelector('#skCanvas'); return c.getContext('2d').getImageData(512, 512, 1, 1).data.slice(0, 3).join() !== '255,255,255'; })()`, 'seen again after a reload');
+    // Taken out before it had even come in: Undo still has it.
+    const page = await saved();
+    const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `const get = window.fetch; window.fetch = async (...a) => { if (String(a[0]).startsWith('/sketch-pictures/')) await new Promise(r => setTimeout(r, 1500)); return get(...a); };` });
+    const slow = await sketching([page]);
+    await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await js('document.querySelector("#skCanvas").focus()');
+    await press('a', { ctrl: true });
+    await press('Delete');
+    eq((await slow.saved()).items.length, 0, 'deleted');
+    await until(async () => !(await files()).length, 'its file too');
+    await click('#skUndo');
+    await until(async () => (await files()).includes(file), 'back with Undo');
+    await slow.saved();
+    // Really lost: the page has never seen it, and its file is not there.
+    const sofar = problems.length;
+    await fs.unlink(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures', file));
+    const { draw, tool } = await sketching([page]);
+    await until(async () => /gone/.test(await text('#skStatus')), 'said as soon as it is opened');
+    await tool('pen');
+    await draw([[60, 60], [200, 80]]);
+    await sleep(300);
+    await until(async () => /gone/.test(await text('#skStatus')), 'the page says so');
+    await sleep(300);
+    assert((await text('#skStatus')) !== 'Saved', 'and never Saved');
+    for (let n = problems.length - 1; n >= sofar; n--) if (problems[n].includes('404') && problems[n].includes(`/sketch-pictures/${file}`)) problems.splice(n, 1); // the browser logs the 404 it was meant to hit
+  });
+
+  await test('Sketch tools: Merge down with a layer at 0%, and "Saved" only when it is', async () => {
+    const line = (y, layer) => ({ kind: 'line', x: 100, y, w: 600, h: 0, ink: '#245aca', weight: 20, fill: false, label: '', ...(layer ? { layer } : {}) });
+    const { draw, tool, saved, pixel, exact } = await sketching([{ frame: 'square', layers: [{ id: '1', name: 'Layer 1' }, { id: '2', name: 'Ink', opacity: 0 }], items: [line(200), line(600, '2')] }]);
+    await click('#skLayers .sk-layer:first-child .sk-name');
+    await click('#skMerge');
+    const page = await saved();
+    assert(!(page.layers?.length > 1), 'one layer');
+    eq(page.items.length, 1, 'what could not be seen is not left behind');
+    eq(await pixel(400, 200), '36,90,202', 'the other is still there');
+    eq(await pixel(400, 600), '255,255,255', 'and it looks the same');
+    eq(await exact(), 0, 'painted as it is kept');
+    // One saved like that before still opens.
+    const old = await sketching([{ frame: 'square', items: [{ ...line(200), rubs: [['f']] }, line(500)], rubs: { f: { fade: 0 } } }]);
+    eq(await old.pixel(400, 500), '36,90,202', 'it opens');
+    eq(await old.pixel(400, 200), '255,255,255', 'the faded one unseen');
+    // Something goes wrong while the page is painted: what was drawn is saved all the same, or it says it isn't.
+    await old.tool('rectangle');
+    await old.saved();
+    const had = (await old.saved()).items.length;
+    await js(`(() => { const put = CanvasRenderingContext2D.prototype.stroke; CanvasRenderingContext2D.prototype.stroke = function () { throw new Error('painting failed on purpose'); }; window.__mend = () => { CanvasRenderingContext2D.prototype.stroke = put; }; })()`);
+    const before = problems.length;
+    await press('ArrowDown');
+    const said = await text('#skStatus');
+    await js('__mend()');
+    await sleep(400);
+    problems.splice(before);
+    const kept = (await fetch(APP + '/api/sketches').then(r => r.json())).pages[0].items;
+    eq(kept.length, had, 'the same marks');
+    assert(said !== 'Saved' || kept.at(-1).y !== page.items[0].y, 'not called saved too early');
+    const shown = await text('#skStatus');
+    const moved = kept.at(-1).y;
+    await press('ArrowDown');
+    eq(Math.round((await old.saved()).items.at(-1).y - moved), 8, `the change that failed to paint was saved (the page said ${said}, then ${shown})`);
+    await tool('pen');
+    await draw([[100, 800], [300, 800]]);
+    eq((await saved()).items.length, had + 1, 'and drawing goes on');
+  });
+
+  await test('Sketch tools: a photo without lines leaves nothing on disk', async () => {
+    const { saved } = await sketching([{ frame: 'square', items: [] }]);
+    const files = () => fs.readdir(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures'));
+    await js(`(async () => {
+      const c = document.createElement('canvas'); c.width = 400; c.height = 300;
+      const g = c.getContext('2d'); g.fillStyle = '#99aabb'; g.fillRect(0, 0, 400, 300);
+      const data = new DataTransfer();
+      data.items.add(new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'wall.png', { type: 'image/png' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) document.querySelector('#skCanvas').dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('document.querySelector("#skPhoto").open', 'two choices');
+    if (!(await js('document.querySelector("#skTrace").checked'))) await click('#skTrace');
+    await click('#skAsLines');
+    await toastText('no clear lines');
+    await waitFor('document.querySelector("#skWorking").hidden', 'done');
+    await sleep(300);
+    eq((await files()).join(), '', 'no file left');
+    eq((await fetch(APP + '/api/sketches').then(r => r.json())).pages[0].items.length, 0, 'no marks');
+    await click('#view-sketch [data-tool="rectangle"]');
+    eq((await saved()).items.length, 1, 'and drawing goes on');
   });
 
   await test('MOSS Image Pose picker: all ten models, phone, missing files and Library re-render', async () => {
@@ -10637,6 +11081,11 @@ esac
         await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: type === 'mouseMoved' && pos === from ? 'none' : 'left', buttons: type === 'mouseReleased' || (type === 'mouseMoved' && pos === from) ? 0 : 1, clickCount: 1 });
       }
     };
+    // A press on a part that is not picked only picks it: moving it takes a press of its own.
+    const tap = at => drag(at, [0, 0]);
+    const pull = async (part, by, side = false) => { await tap(await dot(part)); await drag(await dot(part, side), by); };
+    const part = () => js('document.querySelector("#poPick").value');
+    const rows = () => js('document.querySelectorAll("#poProps .insp-row").length');
     const size = () => js('(r => [Math.round(r.width), Math.round(r.height)].join())(document.querySelector("#poCanvas").getBoundingClientRect())');
 
     await click('#view-pose [data-preset="standing"]');
@@ -10649,26 +11098,64 @@ esac
     // A hand: the elbow follows, and the picture keeps its size when the sliders appear.
     await drag(await dot('lWrist'), [40, -220]);
     let pose = body(await saved());
-    eq(await text('#poPartName'), 'Left wrist', 'the dragged part is picked');
+    eq(await part(), 'lWrist', 'a press picks the part');
+    eq(JSON.stringify(pose), JSON.stringify(standing), 'and moves nothing');
+    await drag(await dot('lWrist'), [40, -220]);
+    pose = body(await saved());
     assert(pose.turn.lElbow[0] < -20 && JSON.stringify(pose.turn.lShoulder) !== JSON.stringify(standing.turn.lShoulder), `the arm bent to follow (${pose.turn.lElbow})`);
     assert((await text('#poWords')).includes('left arm raised'), 'the words follow the pose');
     // The hips: the figure crouches and both feet stay.
-    await drag(await dot('hips'), [0, 70]);
+    await pull('hips', [0, 70]);
     pose = body(await saved());
     assert(pose.at[1] < standing.at[1] - .08 && pose.turn.lKnee[0] > 20 && pose.turn.rKnee[0] > 20, `crouched (${pose.at[1]})`);
     eq(await size(), shown, 'the picture did not change size under the drag');
-    assert(await js('document.querySelectorAll("#poSliders .po-slider").length') === 4, 'the hips have three turns and their height');
+    eq(await rows(), 7, 'the hips have three turns and their height, and the person a position, facing and height');
+    // The forearm: a click on it picks it, and it swings alone, with the upper arm still.
+    const joints = one => js(`import('/pose-figure.js').then(m => m.solve(${JSON.stringify(one)}).at)`);
+    const [elbow, wrist] = [await dot('rElbow'), await dot('rWrist')], forearm = { x: elbow.x * .45 + wrist.x * .55, y: elbow.y * .45 + wrist.y * .55 };
+    let was = await joints(body(await saved()));
+    await tap(forearm);
+    eq(await part(), 'rElbow', 'a click on the forearm picks it, not the background');
+    await drag(forearm, [-60, -30]);
+    let now = await joints(body(await saved()));
+    const off = (a, b) => Math.hypot(...a.map((n, i) => n - b[i]));
+    assert(off(was.rWrist, now.rWrist) > .05 && off(was.rElbow, now.rElbow) < .003 && off(was.lWrist, now.lWrist) < .001, 'only the forearm moved');
+    // Kept in place: the hand stays while the upper body bends. Escape takes a drag back.
+    await click('#poPins [data-pin="rWrist"]');
+    was = now;
+    await pull('chest', [-14, 0]);
+    pose = body(await saved());
+    now = await joints(pose);
+    assert(pose.pins.join() === 'rWrist' && off(was.rWrist, now.rWrist) < .01 && off(was.lWrist, now.lWrist) > .02, 'the hand that is kept stays, the other goes along');
+    const still = await dot('chest');
+    for (const [type, dx] of [['mousePressed', 0], ['mouseMoved', 30], ['mouseMoved', 60]]) await cdp.send('Input.dispatchMouseEvent', { type, x: still.x + dx, y: still.y, button: 'left', buttons: 1, clickCount: 1 });
+    await press('Escape');
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: still.x + 60, y: still.y, button: 'left', buttons: 0, clickCount: 1 });
+    eq(JSON.stringify(body(await saved())), JSON.stringify(pose), 'Escape takes back a drag');
+    // Properties: a sum, a name dragged sideways, one Undo for it.
+    const enter = async (name, words) => { await js(`(i => { i.focus(); i.value = ${q(words)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#poProps [aria-label="${name}"]')); 1`); return body(await saved()); };
+    eq((await enter('Nod', '5+5')).turn.chest[0], 10, 'a sum in a number box');
+    const nod = await js(`(r => ({ x: r.left + 12, y: r.top + r.height / 2 }))([...document.querySelectorAll('#poProps .insp-label')].find(l => l.textContent === 'Nod').getBoundingClientRect())`);
+    await drag(nod, [40, 0]);
+    eq(body(await saved()).turn.chest[0], 30, 'a name dragged sideways changes its number');
+    await js('document.querySelector("#poCanvas").focus(); 1');
+    await press('z', { ctrl: true });
+    eq(body(await saved()).turn.chest[0], 10, 'and is one Undo');
+    await click('#poPins [data-pin="rWrist"]');
     // The side view moves a hand nearer.
     const z = (await js(`(async () => { const m = await import('/pose-figure.js'); const b = await (await fetch('/api/poses')).json(); return m.solve(b.pages[b.current].people[0].body).at.rWrist[2]; })()`));
-    await drag(await dot('rWrist', true), [-28, 0]);
+    await pull('rWrist', [-28, 0], true);
     await saved();
     const z2 = (await js(`(async () => { const m = await import('/pose-figure.js'); const b = await (await fetch('/api/poses')).json(); return m.solve(b.pages[b.current].people[0].body).at.rWrist[2]; })()`));
     assert(Math.abs(z2 - z) > .05, `the side view moved the hand nearer or farther (${z} to ${z2})`);
-    // A slider.
-    await js(`(() => { for (let i = 0; i < 20 && document.querySelector('#poPartName').textContent !== 'Head'; i++) { document.querySelector('#poCanvas').focus(); document.querySelector('#poCanvas').dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true })); } })()`);
-    eq(await text('#poPartName'), 'Head', '] steps through the body parts');
-    await js(`(() => { const i = document.querySelector('#poSliders input'); i.value = 20; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    eq(body(await saved()).turn.head[0], 20, 'the Nod slider turned the head');
+    // A part by the keyboard, and a number.
+    await js(`(() => { for (let i = 0; i < 20 && document.querySelector('#poPick').value !== 'head'; i++) { document.querySelector('#poCanvas').focus(); document.querySelector('#poCanvas').dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true })); } })()`);
+    eq(await part(), 'head', '] steps through the body parts');
+    eq((await enter('Nod', '20')).turn.head[0], 20, 'the Nod number turned the head');
+    for (const name of await js('[...document.querySelector("#poPick").options].map(o => o.value)')) { // every part has its numbers
+      await js(`(s => { s.value = ${q(name)}; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#poPick')); 1`);
+      assert(await js('[...document.querySelectorAll("#poProps input")].every(i => i.value !== "")'), `numbers for ${name || 'the person'}`);
+    }
     // Turning the view is not an edit: Undo skips it and keeps it.
     const box = await js('(r => ({ x: r.left + 24, y: r.top + 30 }))(document.querySelector("#poCanvas").getBoundingClientRect())');
     await drag(box, [90, 0]);
@@ -10676,15 +11163,15 @@ esac
     await js('document.querySelector("#poCanvas").focus(); 1');
     await press('z', { ctrl: true });
     pose = await saved();
-    assert(body(pose).turn.head[0] === 0 && pose.view[0] !== view[0], 'Undo takes back the slider and keeps the view');
+    assert(body(pose).turn.head[0] === 0 && pose.view[0] !== view[0], 'Undo takes back the number and keeps the view');
     await click('#view-pose [data-view="0"]');
     // The floor handle slides the person along the floor, and their pose stays.
     const stood = await saved();
-    await drag(await dot('base'), [60, 0]);
+    await pull('base', [60, 0]);
     pose = await saved();
     assert(pose.people[0].place.at[0] > stood.people[0].place.at[0] + .05 && pose.people[0].place.at[1] === 0, `moved along the floor (${pose.people[0].place.at})`);
     eq(JSON.stringify(body(pose)), JSON.stringify(body(stood)), 'the pose itself is unchanged');
-    assert(await js('document.querySelectorAll("#poSliders .po-slider").length') === 4, 'a person has Facing, Left / right, Near / far and Height');
+    eq(await rows(), 3, 'a person has a position, facing and height');
     await press('z', { ctrl: true });
 
     // A second person: they stand beside the first, take their own starting pose, and a click on a body picks it.
@@ -10749,12 +11236,12 @@ esac
     await press('z', { ctrl: true });
     await press('z', { ctrl: true });
     // Another shape and back: people come back the size they were, and the pose picture's shape stays on offer.
-    const was = (await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join();
+    const sizes = (await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join();
     await js(`(s => { s.value = 'wide'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#skFrame')); 1`);
     await sketched();
     assert(await js('[...document.querySelector("#skFrame").options].some(o => o.value === "portrait2")'), 'Portrait 2:3 is still offered on a sketch with people');
     await js(`(s => { s.value = 'portrait2'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#skFrame')); 1`);
-    eq((await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join(), was, 'the people are the size they were');
+    eq((await sketched()).items.map(o => [Math.round(o.w), Math.round(o.h)]).join(), sizes, 'the people are the size they were');
     await shot('sketch-people');
     // Back in Pose, the second person is removed again.
     await click('.tabs [data-view="pose"]');
@@ -10768,7 +11255,7 @@ esac
     await click('#poZoom [data-zoom-fit]');
     await js('document.querySelector("#poCanvas").focus(); 1');
     await press('z', { ctrl: true });
-    eq(await text('#poTip'), 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.', 'nobody is cut off after Undo');
+    eq(await text('#poTip'), 'Click a body part to pick it, then drag it. Nothing else is picked by accident. Drag the background to turn your view.', 'nobody is cut off after Undo');
     assert(!(await text('#poWords')).includes('from the'), `whole after Undo (${await text('#poWords')})`);
     // The seat is a guide: it is not in the picture.
     const plain = await js('document.querySelector("#poCanvas").toDataURL()');
@@ -10889,6 +11376,110 @@ esac
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
+  await test('a photo dropped on Pose becomes a pose of the people in it', async () => {
+    const before = problems.length;
+    // Someone with an arm out to the side, as the photo model writes it.
+    const m = await import('../public/pose-figure.js');
+    const one = m.newPose('portrait').people[0].body, at = m.solve({ ...one, turn: { ...one.turn, lShoulder: [0, 0, 90] } }).at;
+    const points = Array.from({ length: 70 }, () => [0, 0, 0]);
+    for (const [i, name] of Object.entries({ 5: 'lShoulder', 6: 'rShoulder', 7: 'lElbow', 8: 'rElbow', 9: 'lHip', 10: 'rHip', 11: 'lKnee', 12: 'rKnee', 13: 'lAnkle', 14: 'rAnkle', 41: 'rWrist', 62: 'lWrist', 0: 'head', 3: 'head', 4: 'head' })) points[i] = [at[name][0] + (i === '3' ? .08 : i === '4' ? -.08 : 0), -at[name][1] - .18, -at[name][2] - (i === '0' ? .1 : 0)];
+    const flat = points.map(([x, y, z]) => [48 + 110 * x / (z + 4), 48 + 110 * (y + 1) / (z + 4)]);
+    const array = list => `array([${list.map(p => `[${p.map(n => n.toFixed(6)).join(', ')}]`).join(',\n       ')}], dtype=float32)`;
+    comfy.setPhoto({ ready: false, things: JSON.stringify([[{ x: 10, y: 5, width: 60, height: 80, label: 'person', score: .9 }]]), people: `{'frames': [[{'pred_keypoints_3d': ${array(points)}, 'pred_keypoints_2d': ${array(flat)}, 'pred_cam_t': array([0., 1., 4.], dtype=float32)}]]}` });
+    const drop = () => js(`(async () => {
+      const c = document.createElement('canvas'); c.width = c.height = 96; const blob = await new Promise(r => c.toBlob(r));
+      const data = new DataTransfer(); data.items.add(new File([blob], 'photo.png', { type: 'image/png' }));
+      for (const type of ['dragover', 'drop']) document.querySelector('#view-pose').dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+    })()`);
+    const book = () => fetch(APP + '/api/poses').then(r => r.json());
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#pose`);
+    await waitFor('document.querySelector("#poCanvas").offsetWidth', 'Pose is open');
+    const had = (await book()).pages.length;
+    // The first time, it says what it needs, and "Not now" changes nothing.
+    await drop();
+    await waitFor('document.querySelector(".photo-setup")?.open', 'what a photo needs');
+    assert(/3 free files \(3\.6 GB\)/.test(await text('.photo-setup')), `says how much (${await text('.photo-setup')})`);
+    await click('.photo-setup [data-no]');
+    await waitFor('document.querySelector("#poPhoto").textContent === "From a photo"', 'ready again');
+    eq((await book()).pages.length, had, 'nothing was made');
+    // With the files there, the photo becomes a new pose, and ComfyUI keeps nothing of it.
+    comfy.setPhoto({ ready: true, things: JSON.stringify([[{ x: 10, y: 5, width: 60, height: 80, label: 'person', score: .9 }]]), people: `{'frames': [[{'pred_keypoints_3d': ${array(points)}, 'pred_keypoints_2d': ${array(flat)}, 'pred_cam_t': array([0., 1., 4.], dtype=float32)}]]}` });
+    await drop();
+    await toastText('The pose from your photo');
+    await waitFor('document.querySelector("#poStatus").textContent === "Saved"', 'saved');
+    const now = await book(), made = now.pages[now.current];
+    eq(now.pages.length, had + 1, 'a new pose');
+    const arm = m.solve(made.people[0].body).at;
+    assert(Math.abs(arm.lWrist[1] - arm.lShoulder[1]) < .05 && arm.lWrist[0] - arm.lShoulder[0] > .5, `the arm is out to the side (${arm.lWrist})`);
+    assert(await js('!document.querySelector("#poTraceBox").hidden'), 'the photo can be shown behind it');
+    assert(!Object.values(comfy.history).some(h => JSON.stringify(h.prompt).includes('prompt-maker_photo')), 'nothing of the photo stays in ComfyUI');
+    // A drag that is still going when the photo has been read belongs to the pose it began on.
+    comfy.setPhoto({ ready: true, wait: 700, things: JSON.stringify([[{ x: 10, y: 5, width: 60, height: 80, label: 'person', score: .9 }]]), people: `{'frames': [[{'pred_keypoints_3d': ${array(points)}, 'pred_keypoints_2d': ${array(flat)}, 'pred_cam_t': array([0., 1., 4.], dtype=float32)}]]}` });
+    await click('#poNew');
+    await waitFor('document.querySelector("#poStatus").textContent === "Saved"', 'the new pose is saved');
+    const mine = await book(), [bx, by, bw, bh] = await js('(e => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })(document.querySelector("#poCanvas"))');
+    const press = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x: bx + bw * x, y: by + bh * y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await drop();
+    await press('mousePressed', .05, .05);
+    await press('mouseMoved', .12, .05);
+    await sleep(2500);
+    eq(await js('document.querySelectorAll("#poPages button").length'), mine.pages.length, 'waits for the drag');
+    await press('mouseMoved', .2, .05);
+    await press('mouseReleased', .2, .05);
+    await waitFor(`document.querySelectorAll("#poPages button").length === ${mine.pages.length + 1}`, 'the photo’s pose arrives after the drag');
+    await waitFor('document.querySelector("#poStatus").textContent === "Saved"', 'saved');
+    const both = await book(), came = m.solve(both.pages.at(-1).people[0].body).at;
+    assert(Math.abs(came.lWrist[1] - came.lShoulder[1]) < .05, 'the new pose is the photo’s');
+    eq(JSON.stringify(both.pages[mine.current].people), JSON.stringify(mine.pages[mine.current].people), 'and the old one kept its figure');
+    for (let i = 0; i < 2; i++) { await click('#poRemove'); await click('#poDialog [value=ok]'); await sleep(150); }
+    // Nobody in it: says so.
+    comfy.setPhoto({ ready: true, things: '[[]]', people: '' });
+    await drop();
+    await toastText('No people were found');
+    eq((await book()).pages.length, had + 1, 'no empty pose');
+    comfy.setPhoto(null);
+    await click('#poRemove');
+    await click('#poDialog [value=ok]');
+    eq(problems.slice(before).join(' / '), '', 'no errors');
+  });
+
+  await test('Pose reaches Create with ComfyUI off, and a scene that takes its place takes its words out', async () => {
+    const before = problems.length, theme = await value('#theme');
+    // With its workflow set up, Create shows the choice of pose models too, and nobody knows which of them are here.
+    const post = async (url, body) => (await fetch(APP + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const flow = await post('/api/workflows', { ...await post('/api/workflows/prepare', { starter: 'moss-image-pose/pose.json' }), modelId: 'moss-image-pose' });
+    assert(flow.id, `the pose workflow is there (${JSON.stringify(flow).slice(0, 200)})`);
+    await comfy.stop();
+    try {
+      await cdp.send('Page.navigate', { url: 'about:blank' });
+      await sleep(200);
+      await goto(`${APP}/#create`);
+      await js(`{ localStorage.removeItem('pm.poseWords'); const t = document.querySelector('#theme'); t.value = 'a red coat'; t.dispatchEvent(new Event('input', { bubbles: true })); } 1`);
+      await choose('#targetSelect', 'krea2-raw');
+      await sleep(1500); // Create has heard that ComfyUI is off
+      await click('.tabs [data-view="pose"]');
+      await waitFor('document.querySelector("#poCanvas").offsetWidth && document.querySelector("#poWords").textContent', 'Pose is open');
+      const words = await text('#poWords');
+      await click('#poUse');
+      await toastText('Pose added to Create');
+      eq(await value('#targetSelect'), 'moss-image-pose', 'it switched models without ComfyUI');
+      eq(await value('#theme'), `a red coat, ${words}`, 'with the pose’s words');
+      await click('.tabs [data-view="studio3d"]');
+      await waitFor('document.querySelector("#scCanvas")?.offsetWidth && !document.querySelector("#scUse").disabled', '3D scene is open', 15000);
+      await click('#scUse');
+      await toastText('added to Create');
+      await waitFor('document.querySelector("#view-create.active")', 'on Create');
+      eq(await value('#theme'), 'a red coat', 'the old pose’s words are gone, yours stay');
+      eq(problems.slice(before).filter(p => !/ComfyUI|502|Failed to load resource/.test(p)).join(' / '), '', 'no errors');
+    } finally {
+      await comfy.start();
+      await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE' });
+      await js(`{ const t = document.querySelector('#theme'); t.value = ${q(theme)}; t.dispatchEvent(new Event('input', { bubbles: true })); } 1`);
+    }
+  });
+
   await test('3D scene drops and moves things, saves the camera and sends both pictures to Create', async () => {
     const before = problems.length;
     await goto(`${APP}/#create`);
@@ -10954,7 +11545,12 @@ esac
     };
     const near = await zoomToFace(.128);
     assert(near > .14 && near < .22, 'stopped just outside the face');
-    await choose('#scAxes [aria-label="Position Z"]', '-3');
+    const number = async (selector, text) => {
+      await type(selector, text);
+      await press('Enter');
+      await saved();
+    };
+    await number('#scAxes [aria-label="Position Z"]', '-6/2');
     const back = await zoomToFace(.188);
     assert(Math.abs(back + 3 - near) < .03, 'just as close to the face three metres farther back');
     await click('#scUndo');
@@ -11093,21 +11689,21 @@ esac
     await ready();
     eq(await value('#scFrame'), 'landscape', 'the shape reopened');
     eq(await value(percent), '200', 'the zoom reopened');
-    eq(await js('document.querySelectorAll("#scList button").length'), 3, 'the people and object reopened');
+    eq(await js('document.querySelectorAll("#scList [data-item]").length'), 3, 'the people and object reopened');
     eq(await value('#scAxes [aria-label="Position X"]'), String(Number(moved.items[0].position[0].toFixed(4))), 'move survived reload');
     await click('#scDelete');
     eq((await saved()).items.length, 2, 'deleted the picked person');
     await press('z', { ctrl: true });
     eq((await saved()).items.length, 3, 'Ctrl+Z after clicking Delete restores the person');
-    eq(await value('#scHeight input'), '100', 'normal height');
-    await js('document.querySelector("#scHeight input").select()');
+    eq(await value('#scAxes [aria-label="Size Y"]'), '100', 'normal height');
+    await js('document.querySelector(\'#scAxes [aria-label="Size Y"]\').select()');
     await cdp.send('Input.insertText', { text: '120' });
     const background = await point(.32, .04); // At 200% the second person fills the left corner.
     for (const type of ['mousePressed', 'mouseReleased']) {
       await cdp.send('Input.dispatchMouseEvent', { type, ...background, button: 'left', clickCount: 1 });
     }
     eq((await saved()).items[0].scale.join(), '1.2,1.2,1.2', 'height keeps the same scale on all axes');
-    await choose('#scHeight input', '100');
+    await number('#scAxes [aria-label="Size Y"]', '100');
     await choose('#scPose', 'saved-' + (people.length - 1));
     const copied = (await saved()).items[0].body;
     eq(JSON.stringify(copied.turn), JSON.stringify(people.at(-1).body.turn), 'copied only the body');
@@ -11171,6 +11767,389 @@ esac
     await check(true);
     eq(await text('#imageStepTitle'), 'Pose', 'Create uses the guide as a pose');
     assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('3D scene Properties edit, scrub, reset and paste in a single undo step', async () => {
+    await goto(APP + '/#studio3d');
+    await waitFor('document.querySelector("#scCanvas")?.offsetWidth', 'scene visible', 15000);
+    await click('#scNew');
+    const saved = async () => {
+      await waitFor('document.querySelector("#scStatus").textContent === "Saved"', 'saved');
+      const book = await fetch(APP + '/api/scenes').then(r => r.json());
+      return book.pages[book.current].items[0];
+    };
+    const y = '#scAxes [aria-label="Turn Y"]';
+    await type(y, '45+15');
+    await press('Enter');
+    eq((await saved()).rotation[1], 60, 'sum');
+    await click('#scAxes [data-insp-copy]');
+    await click('#scAxes [aria-label="Reset Turn"]');
+    eq((await saved()).rotation[1], 0, 'reset');
+    await click('#scAxes [data-insp-paste]');
+    eq((await saved()).rotation[1], 60, 'paste');
+    const handle = await locate('#scAxes .insp-box:has([aria-label="Turn Y"]) b');
+    const mouse = (type, dx) => cdp.send('Input.dispatchMouseEvent', { type, x: handle.x + dx, y: handle.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1 });
+    for (const abort of [true, false]) {
+      await mouse('mousePressed', 0);
+      await mouse('mouseMoved', 10);
+      await mouse('mouseMoved', 30);
+      eq(await value(y), '75', 'scrub uses total travel');
+      if (abort) await press('Escape');
+      await mouse('mouseReleased', 30);
+      eq((await saved()).rotation[1], abort ? 60 : 75, 'release or cancel');
+    }
+    await click('#scUndo');
+    eq((await saved()).rotation[1], 60, 'one undo');
+    await shot('3d-properties');
+    await click('#scPosing');
+    await choose('#scPart', 'lKnee');
+    await type('#scSliders input', '180');
+    await press('Enter');
+    eq((await saved()).body.turn.lKnee[0], 160, 'joint limit');
+    await click('#scUndo');
+    eq((await saved()).body.turn.lKnee[0], 0, 'joint undo');
+  });
+
+  async function freshScene() {
+    await goto(APP + '/#studio3d');
+    await waitFor('document.querySelector("#scCanvas")?.offsetWidth', 'scene visible', 15000);
+    await click('#scNew');
+    const saved = async () => {
+      await waitFor('document.querySelector("#scStatus").textContent === "Saved"', 'saved');
+      const book = await fetch(APP + '/api/scenes').then(r => r.json());
+      return book.pages[book.current];
+    };
+    const point = (x, y) => js(`(() => {
+      const r = document.querySelector('#scCanvas').getBoundingClientRect();
+      return { x: r.left + r.width * ${x}, y: r.top + r.height * ${y} };
+    })()`);
+    const mouse = (type, pos, modifiers = 0) => cdp.send('Input.dispatchMouseEvent', {
+      type, ...pos, modifiers, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+    });
+    const drag = async (a, b, modifiers, cancel = false) => {
+      await mouse('mousePressed', a, modifiers);
+      await mouse('mouseMoved', b, modifiers);
+      if (cancel) await press('Escape');
+      await mouse('mouseReleased', b, modifiers);
+      await sleep(60);
+    };
+    return { saved, point, drag };
+  }
+
+  await test('3D scene multi', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('#scCopy');
+    const start = (await saved()).items;
+    const picked = () => count('#scList [data-item][aria-pressed=true]');
+    const a = await point(.5, .4), b = { x: a.x + 35, y: a.y };
+    await drag(a, a, 8);
+    eq(await picked(), 2, 'Shift adds');
+    await drag(a, a, 2);
+    eq(await picked(), 1, 'Ctrl removes');
+    await press('a', { ctrl: true });
+    eq(await picked(), 2, 'Ctrl A');
+    const x = '#scAxes [aria-label="Position X"]';
+    eq(await value(x), '–', 'mixed');
+    await type(x, '+=1');
+    await press('Enter');
+    eq((await saved()).items.map(i => i.position[0]).join(), '1,1.35', 'relative edit');
+    await click('#scUndo');
+    await click('[data-sc-tool=select]');
+    await drag(await point(.02, .02), await point(.14, .08));
+    eq(await picked(), 0, 'empty box');
+    await drag(await point(.02, .02), await point(.96, .97));
+    eq(await picked(), 2, 'box picks both');
+    await click('[data-sc-tool=translate]');
+    await drag(a, b, 0, true);
+    eq(JSON.stringify((await saved()).items), JSON.stringify(start), 'Escape restores both');
+    await drag(a, b);
+    const moved = (await saved()).items;
+    assert(moved[0].position[0] > .05 && Math.abs(moved[1].position[0] - moved[0].position[0] - .35) < 1e-6, 'moved together');
+    await click('#scUndo');
+    await click('[data-sc-tool=rotate]');
+    await drag(a, b);
+    eq((await saved()).items.map(i => i.rotation[1]).join(), '35,35', 'turned together');
+    await click('#scUndo');
+    await click('[data-sc-tool=scale]');
+    await drag(a, b);
+    assert((await saved()).items.every(i => i.scale[0] > 1.1), 'sized together');
+    await click('#scCopy');
+    eq((await saved()).items.length, 4, 'copied both');
+    await click('#scDelete');
+    eq((await saved()).items.length, 2, 'deleted both');
+    await click('#scUndo');
+    eq((await saved()).items.length, 4, 'undo restored both');
+  });
+
+  await test('3D scene hierarchy', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('#scGroup');
+    await click('#scRename');
+    await type('#scList input', 'Guests');
+    await press('Enter');
+    // Read the scene in the frame it draws and the pose preview at the same lens.
+    // The export test above checks each preview against what arrives on Create.
+    const pictures = () => js(`(async () => {
+      const pictures = [];
+      for (const kind of ['pose', 'picture']) {
+        const format = document.querySelector('#scKindOut');
+        format.value = kind;
+        format.dispatchEvent(new Event('change'));
+        await new Promise(requestAnimationFrame);
+        pictures.push(document.querySelector(kind === 'pose' ? '#scPreview' : '#scCanvas').toDataURL());
+      }
+      return pictures;
+    })()`);
+    const original = await pictures();
+    const group = (await saved()).items.find(i => i.kind === 'group');
+    eq(group.name, 'Guests', 'inline name');
+    const action = label => click('#scList [aria-label="' + label + '"]');
+    await click('#scLibrary [data-add="person"]');
+    const second = (await saved()).items.at(-1);
+    assert((await pictures()).every((p, i) => p !== original[i]), 'both pictures show the second person');
+    await action('Hide ' + second.name);
+    assert((await pictures()).every((p, i) => p === original[i]), 'both pictures leave out hidden people and their shadows');
+    await action('Show ' + second.name);
+    await drag(await locate('#scList [data-row="' + second.id + '"] .sc-grip'), await locate('#scList [data-item="' + group.id + '"]'));
+    eq((await saved()).items.find(i => i.id === second.id).parent, group.id, 'drag into group');
+    await action('Fold Guests');
+    eq(await count('#scList [data-row]:not([hidden])'), 1, 'folded');
+    await action('Lock Guests');
+    const a = await point(.5, .4);
+    await drag(a, { x: a.x + 30, y: a.y });
+    eq((await saved()).items.find(i => i.id === 'p1').position.join(), '0,0,0', 'lock keeps items fixed');
+    await click('#scUndo');
+    await action('Unlock Guests');
+    await action('Hide Guests');
+    assert(await js('document.querySelector("#scKindOut").options[1].disabled'), 'no hidden poses to send');
+    await saved();
+    await reloadPage();
+    await waitFor('document.querySelector("#scCanvas")?.offsetWidth', 'scene reopened');
+    await action('Show Guests');
+    await action('Open Guests');
+    await click('#scList [data-item="' + group.id + '"]');
+    await shot('3d-hierarchy');
+    await click('#scRight');
+    assert((await saved()).items.filter(i => i.body).every(i => i.rotation[1] === 90), 'group turned');
+    await click('#scUngroup');
+    assert((await saved()).items.every(i => i.body && !i.parent), 'ungrouped');
+  });
+
+  await test('3D scene snap', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('#scSnap');
+    await choose('#scSpace', 'local');
+    await click('[data-sc-tool=rotate]');
+    const a = await point(.5, .4), b = { x: a.x + 37, y: a.y };
+    await drag(a, b);
+    eq((await saved()).items[0].rotation[1], 30, '15 degree turn');
+    await drag(a, b, 2);
+    eq((await saved()).items[0].rotation[1], 67, 'Ctrl temporarily unsnaps');
+    await click('[data-sc-tool=translate]');
+    await drag(a, b);
+    const pos = (await saved()).items[0].position;
+    assert(pos[0] > 0 && pos.every(n => Number.isInteger(n * 4)), '25 cm steps');
+    await click('#scUndo');
+    await type('#scAxes [aria-label="Position Y"]', '2');
+    await press('Enter');
+    await click('#scLibrary [data-add="dining-table"]');
+    await type('#scAxes [aria-label="Position X"]', '0');
+    await press('Enter');
+    await click('#scList [data-item="p1"]');
+    await click('#scUnder');
+    const y = (await saved()).items[0].position[1];
+    await click('#scFloor');
+    assert(Math.abs(y - (await saved()).items[0].position[1] - .75) < 1e-5, 'placed on the table and back on the floor');
+  });
+
+  await test('3D scene joints', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('#scPosing');
+    const body = async () => (await saved()).items[0].body;
+    const start = await body();
+    const head = await point(.5, .128);
+    const hover = async pos => {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pos });
+      await sleep(60);
+      return text('#scHover');
+    };
+    eq(await hover(head), 'Head', 'names the dot under the pointer');
+    await drag(head, { x: head.x + 25, y: head.y + 25 });
+    eq(await value('#scPart'), 'head', 'first press only picks');
+    await drag(head, { x: head.x + 3, y: head.y });
+    eq(JSON.stringify(await body()), JSON.stringify(start), 'no pose change before four pixels');
+    const ring = { x: head.x + 27, y: head.y + 27 };
+    eq(await hover(ring), 'Head · Lean', 'names the ring under the pointer');
+    await shot('3d-rings');
+    await drag(ring, { x: ring.x - 22, y: ring.y + 22 }, 0, true);
+    eq(JSON.stringify(await body()), JSON.stringify(start), 'Escape cancels turn');
+    await drag(ring, { x: ring.x - 22, y: ring.y + 22 });
+    const changed = await body();
+    assert(Math.abs(changed.turn.head[2]) > 5, 'blue ring turns Z');
+    changed.turn.head[2] = start.turn.head[2];
+    eq(JSON.stringify(changed), JSON.stringify(start), 'only one turn changed');
+    await click('#scUndo');
+    assert(await visible('#scGuides'), 'undo keeps posing open');
+    const hand = await point(.317, .484);
+    await drag(hand, hand);
+    await drag(hand, { x: hand.x - 30, y: hand.y - 30 });
+    const reached = await body();
+    assert(reached.turn.rElbow.join() !== start.turn.rElbow.join(), 'hand reaches');
+    eq(reached.turn.lElbow.join(), start.turn.lElbow.join(), 'other arm still');
+    await js('document.querySelector(\'[data-ui-theme-choice="midnight"]\').click()');
+    try {
+      await viewport(390, 844, true);
+      await js('document.querySelector("#view-studio3d .sk-board").scrollIntoView({block:"center"})');
+      await shot('3d-pose-phone');
+      await js('document.querySelector("#scSliders").scrollIntoView({block:"center"})');
+      await shot('3d-properties-phone');
+      assert(await js('document.documentElement.scrollWidth <= 390'), 'phone fits');
+    } finally {
+      await viewport(1440, 900);
+      await js('document.querySelector(\'[data-ui-theme-choice="sage"]\').click()');
+    }
+  });
+
+  await test('3D scene photo', async () => {
+    const { saved } = await freshScene();
+    const previous = await saved();
+    const file = path.join(tmp, 'scene.png');
+    await fs.writeFile(file, makePng(800, 600));
+    await js(`(() => {
+      const original = window.fetch;
+      window.fetch = (path, opts) => path !== '/api/photo' ? original(path, opts) :
+        Promise.resolve(Response.json(opts.method === 'GET' ? { missing: [] } :
+          { people: [], things: [{name:'diningtable', box:[200, 315, 400, 150]}, {name:'cat', box:[1,2,3,4]}], fov: 48 }));
+      window.restorePhoto = () => { window.fetch = original; };
+    })()`);
+    try {
+      await setFiles('#view-studio3d input[accept="image/*"]', [file]);
+      await waitFor('document.querySelector("#scTrace")?.offsetWidth', 'tracing photo');
+      const scene = await saved();
+      eq(scene.photoSize.join(), '800,600', 'shape preserved');
+      eq(scene.camera.fov, 48, 'photo lens');
+      eq(scene.items[0].prop, 'dining-table', 'table');
+      assert(!JSON.stringify(scene).includes('data:'), 'no photo on disk');
+      assert((await text('#toast')).includes('cat'), 'names omissions');
+      await shot('3d-photo');
+      await click('#scOverlay');
+      assert(!(await visible('#scTrace')), 'compare without the photo');
+      await click('#scOverlay');
+      await js('document.querySelector("#scCanvas").focus()');
+      await press('ArrowLeft');
+      await saved();
+      assert(!(await visible('#scTrace')), 'turning hides photo');
+      await click('#scUndo');
+      await click('#scUndo');
+      eq(JSON.stringify(await saved()), JSON.stringify(previous), 'photo page undone');
+      await click('#scRedo');
+      eq((await saved()).frame, 'photo', 'photo page restored');
+    } finally { await js('window.restorePhoto()'); }
+  });
+
+  await test('3D scene pins', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('[data-sc-pin=rWrist]');
+    eq((await saved()).items[0].body.pins.join(), 'rWrist', 'pin saved');
+    await reloadPage();
+    await waitFor('document.querySelector("[data-sc-pin=rWrist]")?.checked', 'pin opened');
+    await click('#scPosing');
+    const a = await point(.658, .424), b = { x: a.x + 12, y: a.y - 18 };
+    await drag(a, b);
+    eq(await value('#scPart'), 'lElbow', 'forearm selects the elbow');
+    const start = (await saved()).items[0].body;
+    await drag(a, b);
+    assert((await saved()).items[0].body.turn.lElbow.join() !== start.turn.lElbow.join(), 'forearm swings');
+    await click('#scUndo');
+    eq(JSON.stringify((await saved()).items[0].body), JSON.stringify(start), 'one undo');
+    await shot('3d-pins');
+  });
+
+  await test('3D scene GLB', async () => {
+    const { saved, point, drag } = await freshScene();
+    await click('#scDelete');
+    await saved();
+    // A single textured triangle with an offset, in centimetres.
+    const texture = makePng(8, 8);
+    const coords = Buffer.from(new Float32Array([0,0,0, 100,0,0, 50,100,0, 0,0, 1,0, .5,1]).buffer);
+    const bin = Buffer.concat([coords, texture, Buffer.alloc((4 - texture.length % 4) % 4)]);
+    const json = JSON.stringify({
+      asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, translation: [35, 75, 25] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }] }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 }, doubleSided: true }],
+      textures: [{ source: 0 }], images: [{ bufferView: 2, mimeType: 'image/png' }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0,0,0], max: [100,100,0] },
+        { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' }],
+      bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 },
+        { buffer: 0, byteOffset: 60, byteLength: texture.length }], buffers: [{ byteLength: bin.length }],
+    });
+    const data = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4));
+    const words = (...values) => Buffer.from(new Uint32Array(values).buffer);
+    const glb = Buffer.concat([words(0x46546c67, 2, 28 + data.length + bin.length, data.length, 0x4e4f534a), data, words(bin.length, 0x004e4942), bin]);
+    const file = path.join(tmp, 'Triangle.glb');
+    await fs.writeFile(file, glb);
+    await setFiles('#scFile', [file]);
+    await waitFor('document.querySelector("#scName").value === "Triangle"', 'GLB opened');
+    const item = (await saved()).items[0];
+    eq(item.kind, 'model', 'model in scene');
+    eq(item.position[1], 0, 'on floor');
+    const url = APP + '/api/scene-models/' + item.model, headers = { 'X-Scene-Model': '1' };
+    eq((await fetch(url)).status, 403, 'app header required');
+    const get = () => fetch(url, { headers });
+    const served = await get();
+    eq(served.headers.get('cache-control'), 'no-store', 'private file');
+    assert(Buffer.from(await served.arrayBuffer()).equals(glb), 'exact saved model');
+    await fs.unlink(file);
+    await click('#scDelete');
+    await saved();
+    await click('#scUndo');
+    await saved();
+    assert(Buffer.from(await (await get()).arrayBuffer()).equals(glb), 'undo survives loss of original file');
+    await reloadPage();
+    await waitFor('document.querySelector("#scCanvas")?.offsetWidth', 'model reopened');
+    await shot('3d-model');
+    await click('#scCopy');
+    await saved();
+    await click('#scDelete');
+    await saved();
+    eq((await get()).status, 200, 'original still uses it');
+    const a = await point(.5, .55);
+    await drag(a, { x: a.x + 24, y: a.y });
+    assert((await saved()).items[0].position[0] > 0, 'picture drag moves model');
+    await type('#scAxes [aria-label="Size Y"]', '75');
+    await press('Enter');
+    eq((await saved()).items[0].scale[1], .75, 'size');
+    await click('#scList [aria-label="Lock Triangle"]');
+    assert(!(await visible('#scProperties')), 'locked model is not picked');
+    await click('#scList [aria-label="Unlock Triangle"]');
+    await click('#scList [aria-label="Hide Triangle"]');
+    assert((await saved()).items[0].hidden, 'model hidden');
+    await click('#scList [aria-label="Show Triangle"]');
+    await click('#scList [data-item]');
+    await click('#scDelete');
+    await saved();
+    eq((await get()).status, 404, 'last use gone');
+    await click('#scUndo');
+    await saved();
+    eq((await get()).status, 200, 'undo restores model');
+    await click('#scRight');
+    eq((await saved()).items[0].rotation[1], 90, 'model turns');
+    await click('#scUndo');
+    await saved();
+    await js(`(async () => {
+      const file = new File([await (await fetch('${url}', {headers:{'X-Scene-Model':'1'}})).blob()], 'Dropped.glb');
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(file);
+      document.querySelector('#view-studio3d').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('document.querySelector("#scName").value === "Dropped"', 'GLB drop');
+    eq((await saved()).items.length, 2, 'drop adds a model');
+    await viewport(390, 844, true);
+    try {
+      await js('document.querySelector("#view-studio3d aside").scrollIntoView({block:"center"})');
+      await shot('3d-model-phone');
+      assert(await js('document.documentElement.scrollWidth <= 390'), 'phone fits');
+    } finally { await viewport(1440, 900); }
   });
 
   await test('zoom: Sketch and Pose show, keep and send exactly the part you choose', async () => {
