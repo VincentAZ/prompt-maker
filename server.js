@@ -35,6 +35,7 @@ import * as models from './lib/models.js';
 import * as loras from './lib/loras.js';
 import * as recipe from './lib/recipe.js';
 import * as saveTo from './lib/save-to.js';
+import * as secondCard from './lib/second-card.js';
 import { planZip, writeZip } from './lib/zip.js';
 import { convertUiWorkflow, isApiWorkflow, isUiWorkflow, pruneToOutputs, ConvertError } from './lib/comfy-convert.js';
 
@@ -849,7 +850,7 @@ const comfyPresent = settings => comfy.status(settings.comfyUrl).then(() => true
 async function servicesStatus() {
   const settings = await store.getSettings();
   const procTask = services.comfyProcess(settings.comfyUrl);
-  const [llms, comfyStatus, proc, app, onService, lmsInstalled, ffmpeg] = await Promise.all([
+  const [llms, comfyStatus, proc, app, onService, lmsInstalled, ffmpeg, second] = await Promise.all([
     listLlms(settings.lmStudioUrl).catch(() => null),
     comfyState(settings.comfyUrl, procTask),
     procTask,
@@ -857,6 +858,7 @@ async function servicesStatus() {
     services.underService(),
     firstSetup.lmsReady(),
     ffmpegSetup.status(),
+    secondCard.status(settings).catch(() => null),
   ]);
   if (proc?.dir) {
     const learned = { dir: proc.dir, python: proc.python, pre: proc.pre, args: proc.args };
@@ -889,6 +891,7 @@ async function servicesStatus() {
       version: comfyStatus?.version || '',
       updatable: services.isLocalUrl(settings.comfyUrl) && (await comfySetup.updatable(launch.dir)), // one Prompt Maker set up: ⬆ Update ComfyUI
     },
+    second, // a second computer's graphics card, or null where none is set up
     ffmpeg: { ok: ffmpeg.ok, via: ffmpeg.via, version: ffmpeg.version, supported: ffmpeg.supported, setup: ffmpeg.job }, // the video tools, and their set-up while it runs
   };
 }
@@ -2432,6 +2435,7 @@ async function route(req, res) {
       await store.setSaveToFolder(null);
       return sendJson(res, 200, { ok: true });
     }
+    if (p === '/api/save-to/downloads' && m === 'PUT') return sendJson(res, 200, await saveTo.changeDownloads(await readBody(req)));
     if (p === '/api/save-to/list' && m === 'POST') return sendJson(res, 200, await saveTo.list(await readBody(req)));
     if (p === '/api/save-to/new' && m === 'POST') return sendJson(res, 200, await saveTo.create(await readBody(req)));
     if (p === '/api/save-to' && m === 'POST') {
@@ -2445,7 +2449,7 @@ async function route(req, res) {
   }
 
   // Both responses carry the defaults the Settings page needs (e.g. for "Reset to default").
-  const settingsView = s => ({ ...s, saveToFolder: undefined, defaultMasterPrompt: DEFAULT_MASTER_PROMPT, dataDir: store.DATA_DIR, version: VERSION, startedAt: STARTED_AT });
+  const settingsView = s => ({ ...s, saveToFolder: undefined, downloadFolder: undefined, defaultMasterPrompt: DEFAULT_MASTER_PROMPT, dataDir: store.DATA_DIR, version: VERSION, startedAt: STARTED_AT });
   if (p === '/api/settings' && m === 'GET') return sendJson(res, 200, settingsView(await store.getSettings()));
   if (p === '/api/looks' && m === 'GET') return sendJson(res, 200, await store.listLooks());
   if (p === '/api/looks' && m === 'PUT') return sendJson(res, 200, await store.saveLooks(await readBody(req)));
@@ -2610,7 +2614,7 @@ async function route(req, res) {
     sendJson(res, 200, { ok: true, service: await services.underService() });
     return restartApp();
   }
-  if ((match = p.match(/^\/api\/services\/(comfy|lms|app|all)\/(start|stop)$/)) && m === 'POST') {
+  if ((match = p.match(/^\/api\/services\/(comfy|lms|second|app|all)\/(start|stop)$/)) && m === 'POST') {
     const [, what, action] = match;
     if (what === 'comfy' && comfyUpdating) throw store.httpError(409, 'ComfyUI is updating. Wait for the update to finish.');
     const settings = await store.getSettings();
@@ -2618,6 +2622,7 @@ async function route(req, res) {
     if (what === 'comfy') await services.stopComfy(settings, () => comfyPresent(settings));
     else if (what === 'lms' && action === 'start') await startServer(settings.lmStudioUrl);
     else if (what === 'lms') await services.stopLmStudio();
+    else if (what === 'second') await (action === 'start' ? secondCard.connect() : secondCard.disconnect());
     else if (what === 'all' && action === 'stop') {
       // Everything, then this server: frees the GPU. What fails to stop (e.g. a ComfyUI started elsewhere) doesn't block the rest.
       const left = [];
@@ -3272,6 +3277,8 @@ server.listen(PORT, HOST, async () => {
   const settings = await store.getSettings().catch(() => null);
   // The start-with-the-computer setup written by an older version, or for this copy's Node that's gone: rewrite it.
   autostart.status().then(st => (st.missing || st.old) && !st.elsewhere && autostart.repair()).catch(() => {});
+  // "Connect the second graphics card along with it", where there is one.
+  if (settings) secondCard.connectAtStart(settings).then(on => on && console.log('Connecting the second graphics card…'), err => console.warn(err.message));
   if (settings?.comfyAutostart && !(await comfyPresent(settings))) {
     services.startComfy(settings).then(() => console.log('Starting ComfyUI…'), err => console.warn(`Couldn't start ComfyUI: ${err.message}`));
   } else if (settings && (await comfyUp(settings))) {

@@ -7,7 +7,7 @@ import { newScene, startingBody } from '../public/studio3d-data.js';
 import { PROPS, partsOf, boundsOf } from '../public/studio3d-props.js';
 import { STARTERS } from '../public/studio3d-starters.js';
 import { FRAMES, PARTS, PRESETS, onPicture, solve } from '../public/pose-figure.js';
-import { besideFace } from '../public/studio3d-view.js';
+import { besideFace, facingAfter, SceneHandles } from '../public/studio3d-view.js';
 import { validScenes } from '../lib/scenes.js';
 
 test('every object draws one mesh per expanded part with finite bounds, and releases each resource once', () => {
@@ -56,6 +56,47 @@ test('standing and ready scenes are saveable and independent copies', () => {
     assert(validScenes({ current: 0, pages: [page] }), id);
     release(buildItem(page.items[0]));
   }
+});
+
+test('a sideways turn preserves tilt and rotates about the room’s upright axis, even across a full turn', () => {
+  const page = newScene(), [item] = page.items;
+  item.rotation = [25, 350, -12];
+  const model = buildItem(item);
+  const expected = model.quaternion.clone().premultiply(
+    new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2));
+  item.rotation[1] = facingAfter(item.rotation[1], 90);
+  place(model, item);
+  assert(model.quaternion.angleTo(expected) < 1e-6);
+  assert.deepEqual(model.position.toArray(), [0, 0, 0]);
+  assert.equal(facingAfter(76, -52, true), 31, 'snap relative to the starting angle');
+  assert.equal(facingAfter(76, -52), 24);
+  item.rotation[1] = facingAfter(-3600, -10890);
+  assert.equal(item.rotation[1], -90);
+  assert(validScenes({ current: 0, pages: [page] }));
+  release(model);
+});
+
+test('turn rings favour facing at crossings, leave room for direct drags and still allow both tilts', () => {
+  const camera = new T.PerspectiveCamera(30, 1, .01, 100);
+  camera.position.set(0, 0, 4);
+  const scene = new T.Scene(), model = new T.Group();
+  const handles = new SceneHandles(camera, { style: {}, addEventListener() {}, removeEventListener() {} });
+  scene.add(model, handles.getHelper());
+  handles.attach(model);
+  handles.setMode('rotate');
+  scene.updateMatrixWorld();
+  const pick = (x, y) => {
+    handles.pointerHover({ x, y });
+    return handles.axis;
+  };
+  assert.equal(pick(.014, .047), 'Y', 'near the upright and red crossing');
+  assert.equal(pick(.22, .045), 'Y', 'near the upright and blue crossing');
+  assert.equal(pick(.13, 0), 'Y', 'directly on the edge-on upright arc');
+  assert.equal(pick(.011, .12), 'X');
+  assert.equal(pick(.14, .2), 'Z');
+  assert.equal(pick(-.15, .15), null, 'no invisible back arc');
+  assert.equal(pick(-.08, .085), null, 'no hidden free-turn ball');
+  handles.dispose();
 });
 
 test('the pose camera and three.js put each dot at the same pixel in all five shapes, even close up', () => {

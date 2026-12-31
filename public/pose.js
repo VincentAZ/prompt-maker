@@ -18,7 +18,7 @@ const tipFor = part => TIPS[part] || TIPS[part.slice(1)];
 const FIXED = /^[lr](Shoulder|Hip)$/; // dots to pick, not to drag
 const SKETCH_FRAME = { square: 'square', portrait: 'portrait2', tall: 'tall', landscape: 'landscape2', wide: 'wide' }; // Sketch's names for the same sizes
 
-export function createPose(root, { api, toast, use, sketch }) {
+export function createPose(root, { api, toast, use, sketch, savePicture }) {
   root.innerHTML = `
     <header class="page-head sk-row">
       <div><h1>Pose</h1><p>Pose one person or several, then choose Use on Create to make a picture of them in that pose.</p></div>
@@ -481,10 +481,7 @@ export function createPose(root, { api, toast, use, sketch }) {
   $('#poDownload').onclick = () => {
     if (empty()) return;
     draw(page());
-    const link = document.createElement('a');
-    link.download = `pose-${current + 1}.png`;
-    link.href = canvas.toDataURL();
-    link.click();
+    savePicture(`pose-${current + 1}.png`, canvas.toDataURL());
   };
   // The people go to a new sketch as simple bodies, where they are in this picture, to draw a setting around them.
   $('#poSketch').onclick = async () => {

@@ -369,13 +369,24 @@ function confirmClick(btn, label, action) {
   }, 3000);
 }
 
-function download(filename, data) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+// The browser's own download: on another device, where Prompt Maker can't save into a folder.
+function browserDownload(name, href) {
+  const a = Object.assign(document.createElement('a'), { href, download: name });
   document.body.append(a);
   a.click();
   a.remove();
+}
+function download(filename, data) {
+  const json = JSON.stringify(data, null, 2);
+  if (saveTo.downloads()) return saveTo.download([{ name: filename, json }]);
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  browserDownload(filename, url);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// A picture made on a page (a sketch, a pose, a 3D scene): a PNG as a data URL.
+function savePicture(name, picture) {
+  if (saveTo.downloads()) saveTo.download([{ name, picture }]);
+  else browserDownload(name, picture);
 }
 
 const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
@@ -963,7 +974,7 @@ async function joinVideos(items, title) {
   return r;
 }
 const sketch = createSketch($('#view-sketch'), {
-  api, toast,
+  api, toast, savePicture,
   slots: () => pictureSlots().slice(0, 1 + $$('#extraSlots .xslot').length).map((s, i) => s.label || `Picture ${i + 1}`),
   use: async (image, ratio, slot) => {
     const model = currentModel();
@@ -999,7 +1010,7 @@ const sketch = createSketch($('#view-sketch'), {
 // 🧍 Pose: the figure goes to a model that follows a pose picture. The one on Create is kept when it does, else
 // Create switches to the first that does (MOSS Image Pose), so there is nothing to set up first.
 const pose = createPose($('#view-pose'), {
-  api, toast,
+  api, toast, savePicture,
   // The people go to Sketch as simple bodies, to draw a room or a place around them.
   sketch: async (frame, marks) => {
     await sketch.addPage(frame, marks);
@@ -1042,7 +1053,7 @@ async function openStudio3d() {
   try {
     const { createStudio3d } = await import('./studio3d.js');
     if (!isView('studio3d')) return;
-    studio3d ||= createStudio3d($('#view-studio3d'), { api, toast, use: useScene });
+    studio3d ||= createStudio3d($('#view-studio3d'), { api, toast, savePicture, use: useScene });
     await studio3d.open();
   } catch (err) { toast(`Couldn’t open 3D scene. ${err.message}`, true); }
 }
@@ -2770,6 +2781,7 @@ function renderRole() {
     $('#dropzone .dz-title').innerHTML = 'Drop a pose picture, paste it, or <u>browse</u>';
     $('#dzSub').textContent = 'Send a figure from Pose. The finished picture keeps its size.';
     if (state.manual) $('#roleHint').textContent = 'The picture sets the body position. Describe that pose in one or two sentences in your prompt too.';
+    if (state.image?.sticks === false) $('#roleHint').textContent = 'This isn’t a stick figure. Stick figures give sharper pictures here. Make one in Pose, or choose Only the poses in 3D scene. Then describe the place in Your idea.';
   } else if (paired) {
     $('#imageStepTitle').textContent = 'Place';
     $('#imageStepOpt').textContent = 'the setting to keep';
@@ -3244,6 +3256,19 @@ async function loadImageFile(file, { source = null, quiet = false } = {}) {
   }
 }
 
+// A pose picture is thin coloured lines on black. Checked small: nearly all of it is black.
+function isStickFigure(picture) {
+  try {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(picture, 0, 0, 64, 64);
+    const { data } = g.getImageData(0, 0, 64, 64);
+    let black = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] < 9 || Math.max(data[i], data[i + 1], data[i + 2]) < 24) black++;
+    return black / 4096 > 0.6;
+  } catch { return true; } // can't tell: say nothing
+}
+
 function setImage(img) {
   if (img && $('[data-panel="create-image"]')._btn) setPanel($('[data-panel="create-image"]'), false, false);
   if (!usesPlaceAndPerson(currentModel(), pictureSlots()) && img !== state.image && !(img && state.image && ((img.file && img.file === state.image.file) || (img.dataUrl && img.dataUrl === state.image.dataUrl)))) setSheet(''); // another person
@@ -3252,7 +3277,10 @@ function setImage(img) {
   const preview = $('#imagePreview');
   if (img) {
     preview.onload = () => {
-      if (state.image !== img || img.ratio) return;
+      if (state.image !== img) return;
+      img.sticks = isStickFigure(preview);
+      if (effectiveRole() === 'pose') renderRole();
+      if (img.ratio) return;
       img.ratio = preview.naturalWidth / preview.naturalHeight;
       if (ownAspect(currentModel(), img.ratio)) matchImageAspect(); // restored without its shape: a video needs it
     };
@@ -5440,16 +5468,16 @@ $('#reelGrid').addEventListener('click', reelPick.click, true);
 $('#reelBody').addEventListener('pointerdown', e => { if (!reelDrag) reelPick.press(e); });
 
 $('#reelSelClear').addEventListener('click', clearReelPicked);
-// ⬇ Download: one picked render as it is, several as one .zip (the server streams it; a hidden frame takes the
-// answer, so the page stays put and the browser shows its own progress).
+// ⬇ Download: into your download folder, each its own file (save-to.js). On another device the browser takes them:
+// one picked render as it is, several as one .zip (the server streams it; a hidden frame takes the answer, so the
+// page stays put and the browser shows its own progress).
 $('#reelSelDownload').addEventListener('click', () => {
-  const files = reelItems.filter(it => reelPicked.has(reelKey(it))).map(it => it.file.file);
-  if (!files.length) return;
+  const picked = reelItems.filter(it => reelPicked.has(reelKey(it))).map(it => ({ file: it.file.file, name: it.file.name || it.file.file }));
+  if (!picked.length) return;
+  if (saveTo.downloads()) return saveTo.download(picked);
+  const files = picked.map(f => f.file);
   if (files.length === 1) {
-    const a = Object.assign(document.createElement('a'), { href: `/renders/${encodeURIComponent(files[0])}`, download: files[0].split('/').pop() });
-    document.body.append(a);
-    a.click();
-    a.remove();
+    browserDownload(files[0].split('/').pop(), `/renders/${encodeURIComponent(files[0])}`);
     return toast('⬇ Downloading it');
   }
   let frame = $('#downloadFrame');
@@ -8616,11 +8644,11 @@ $('#dupModelBtn').addEventListener('click', () => {
 const portable = ({ builtin, edited, ...m }) => m;
 $('#exportModelBtn').addEventListener('click', () => {
   const m = modelById(state.editId);
-  if (m) { download(`${m.id}.json`, portable(m)); toast(`⤒ Exported ${m.id}.json`); }
+  if (m) { download(`${m.id}.json`, portable(m)); saveTo.downloads() || toast(`⤒ Exported ${m.id}.json`); }
 });
 $('#exportAllBtn').addEventListener('click', () => {
   download(`prompt-maker-models-${new Date().toISOString().slice(0, 10)}.json`, state.models.map(portable));
-  toast(`⤒ Exported ${state.models.length} models`);
+  saveTo.downloads() || toast(`⤒ Exported ${state.models.length} models`);
 });
 $('#useModelBtn').addEventListener('click', () => {
   if (state.dirty) return formMessage('Save your changes first so Create uses the latest instructions.');
@@ -8902,6 +8930,16 @@ $('#sComfyAutostart').addEventListener('change', async e => {
   }
 });
 
+$('#sSecondAutostart').addEventListener('change', async e => {
+  try {
+    state.settings = await api('/api/settings', { method: 'PUT', body: { secondCardAutostart: e.target.checked } });
+    toast(e.target.checked ? '🔗 The second graphics card connects along with Prompt Maker' : "🔗 The second graphics card won't connect on its own");
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    toast(err.message, true);
+  }
+});
+
 // "Don't show this again" on the delete warning, undone (Settings → Data & updates).
 $('#deleteWarnBack').addEventListener('click', () => {
   saved.set('deleteWarned', false);
@@ -9024,6 +9062,18 @@ function renderServices(st) {
   const updateButton = $('[data-act="comfy-update"]');
   updateButton.hidden = !comfy.updatable;
   updateButton.disabled = Boolean(busy) || comfy.setup?.state === 'running';
+  // A second computer's graphics card, where its link is set up.
+  const { second } = st;
+  $('.svc[data-svc="second"]').hidden = !second;
+  $('#sSecondAutostart').closest('label').hidden = !second;
+  if (second) {
+    $('#sSecondAutostart').checked = second.autostart;
+    row('second', !second.on
+      ? { dot: 'bad', text: 'Not connected. Every render uses this computer’s card', start: true, stop: false }
+      : second.card
+        ? { dot: 'ok', text: `Connected · ${second.card}`, start: false, stop: true }
+        : { dot: 'warn', text: comfy.running ? 'Link on, but the other card isn’t answering. Is that computer on?' : 'Ready once ComfyUI runs', start: false, stop: true });
+  }
   const ff = st.ffmpeg; // (missing from an older server still running: see svcStale)
   row('ffmpeg', !ff
     ? { dot: '', text: 'Known once Prompt Maker restarts' }
@@ -9044,7 +9094,7 @@ function renderServices(st) {
   $('#sComfyFolder').placeholder = comfy.launch?.from && comfy.launch.from !== 'set' ? `found: ${comfy.launch.dir}` : 'found automatically';
   // Keep watching while ComfyUI is on its way up.
   clearTimeout(servicesPoll);
-  if ((comfy.updating || comfy.starting || busy === 'start' || comfy.setup?.state === 'running' || lms.setup?.state === 'running' || st.ffmpeg?.setup?.state === 'running') && isView('settings')) servicesPoll = setTimeout(loadServices, 2000);
+  if ((comfy.updating || comfy.starting || (second?.on && !second.card && comfy.running) || busy === 'start' || comfy.setup?.state === 'running' || lms.setup?.state === 'running' || st.ffmpeg?.setup?.state === 'running') && isView('settings')) servicesPoll = setTimeout(loadServices, 2000);
 }
 
 // With Prompt Maker's server stopped, nothing here can be checked or pressed: say so instead of showing stale states.
@@ -9266,7 +9316,7 @@ async function serviceAction(btn) {
   btn.textContent = action === 'start' ? 'Starting…' : 'Stopping…';
   try {
     await api(`/api/services/${what}/${action}`, { method: 'POST' });
-    toast({ 'lms-start': '🔌 LM Studio is on', 'lms-stop': '■ LM Studio is off, and its models are unloaded', 'comfy-stop': '■ ComfyUI is off' }[act]);
+    toast({ 'lms-start': '🔌 LM Studio is on', 'lms-stop': '■ LM Studio is off, and its models are unloaded', 'comfy-stop': '■ ComfyUI is off', 'second-start': '🔗 Connecting the second graphics card…', 'second-stop': '■ The second graphics card is disconnected' }[act]);
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -10426,7 +10476,7 @@ function renderSettings() {
 }
 
 // The Start-up switch saves on its own, so it never makes the form unsaved.
-const marksSettingsDirty = e => { if (!['sAutostart', 'sDesktopShortcut', 'sComfyAutostart', 'sDodWipe'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
+const marksSettingsDirty = e => { if (!['sAutostart', 'sDesktopShortcut', 'sComfyAutostart', 'sSecondAutostart', 'downloadAsk', 'sDodWipe'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
 $('#settingsForm').addEventListener('input', marksSettingsDirty);
 // Where ComfyUI's output folder is, as a hint in the field (it's usually found on its own).
 function showOutputDir() {
@@ -11554,7 +11604,7 @@ function renderPosePicker() {
   }
   const hint = selected.family === 'MOSS SFT'
     ? 'SFT is recommended for matching the pose. 8-bit uses less graphics memory than Full.'
-    : `Pose matching is experimental with ${selected.family}. If the pose changes, try MOSS SFT.`;
+    : `Best with MOSS SFT: the pose guide was made for it. ${selected.family} can miss the pose or leave faces unfinished.`;
   if ($('#poseModelHint').textContent !== hint) $('#poseModelHint').textContent = hint;
 }
 
@@ -13744,7 +13794,7 @@ $('#chainBox').addEventListener('click', async e => {
     return $('#chainImportInput').click();
   } else if (act === 'export') {
     const r = state.recipes.find(x => x.id === state.chain.recipeId);
-    if (r) { download(`${r.id}.prompt-maker-chain.json`, (({ builtin, edited, ...x }) => x)(r)); toast(`⤒ Exported “${r.name}”`); }
+    if (r) { download(`${r.id}.prompt-maker-chain.json`, (({ builtin, edited, ...x }) => x)(r)); saveTo.downloads() || toast(`⤒ Exported “${r.name}”`); }
     return;
   } else if (act === 'delete-recipe') {
     const r = state.recipes.find(x => x.id === state.chain.recipeId);
@@ -14411,7 +14461,7 @@ function lbRender() {
     <div class="lb-rate" role="group" aria-label="How good is it?"><span class="lb-rate-q">How good is it?</span>${RATINGS.map((name, n) => `<button type="button" class="chip-btn" data-lb-rate="${n}" aria-pressed="${rating === n}" title="${rating === n ? 'Click again to take the rating off' : `Rate it ${name} (key ${n})`}"><b>${starsOf(n)}</b> ${name}</button>`).join('')}</div>
     <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(render.text)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
     <div class="lb-actions">
-      <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}">${utilityIcon('download')} Download</a>
+      <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}" data-lb="download">${utilityIcon('download')} Download</a>
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
       <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
@@ -14445,6 +14495,11 @@ function lbRender() {
     e.currentTarget.textContent = `${open ? '▾' : '▸'} Your idea`;
   });
   $('[data-lb="copy"]', $('#lbInfo')).addEventListener('click', e => copyText(render.text, e.currentTarget));
+  $('[data-lb="download"]', $('#lbInfo')).addEventListener('click', e => {
+    if (!saveTo.downloads()) return; // the link itself: the browser downloads it
+    e.preventDefault();
+    saveTo.download([{ file: file.file, name: file.name || file.file }]);
+  });
   $('[data-lb="save"]', $('#lbInfo'))?.addEventListener('click', () => saveTo.open([{ file: file.file, name: file.name || file.file }]));
   $$('[data-lb-rate]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => rateInLightbox(Number(b.dataset.lbRate))));
   $('[data-lb-brain]', $('#lbInfo'))?.addEventListener('click', e => {
@@ -14698,7 +14753,7 @@ $('#wfList').addEventListener('click', async e => {
     } else if (btn.dataset.act === 'export') {
       const w = await api(`/api/workflows/${id}`);
       download(`${slug(w.name) || 'workflow'}.prompt-maker.json`, { format: 'prompt-maker-workflow', version: 1, name: w.name, prompt: w.prompt, mapping: w.mapping, options: w.options, models: w.models || [] });
-      toast('⤒ Workflow exported');
+      saveTo.downloads() || toast('⤒ Workflow exported');
     } else if (btn.dataset.act === 'delete') {
       confirmClick(btn, 'Sure?', async () => {
         try {

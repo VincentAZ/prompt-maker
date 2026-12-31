@@ -118,7 +118,7 @@ function paint(canvas, page, scale = 1) {
 const toolButton = kind => `<button class="btn small" data-tool="${kind}">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${tools[kind][1]}"/></svg>${tools[kind][0]}</button>`;
 
-export function createSketch(root, { api, toast, slots, use }) {
+export function createSketch(root, { api, toast, slots, use, savePicture }) {
   root.innerHTML = `
     <header class="page-head sk-row">
       <div><h1>Sketch</h1><p>Make a rough picture that shows what goes where.</p></div>
@@ -485,12 +485,7 @@ export function createSketch(root, { api, toast, slots, use }) {
   }
   $('#skNew').onclick = () => newPage(false);
   $('#skCopy').onclick = () => newPage(true);
-  $('#skDownload').onclick = () => {
-    const link = document.createElement('a');
-    link.download = `sketch-${current + 1}.png`;
-    link.href = canvas.toDataURL();
-    link.click();
-  };
+  $('#skDownload').onclick = () => savePicture(`sketch-${current + 1}.png`, canvas.toDataURL());
   useButton.onclick = async () => {
     sending = useButton.disabled = true;
     try { await use(canvas.toDataURL(), canvas.width / canvas.height, Number($('#skSlot').value)); }

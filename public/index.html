@@ -589,7 +589,7 @@
               <p id="reelEmpty" class="reel-empty">Every render you make lands here, newest first, and stays. Rate each one from 💀 to 💎 to find it again.</p>
               <div id="reelGrid" class="reel-grid"></div>
               <div id="reelMore" class="reel-more" aria-hidden="true"></div>
-              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelAgain" class="btn small" title="Draw them again, each the way it was made, with a new seed. You can change the settings first">🎨 Render again</button><select id="reelSelMove" class="pick-move" aria-label="Move the selected to a folder" hidden></select><button type="button" id="reelSelDownload" class="btn small" title="Saves them in your Downloads folder: one as it is, several as one .zip">⬇ Download</button><button type="button" id="reelSelSave" class="btn small" title="Saves them as separate files in a folder you choose" hidden>📁 Save to…</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
+              <div id="reelSel" class="pick-bar reel-sel" role="toolbar" aria-label="Selected renders" hidden><b id="reelSelCount"></b><button type="button" id="reelCompare" class="btn small primary" disabled>Compare 2</button><button type="button" id="reelSelAgain" class="btn small" title="Draw them again, each the way it was made, with a new seed. You can change the settings first">🎨 Render again</button><select id="reelSelMove" class="pick-move" aria-label="Move the selected to a folder" hidden></select><button type="button" id="reelSelDownload" class="btn small" title="Saves copies on this device">⬇ Download</button><button type="button" id="reelSelSave" class="btn small" title="Saves them as separate files in a folder you choose" hidden>📁 Save to…</button><button type="button" id="reelSelDelete" class="btn small danger" title="Deletes them for good, here and in ComfyUI. You get 8 seconds to undo">Delete</button><button type="button" id="reelSelClear" class="btn small" title="Let go of the selection (Esc)">Clear selection</button></div>
             </div>
             <div id="reelGrip" class="reel-grip" role="separator" aria-orientation="horizontal" aria-label="Drag to make the box taller or shorter" tabindex="0" title="Drag to make it taller or shorter"><span></span></div>
           </section>
@@ -858,6 +858,11 @@
               <span class="svc-text"><b>ComfyUI</b><span class="svc-state">…</span></span>
               <span class="svc-acts"><button type="button" class="btn small primary" data-act="comfy-setup" hidden>⬇ Set up ComfyUI</button><button type="button" class="btn small primary" data-act="comfy-start" hidden>▶ Start</button><button type="button" class="btn small" data-act="comfy-stop" hidden>■ Stop</button><button type="button" class="btn small" data-act="comfy-restart" hidden>↻ Restart ComfyUI</button><button type="button" class="btn small" data-act="comfy-update" hidden title="Brings the ComfyUI Prompt Maker set up to its newest version: new models often need it. ComfyUI stops, updates and starts again">⬆ Update ComfyUI</button><button type="button" class="btn small" data-act="model-files" hidden title="The big files each model needs in ComfyUI: see which are here, get the rest">⬇ Model files</button></span>
             </li>
+            <li class="svc" data-svc="second" hidden>
+              <span class="dot"></span>
+              <span class="svc-text"><b>Second graphics card</b><span class="svc-state">…</span></span>
+              <span class="svc-acts"><button type="button" class="btn small primary" data-act="second-start" hidden>▶ Connect</button><button type="button" class="btn small" data-act="second-stop" hidden>■ Disconnect</button></span>
+            </li>
             <li class="svc" data-svc="ffmpeg">
               <span class="dot"></span>
               <span class="svc-text"><b>Video tools (ffmpeg)</b><span class="svc-state">…</span></span>
@@ -869,9 +874,10 @@
           <p class="hint" id="svcComfyHow"></p>
           <div id="startupOpts">
             <label class="check-row"><input type="checkbox" id="sAutostart"> <span>Start Prompt Maker with my computer, and keep it running</span></label>
+            <p class="hint" id="sAutostartHint"></p>
             <label class="check-row"><input type="checkbox" id="sDesktopShortcut"> <span>Put a Prompt Maker shortcut on my desktop</span></label>
             <label class="check-row"><input type="checkbox" id="sComfyAutostart"> <span>Start ComfyUI along with it</span></label>
-            <p class="hint" id="sAutostartHint"></p>
+            <label class="check-row" hidden><input type="checkbox" id="sSecondAutostart"> <span>Connect the second graphics card along with it</span></label>
             <p class="hint" id="sSetupElsewhere" hidden><span></span> <button type="button" class="btn small" id="sSetupRepair">Use this copy</button></p>
           </div>
           <div class="row"><button type="button" class="btn small danger" id="stopAllBtn" title="Stops ComfyUI, unloads LM Studio's models and turns its server off, then stops Prompt Maker">■ Stop everything (frees the GPU)</button></div>
@@ -893,6 +899,17 @@
             <a class="btn small" id="updPage" href="#" target="_blank" rel="noopener" hidden>Open the downloads page</a>
           </div>
           <p class="hint" id="updNote" hidden></p>
+        </section>
+
+        <section class="card" data-panel="set-downloads" data-settings-group="updates" id="downloadsCard" hidden>
+          <h2>⬇ Downloads</h2>
+          <div class="row">
+            <span>Downloads go to <b id="downloadFolder"></b></span>
+            <button type="button" class="btn small" id="downloadChange">Change…</button>
+            <button type="button" class="btn small" id="downloadReset" hidden>Use the usual folder</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="downloadAsk" checked> <span>Ask me where to save each time</span></label>
+          <p class="hint" id="downloadHint"></p>
         </section>
 
         <div class="card row" data-settings-group="updates" id="saveToSetting" hidden>

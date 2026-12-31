@@ -418,6 +418,10 @@ case "$*" in
     fi ;;
   *is-active*prompt-maker-comfyui*) if [ -f ${JSON.stringify(path.join(tmp, 'comfy-active'))} ]; then echo active; else echo inactive; exit 3; fi ;;
   *"stop prompt-maker-comfyui"*) rm -f ${JSON.stringify(path.join(tmp, 'comfy-active'))} ;;
+  *list-unit-files*gpu*) if [ -f ${JSON.stringify(path.join(tmp, 'second-link'))} ]; then echo "gpu4090-link.service disabled enabled"; fi ;;
+  *"start gpu4090-link"*) touch ${JSON.stringify(path.join(tmp, 'second-on'))} ;;
+  *"stop gpu4090-link"*) rm -f ${JSON.stringify(path.join(tmp, 'second-on'))} ;;
+  *is-active*gpu4090-link*) if [ -f ${JSON.stringify(path.join(tmp, 'second-on'))} ]; then echo active; else echo inactive; exit 3; fi ;;
   *--version*) echo "systemd 255" ;;
   *is-enabled*) if [ -f ${JSON.stringify(path.join(tmp, 'enabled'))} ]; then echo enabled; else echo disabled; exit 1; fi ;;
   *" enable "*) touch ${JSON.stringify(path.join(tmp, 'enabled'))} ;;
@@ -1841,6 +1845,24 @@ esac
     await toastText('ComfyUI is off');
     assert((await fs.readFile(systemctlLog, 'utf8')).includes('--user stop prompt-maker-comfyui.service'), 'stopped its service');
     await comfy.start();
+
+    // A second computer's graphics card: only where its link is set up.
+    assert(!(await visible('.svc[data-svc="second"]')) && !(await visible('#sSecondAutostart')), 'nothing about it without a link');
+    await fs.writeFile(path.join(tmp, 'second-link'), '');
+    await click('.tabs button[data-view="create"]');
+    await click('.tabs button[data-view="settings"]');
+    await waitFor('!document.querySelector(\'[data-act="second-start"]\').hidden', 'its Connect button');
+    assert((await text('.svc[data-svc="second"] .svc-state')).startsWith('Not connected'), 'said plainly');
+    assert(await js('document.querySelector("#sSecondAutostart").checked'), 'connects along with Prompt Maker');
+    await click('[data-act="second-start"]');
+    await waitFor('document.querySelector(\'.svc[data-svc="second"] .svc-state\').textContent.includes("isn’t answering")', 'on its way');
+    await click('#sSecondAutostart');
+    await toastText("won't connect on its own");
+    eq((await (await fetch(APP + '/api/settings')).json()).secondCardAutostart, false, 'kept');
+    await click('#sSecondAutostart');
+    await click('[data-act="second-stop"]');
+    await toastText('second graphics card is disconnected');
+    await fs.rm(path.join(tmp, 'second-link'));
 
     // LM Studio: unload everything, server off.
     await click('[data-act="lms-stop"]');
@@ -4184,10 +4206,17 @@ esac
     assert(await js('[...document.querySelectorAll("#lbStage .lb-pane")].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })'), 'both comparison panes fit on a phone');
     await viewport(1440, 900);
     await press('Escape');
-    // ⬇ Download: the two picked come as one .zip holding both files, as they are.
+    // ⬇ Download asks where, starting in the download folder. Another device gets one .zip holding both, as they are.
     eq(await text('#reelSelCount'), '2 selected', 'still picked after comparing');
+    await fs.mkdir(path.join(appEnv.HOME, 'Downloads'), { recursive: true });
     await click('#reelSelDownload');
-    await toastText('Downloading 2 renders as one .zip');
+    await waitFor('document.querySelector("#saveToDialog").open && !document.querySelector("#saveToHere").disabled', 'asks where to save');
+    eq(await text('#saveToTitle'), '⬇ Download', 'says what it does');
+    eq(await text('#saveToDestination'), path.join('~', 'Downloads'), 'starts in the download folder');
+    await click('#saveToHere');
+    await toastText('2 saved to ' + path.join('~', 'Downloads'));
+    eq((await fs.readdir(path.join(appEnv.HOME, 'Downloads'))).length, 2, 'two files');
+    await fs.rm(path.join(appEnv.HOME, 'Downloads'), { recursive: true });
     const zip = await js(`(async () => {
       const files = [...document.querySelectorAll("#reelGrid .reel-cell.picked")].map(c => c.dataset.file);
       const r = await fetch("/api/renders/download", { method: "POST", body: new URLSearchParams({ files: JSON.stringify([...files, "../settings.json"]) }) });
@@ -4761,7 +4790,9 @@ esac
     await toastText('is ready');
     eq(await count('#wfList .wf-row'), 2, 'two workflows');
     await click('#wfList .wf-row:nth-child(2) [data-act="export"]');
-    await toastText('Workflow exported');
+    await waitFor('document.querySelector("#saveToDialog").open && !document.querySelector("#saveToHere").disabled', 'Export asks where to save');
+    await click('#saveToClose'); // changed your mind: nothing saved, nothing claimed
+    assert(!(await js('[...document.querySelectorAll(".toast, #toast")].some(t => t.textContent.includes("Workflow exported"))')), 'no word of an export');
     await click('#wfList .wf-row:nth-child(2) [data-act="delete"]');
     await click('#wfList .wf-row:nth-child(2) [data-act="delete"]');
     await waitFor('document.querySelectorAll("#wfList .wf-row").length === 1', 'deleted');
@@ -5335,7 +5366,9 @@ esac
     assert(await js('document.querySelector(\'.chain-gate button[data-gate="auto"]\').classList.contains("active")'), 'and its gate');
     assert(await visible('.cr-item button[data-recipe="still-to-video"]'), 'the starter chains are there too');
     await click('.cr-item.on [data-act="export"]');
-    await toastText('Exported');
+    await waitFor('document.querySelector("#saveToDialog").open && !document.querySelector("#saveToHere").disabled', 'Export asks where to save');
+    await click('#saveToHere');
+    await toastText('1 saved to ');
     await click('.cr-item.on [data-act="delete-recipe"]');
     await click('.cr-item.on [data-act="delete-recipe"]');
     await toastText('Deleted the chain');
@@ -10372,13 +10405,31 @@ esac
     eq(await value('#skFrame'), 'landscape', 'frame survived restart');
     assert(await visible('#skSlot'), 'slots follow the workflow loaded after Sketch');
     eq(await value('#skSlot'), '0', 'first picture by default');
-    const downloads = path.join(tmp, 'sketch-download');
+    // Settings → Downloads: another folder, and no asking. The download then goes straight there.
+    const downloads = path.join(appEnv.HOME, 'Sketch downloads');
     await fs.mkdir(downloads);
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
-    try {
-      await click('#skDownload');
-      for (let i = 0; i < 60 && !(await fileExists(path.join(downloads, 'sketch-1.png'))); i++) await sleep(50);
-    } finally { await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }); }
+    await goto(APP + '/#settings');
+    await click('[data-settings-tab="updates"]');
+    await waitFor('!document.querySelector("#downloadsCard").hidden', 'the Downloads settings');
+    assert(await js('document.querySelector("#downloadAsk").checked'), 'asks unless told not to');
+    await click('#downloadChange');
+    await waitFor('document.querySelector("#saveToFolders button")', 'folders');
+    eq(await text('#saveToHere'), 'Use this folder', 'picks a folder, saves nothing');
+    await js('[...document.querySelectorAll("#saveToPlaces button")].find(b => b.textContent.includes("Home")).click()');
+    await waitFor('[...document.querySelectorAll("#saveToFolders button")].some(b => b.textContent.includes("Sketch downloads"))', 'the home folder');
+    await js('[...document.querySelectorAll("#saveToFolders button")].find(b => b.textContent.includes("Sketch downloads")).click()');
+    await waitFor(`document.querySelector("#saveToDestination").textContent.endsWith("Sketch downloads") && !document.querySelector("#saveToHere").disabled`, 'in it');
+    await click('#saveToHere');
+    await waitFor('document.querySelector("#downloadFolder").textContent.endsWith("Sketch downloads")', 'the new folder');
+    await click('#downloadAsk');
+    await toastText('Downloads go straight to');
+    await goto(`${APP}/#sketch`);
+    await waitFor('document.querySelector("#skCanvas").offsetWidth', 'Sketch again');
+    await click('#skDownload');
+    await toastText('1 saved to ' + path.join('~', 'Sketch downloads'));
+    assert(!(await visible('#saveToDialog')), 'no asking');
+    assert(await fileExists(path.join(downloads, 'sketch-1.png')), 'the PNG is there');
+    await fetch(APP + '/api/save-to/downloads', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"ask":true,"dir":null}' });
     await click('#skUse');
     await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 1024', 'Create has the sketch');
     assert(await visible('#imagePreview'), 'picture is visible on Create');
@@ -10490,7 +10541,7 @@ esac
         eq(await value('#poseModels input:checked'), choices[i].file, 'chosen ' + choices[i].file);
       }
       assert(!await visible('#wfpModels'), 'other choices do not need V3 8-bit');
-      assert((await text('#poseModelHint')).includes('experimental'), 'explains pose matching for Dirty-Moss');
+      assert((await text('#poseModelHint')).includes('Best with MOSS SFT'), 'explains pose matching for Dirty-Moss');
       await shot('moss-pose-v3');
       await click('#wfpEdit');
       await click('#wfSave');
@@ -10792,6 +10843,14 @@ esac
     const src = await js('document.querySelector("#imagePreview").src');
     assert(src.endsWith('.png'), 'stored as PNG');
     eq(Buffer.from(await (await fetch(src)).arrayBuffer()).toString('base64'), sent.split(',')[1], 'Create has the very picture Pose drew');
+    assert(!(await text('#roleHint')).includes('isn’t a stick figure'), 'a stick figure, close up: nothing to say');
+    // Any other picture works there, and the page says stick figures do better.
+    await js(`(async () => {
+      const c = Object.assign(document.createElement('canvas'), { width: 832, height: 1248 }); const g = c.getContext('2d'); g.fillStyle = '#b9a58c'; g.fillRect(0, 0, 832, 1248);
+      const dt = new DataTransfer(); dt.items.add(new File([await new Promise(r => c.toBlob(r))], 'room.png', { type: 'image/png' }));
+      const input = document.querySelector('#imageInput'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor('document.querySelector("#roleHint").textContent.includes("isn’t a stick figure")', 'says stick figures do better');
     // A second pose replaces the first one's words instead of piling up.
     await js('document.querySelector("#theme").value += ", a dancer in a green dress"; document.querySelector("#theme").dispatchEvent(new Event("input", { bubbles: true })); 1');
     await click('.tabs [data-view="pose"]');
@@ -10846,11 +10905,11 @@ esac
       const r = document.querySelector('#scCanvas').getBoundingClientRect();
       return { x: r.left + r.width * ${x}, y: r.top + r.height * ${y} };
     })()`);
-    const drag = async (from, to) => {
+    const drag = async (from, to, options = {}) => {
       assert(!from.err, from.err);
       for (const [type, pos] of [['mousePressed', from], ['mouseMoved', { x: from.x + 12, y: from.y }],
         ['mouseMoved', to], ['mouseMoved', to], ['mouseReleased', to]]) {
-        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, ...options, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
         await sleep(45);
       }
     };
@@ -10895,6 +10954,49 @@ esac
     await saved();
     await click('#scStarters button:first-child');
     const cafe = await saved();
+    const head = await point(.265, .315);
+    await click('[data-sc-tool="view"]');
+    await drag(head, { x: head.x + 38, y: head.y + 8 });
+    const turnedView = await saved();
+    assert(Math.abs(turnedView.camera.from[0] - cafe.camera.from[0]) > 1, 'turned the view over a person');
+    eq(JSON.stringify(turnedView.items), JSON.stringify(cafe.items), 'no one moved with the camera');
+    await click('#scUndo');
+    eq((await saved()).camera.from.join(), cafe.camera.from.join(), 'undo restores the view');
+    await js('document.querySelector("#scCanvas").focus()');
+    await press('e');
+    await drag(head, { x: head.x - 60, y: head.y + 40 });
+    const person = (await saved()).items[0];
+    eq(person.rotation.join(), '0,16,0', 'horizontal drag turns the seated person without tilting');
+    eq(person.position.join(), cafe.items[0].position.join(), 'still seated in the same spot');
+    await click('#scRight');
+    eq((await saved()).items[0].rotation[1], 106, 'quarter turn');
+    await click('#scUndo');
+    await click('#scUndo');
+    eq((await saved()).items[0].rotation[1], 76, 'one undo per turn');
+    // Near the green and red crossing at the person's feet.
+    const green = await point(.25, .9);
+    await drag(green, { x: green.x + 25, y: green.y }, { pointerType: 'pen', modifiers: 8 });
+    const ring = (await saved()).items[0];
+    assert(Math.abs(ring.rotation[1] - 76) > 10 && Math.abs(ring.rotation[0]) + Math.abs(ring.rotation[2]) < .001, 'green ring wins');
+    assert(Math.abs(Math.sin((ring.rotation[1] - 76) * Math.PI / 15)) < .001, 'Shift snaps the pen drag');
+    eq(ring.position.join(), person.position.join(), 'ring kept the person in place');
+    await click('#scUndo');
+    await saved();
+    const pot = await point(.134, .65);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', pot);
+      await touch('touchMove', { x: pot.x + 50, y: pot.y + 12 });
+      await touch('touchEnd');
+    } finally { await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
+    const plant = scene => scene.items.find(i => i.prop === 'house-plant');
+    const turnedPlant = plant(await saved());
+    assert(Math.abs(turnedPlant.rotation[1] - 80) < .01, 'finger turns another object directly');
+    eq(turnedPlant.position.join(), plant(cafe).position.join(), 'plant stayed put');
+    await click('#scUndo');
+    await saved();
+    await click('[data-sc-tool="rotate"]');
     // Aim at the side of the left cup, just below its rim.
     await drag(await locate('#scLibrary [data-add="cup-and-saucer"]'), await point(.441, .549));
     const served = await saved();

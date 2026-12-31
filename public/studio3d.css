@@ -13,10 +13,14 @@
 #view-studio3d .btn[aria-pressed=true] { color: var(--hot); border-color: var(--hot); background: color-mix(in srgb, var(--hot) 10%, var(--panel)); }
 #scPaper { width: min(calc(100cqw - 24px), calc((100cqh - 24px) * var(--ratio))); position: relative; aspect-ratio: var(--ratio); box-shadow: 0 3px 12px #13284430; }
 #scCanvas { display: block; width: 100%; height: auto; touch-action: none; }
+#scCanvas[data-tool=view] { cursor: grab; }
+#scCanvas[data-tool=view]:active { cursor: grabbing; }
 .sc-scenes { margin-bottom: 12px; font-size: 13px; }
 #view-studio3d #scPages, #scTitle { width: 150px; }
 #scStarters { margin-left: auto; }
 .sc-tools { padding: 0 12px 10px; }
+.sc-tools [data-sc-tool=view] { margin-left: auto; }
+#scFacing button { flex: 1; min-height: 36px; padding-inline: 4px; white-space: nowrap; }
 #scProperties { display: grid; gap: 12px; }
 .sc-pair { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 10px; }
 #scProperties label { font-size: 12px; color: var(--muted); }

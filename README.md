@@ -56,7 +56,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.
 - **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and join them. The film above is four of these.
 - **A voice for your character.** Describe a voice in plain words, hear it, keep it by name and have your character say a line in a video.
-- **Your best work stays findable.** Library folders group your artwork without moving files on disk; drag pictures into them or use Move to. Library also lets you rate it from 💀 to 💎, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them in one .zip. On the computer running Prompt Maker, **📁 Save to…** copies them as separate files into a folder you choose. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
+- **Your best work stays findable.** Library folders group your artwork without moving files on disk; drag pictures into them or use Move to. Library also lets you rate it from 💀 to 💎, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them together (one .zip on another device). On the computer running Prompt Maker, **📁 Save to…** copies them as separate files into a folder you choose. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
 - **A creative partner when you need one.** Open **Ask** for an Assistant that looks at your renders, helps you choose, plans a task of several steps and ticks it off, can run a batch, and turns a script of scenes into a shot list you check on the Jobs page, then makes the stills, the clips and the film while you do other things. It starts closed and remembers your preference. On small screens, **Create / Results** keeps your work one click away, including beside Ask on a laptop.
 - **Several pictures at once.** A workflow that takes more than one picture (a person and a place with Krea 2 Character, pictures to combine with Qwen Image Edit, two views of the same person for MiniMax H3 Reference) gives **Add an image** a named slot per picture.
 - **Runs on your own computer.** No account, no telemetry. It talks only to your own LM Studio and ComfyUI, so your client's unreleased work stays on your machine. The one exception is a Cloud Brain you add yourself, with your own key, and it asks before using it.
@@ -69,13 +69,22 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.112.0 — Choose where downloads go, turn a 3D scene with ease, and connect a second graphics card from Settings.**
+
+- **[Downloads](docs/guide.md#where-downloads-go):** pick the folder in **Settings → Data & updates → ⬇ Downloads**. Prompt Maker asks where to save each time; untick that and downloads go straight there.
+- **[3D scene](docs/guide.md#3d-scene):** **Turn view** lets you drag anywhere to turn the whole scene. **Turn** lets you drag a person or an object left or right to turn it where it stands, and **Facing** has quarter turns.
+- **[Second graphics card](docs/guide.md#4-start-it):** if a link to a second computer's card is set up here, **Settings → Services** shows it, connects it, and can bring it up along with Prompt Maker.
+- **Sharper MOSS pictures:** MOSS Image Pose does best with stick figures, so Create now tells you when the picture under **Pose** isn’t one. Also, the Brain is now told to keep haze, glow, bokeh and film grain out of prompts for MOSS Image and MOSS Image Pose unless you ask for them. In our tests those words blurred the whole picture.
+
+Restart Prompt Maker once after this update (**Settings → Updates**).
+
 **1.111.0 — Pose several people and make close-ups, add people to Sketch, or arrange a 3D scene.**
 
 - **[Pose](docs/guide.md#pose):** up to six people in one pose. **＋ Add** or **Copy** a person, drag the diamond on the floor to move them, and give each their own height (50 to 150%, a child beside an adult). Zoom in up to 12× where you point: a face or a hand can fill the picture. **What is in the picture is exactly what is sent**, so a close-up sends the close-up. **Add a setting in Sketch →** takes your people to Sketch.
 - **[Sketch](docs/guide.md#sketch):** drag people onto the paper, from the starting poses or your saved poses, and draw the room or the street around them. Choose **Change pose** for a picked person, or **Send to back** and **Bring to front** for any picked mark.
 - **[3D scene](docs/guide.md#3d-scene):** a new tab. Drag people and any of 100 objects (chairs, tables, lamps, walls, cars, instruments…) into a room or a street, or start from **Café table**, **Living room** or **Street**. Move, turn and size things by dragging or with the numbers under **Properties**, pose each person, choose the lens and the light, then send your view to Create: as the scene picture, or as only the people's poses.
 
-Restart Prompt Maker once after this update (**Settings → Updates**), so it can save the new poses, sketches and scenes. Pictures made from several people, close-ups and 3D scenes have not been test-rendered yet.
+Restart Prompt Maker once after this update (**Settings → Updates**), so it can save the new poses, sketches and scenes. Pictures of more than two people and close-ups have not been test-rendered yet.
 
 <img src="docs/screenshots/3d-scene.png" alt="3D scene: two people at a café table in a room, objects to add on the left and the picked person's properties on the right" width="900">
 

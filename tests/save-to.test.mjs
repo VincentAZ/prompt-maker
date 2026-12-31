@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import * as store from '../lib/store.js';
-import { requireLocal, status, list, create, prepare, copy, avoid } from '../lib/save-to.js';
+import { requireLocal, status, list, create, prepare, copy, avoid, changeDownloads } from '../lib/save-to.js';
 
 const home = path.join(sandbox, 'home');
 assert.equal(os.homedir(), home);
@@ -231,6 +231,38 @@ test('an unavailable folder stays remembered across page and chooser loads until
   assert.equal((await status()).last, null);
   assert.equal((await status()).lastUnavailable, false);
   assert.equal((await store.getSettings()).saveToFolder, undefined);
+});
+
+test('downloads: ask by default, a folder of their own, and pictures or recipes the page made', async () => {
+  const usual = path.join(home, 'Downloads');
+  await fs.mkdir(usual, { recursive: true });
+  assert.deepEqual((await status()).downloads, { ask: true, dir: usual, shown: path.join('~', 'Downloads'), chosen: false });
+  const go = async files => {
+    const events = [];
+    await copy(await prepare({ download: true, files }), path.join, { signal: new AbortController().signal, send: e => events.push(e) });
+    return events.filter(e => e.index !== undefined);
+  };
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('rest')]);
+  const made = { name: 'pose-1.png', picture: 'data:image/png;base64,' + png.toString('base64') };
+  await go([picture, made, made, { name: 'krea.json', json: '{"a":1}' }]);
+  assert.deepEqual((await fs.readdir(usual)).sort(), [picture.name, 'krea.json', 'pose-1 (2).png', 'pose-1.png'].sort());
+  assert((await fs.readFile(path.join(usual, 'pose-1.png'))).equals(png));
+  // Nothing but a PNG or JSON, whatever it is called, and never outside the folder.
+  const odd = await go([{ name: 'run.sh', picture: Buffer.from('#!/bin/sh').toString('base64') }, { name: 'x.json', json: 'no' }, { name: 'none' }, { name: '../../up.sh', json: '{}' }]);
+  assert.deepEqual(odd.map(e => Boolean(e.error)), [true, true, true, false]);
+  assert(!odd[3].name.includes('/') && odd[3].name.endsWith('.json'));
+  assert.equal((await status()).last, null, 'Save to… keeps its own folder');
+
+  const dir = await temp();
+  assert.deepEqual(await changeDownloads({ dir, ask: false }), { ask: false, dir, shown: path.join('~', path.basename(dir)), chosen: true });
+  await go([video]);
+  assert.deepEqual(await fs.readdir(dir), [video.name]);
+  await assert.rejects(changeDownloads({ dir: store.DATA_DIR }), { status: 403 });
+  await fs.rename(dir, dir + '-away');
+  assert.equal((await status()).downloads.dir, null, 'said, never sent somewhere else');
+  await assert.rejects(prepare({ download: true, files: [video] }), { status: 404 });
+  await changeDownloads({ dir: null, ask: true });
+  assert.equal((await status()).downloads.dir, usual);
 });
 
 for (const code of ['ENOSPC', 'ENODEV']) test(code + ' stops a batch and leaves only completed files', async t => {

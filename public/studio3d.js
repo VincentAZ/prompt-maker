@@ -3,9 +3,9 @@ import { FRAME_NAMES, PRESETS, HANDS, PARTS, setSlider, sliderValue } from './po
 import { MAX_ITEMS, MAX_PAGES, freshItem, newScene, startingBody } from './studio3d-data.js';
 import { PROPS, KINDS } from './studio3d-props.js';
 import { STARTERS } from './studio3d-starters.js';
-import { createView } from './studio3d-view.js';
+import { createView, facingAfter } from './studio3d-view.js';
 
-export function createStudio3d(root, { api, toast, use }) {
+export function createStudio3d(root, { api, toast, use, savePicture }) {
   root.innerHTML = `
     <header class="page-head sk-row">
       <div><h1>3D scene</h1><p>Arrange people and objects in 3D, then use the picture on Create.</p></div>
@@ -42,8 +42,9 @@ export function createStudio3d(root, { api, toast, use }) {
           </div>
           <div class="sk-row sc-tools">
             <button class="btn small" data-sc-tool="translate" title="Move (W)">Move</button>
-            <button class="btn small" data-sc-tool="rotate" title="Turn (E)">Turn</button>
+            <button class="btn small" data-sc-tool="rotate" title="Turn a person or object (E)">Turn</button>
             <button class="btn small" data-sc-tool="scale" title="Size (R)">Size</button>
+            <button class="btn small" data-sc-tool="view" title="Drag anywhere to turn your view (V)">Turn view</button>
             <button class="btn small" id="scFocus" title="Frame the picked thing (F)">Frame it</button>
             <button class="btn small" id="scOut" title="Zoom out" aria-label="Zoom out">−</button>
             <button class="btn small" id="scIn" title="Zoom in" aria-label="Zoom in">＋</button>
@@ -57,7 +58,7 @@ export function createStudio3d(root, { api, toast, use }) {
             <canvas id="scGuides" hidden aria-hidden="true"></canvas>
             <canvas id="scPreview" role="img" aria-label="Stick figures to send to Create" hidden></canvas>
           </div></div>
-          <div class="sk-row sk-bottom"><span id="scTip">Drag a person or object to move it. Drag the background or right-drag anywhere to turn your view. Hold Shift while dragging to slide it. Scroll to zoom where you point.</span></div>
+          <div class="sk-row sk-bottom"><span id="scTip">Drag a person or object to move it. Drag the background to look around, or choose Turn view and drag anywhere. Right-drag also turns the view. Shift-drag to slide it. Scroll to zoom.</span></div>
         </div>
         <aside class="sc-side" aria-label="Properties">
           <h2>Properties</h2>
@@ -66,6 +67,11 @@ export function createStudio3d(root, { api, toast, use }) {
             <div class="sc-pair">
               <label>Name<input id="scName" maxlength="80"></label>
               <label>Colour<input id="scColour" type="color"></label>
+            </div>
+            <div class="sk-row" id="scFacing" role="group" aria-label="Facing">
+              <strong>Facing</strong>
+              <button class="btn small" id="scLeft" aria-label="Turn left 90 degrees">↶ Left 90°</button>
+              <button class="btn small" id="scRight" aria-label="Turn right 90 degrees">↷ Right 90°</button>
             </div>
             <div id="scAxes">
               <label id="scHeight">Height <input type="number" aria-label="Height in percent" min="1" max="2000" step="1"> %</label>
@@ -97,7 +103,7 @@ export function createStudio3d(root, { api, toast, use }) {
             <label>Height of the sun<input type="range" min="0" max="90"></label>
             <label>Brightness<input type="range" min="0" max="10" step=".05"></label>
           </details>
-          <details><summary>Keyboard controls</summary><p id="scKeys">Focus the picture. Use the arrows to turn your view, Shift and the arrows to slide it, and + or − to zoom. W, E and R show Move, Turn and Size. F frames your choice. Escape hides the handles. When posing, use [ or ] to pick a dot and the arrows to move it. Use Ctrl or ⌘ Z to undo, with Shift to redo.</p></details>
+          <details><summary>Keyboard controls</summary><p id="scKeys">Focus the picture. V lets you drag anywhere to turn your view. Arrows turn the view, Shift and arrows slide it, and + or − zoom. W, E and R choose Move, Turn and Size. In Turn, hold Shift to turn in 15° steps. F frames your choice. Escape leaves the tool. When posing, use [ or ] to pick a dot and the arrows to move it. Use Ctrl or ⌘ Z to undo, with Shift to redo.</p></details>
         </aside>
       </div>
     </div>
@@ -364,6 +370,8 @@ export function createStudio3d(root, { api, toast, use }) {
   }
   function tip() {
     $('#scTip').textContent = !$('#scPreview').hidden ? 'This is the pose picture. Choose Scene to arrange people and objects.'
+      : mode === 'view' ? 'Drag anywhere to turn your view. Shift-drag to slide the view. Scroll to zoom. Choose Turn view again to go back to moving things.'
+      : mode === 'rotate' ? 'Drag a person or object left or right to turn it in place. The green ring turns it too. Drag red or blue to tilt. Hold Shift for 15° steps.'
       : mode === 'pose' ? 'Drag a dot to pose. Drag anywhere else to turn your view. Hold Shift while dragging to slide it. Scroll to zoom where you point.' : sceneTip;
   }
   $('#scShowScene').onclick = () => showPoses(false);
@@ -421,7 +429,7 @@ export function createStudio3d(root, { api, toast, use }) {
     const item = picked();
     $('#scProperties').hidden = !item;
     $('#scPick').hidden = !!item;
-    for (const b of [...tools, $('#scFocus')]) b.disabled = !item;
+    for (const b of [...tools, $('#scFocus')]) b.disabled = !item && b.dataset.scTool !== 'view';
     if (!item) return;
     $('#scName').value = item.name;
     $('#scColour').value = item.colour;
@@ -471,6 +479,12 @@ export function createStudio3d(root, { api, toast, use }) {
     edit(() => picked().name = name);
   };
   $('#scColour').onchange = e => edit(() => picked().colour = e.target.value);
+  for (const [button, degrees] of [['#scLeft', -90], ['#scRight', 90]]) {
+    $(button).onclick = () => edit(() => {
+      const item = picked();
+      item.rotation[1] = facingAfter(item.rotation[1], degrees);
+    });
+  }
   $('#scFocus').onclick = () => edit(() => view.frameItem(selected));
   $('#scFloor').onclick = () => edit(() => {
     const y = picked().position[1];
@@ -494,7 +508,7 @@ export function createStudio3d(root, { api, toast, use }) {
       (k === 'y' || e.shiftKey ? $('#scRedo') : $('#scUndo')).click();
     } else if (e.target !== canvas || e.ctrlKey || e.metaKey || e.altKey) return;
     else if (k === 'f') $('#scFocus').click();
-    else if (['w', 'e', 'r'].includes(k)) tools['wer'.indexOf(k)].click();
+    else if (['w', 'e', 'r', 'v'].includes(k)) tools['werv'.indexOf(k)].click();
     else if (picked() && (k === 'delete' || k === 'backspace')) $('#scDelete').click();
     else if (k === 'escape') { mode = ''; pick(selected); }
     else if (mode === 'pose' && (k === '[' || k === ']')) {
@@ -676,9 +690,7 @@ export function createStudio3d(root, { api, toast, use }) {
     else toast('Drop it lower in the picture, on the floor or a table.');
   };
   $('#scDownload').onclick = () => {
-    const a = document.createElement('a');
-    a.download = `scene-${book.current + 1}.png`;
-    try { a.href = view.picture($('#scKindOut').value); a.click(); }
+    try { savePicture(`scene-${book.current + 1}.png`, view.picture($('#scKindOut').value)); }
     catch (err) { toast(err.message, true); }
   };
   $('#scUse').onclick = async () => {

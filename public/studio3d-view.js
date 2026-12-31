@@ -11,6 +11,52 @@ const Y = new T.Vector3(0, 1, 0);
 const clearance = .055; // how close a zoom can come to the first surface
 const { clamp, degToRad } = T.MathUtils;
 const bounded = v => v.toArray().map(n => clamp(n, -1000, 1000));
+const turnStep = 15;
+
+// Models use YXZ, so changing Y alone always turns around the room's upright
+// axis, even on a tilted object. Keep long drags inside the saved angle limits.
+export function facingAfter(start, degrees, snap = false) {
+  const delta = snap ? Math.round(degrees / turnStep) * turnStep : degrees;
+  if (!delta) return start;
+  const next = start + delta;
+  return Math.abs(next) > 360 ? next % 360 : next;
+}
+
+// Keep Three's axis alignment and dragging, but pick only the arcs we show.
+// The stock free-turn sphere fills the centre, right where people grab an item.
+export class SceneHandles extends TransformControls {
+  constructor(camera, canvas) {
+    super(camera, canvas);
+    const gizmo = this.getHelper().getObjectByProperty('isTransformControlsGizmo', true);
+    this.rings = gizmo.picker.rotate;
+    for (const group of [gizmo.gizmo.rotate, this.rings]) {
+      for (const ring of [...group.children]) {
+        const axis = ring.name;
+        ring.geometry.dispose();
+        if (axis === 'E' || axis === 'XYZE') {
+          group.remove(ring);
+          continue;
+        }
+        const upright = axis === 'Y';
+        const thickness = group === this.rings ? (upright ? .15 : .12) : (upright ? .03 : .02);
+        const arc = new T.TorusGeometry(upright ? .6 : .5, thickness, 8, 48, Math.PI);
+        // Face the same half of each circle as Three's camera-aligned handles.
+        if (axis === 'X') arc.rotateY(Math.PI / 2).rotateX(Math.PI / 2);
+        if (axis === 'Y') arc.rotateX(Math.PI / 2);
+        if (axis === 'Z') arc.rotateZ(-Math.PI / 2);
+        ring.geometry = arc;
+      }
+    }
+  }
+  pointerHover(pointer) {
+    if (this.mode !== 'rotate') return super.pointerHover(pointer);
+    if (!this.object || this.dragging) return;
+    const ray = this.getRaycaster();
+    ray.setFromCamera(pointer, this.camera);
+    const hits = ray.intersectObject(this.rings).filter(hit => hit.object.visible);
+    this.axis = hits.some(hit => hit.object.name === 'Y') ? 'Y' : hits[0]?.object.name ?? null;
+  }
+}
 
 // Face a wall-mounted object out of the wall, with its centre at the drop.
 // For floor objects leave enough room for the back and sides to clear the face.
@@ -48,7 +94,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   sun.shadow.normalBias = .007;
   scene.background = new T.Color(0xdce7f0);
   scene.add(floor, sky, sun, sun.target);
-  let page, orbit, slide, restoring = false, frame = 0;
+  let page, orbit, slide, tool, restoring = false, frame = 0;
 
   const cam = () => cameraFrom(camera, canvas.width, canvas.height);
   let posing, part = 'rWrist';
@@ -319,11 +365,10 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     return bounded(centre);
   }
 
-  const handles = new TransformControls(camera, canvas);
+  const handles = new SceneHandles(camera, canvas);
   const helper = handles.getHelper();
   scene.add(helper);
   handles.enabled = false;
-  handles.setSize(.85);
   handles.addEventListener('change', redraw);
   handles.addEventListener('mouseDown', () => {
     orbit.enabled = false;
@@ -346,11 +391,14 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     finish();
   });
   function select(id, mode, chosenPart) {
+    tool = mode;
+    canvas.dataset.tool = mode;
     posing = mode === 'pose' && page.items.find(i => i.id === id && i.body);
     part = chosenPart;
-    if (posing) mode = '';
+    if (posing || mode === 'view') mode = '';
     handles.enabled = Boolean(mode && models.has(id));
     if (handles.enabled) {
+      handles.setSize(mode === 'rotate' ? 1.1 : .85);
       handles.setMode(mode);
       handles.attach(models.get(id));
     } else handles.detach();
@@ -397,16 +445,25 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     release(model);
   }
 
-  // Slide from the base, preserving the initial grab offset. Seen almost
-  // edge-on, a floor allows sideways movement only. A wall still allows height.
+  // Handles get first pick. Leave the entire picture to OrbitControls in Turn view.
   function down(e) {
-    if (handles.dragging || e.button !== 0 || e.shiftKey || !e.isPrimary || slide) return;
+    if (tool === 'view' || handles.dragging || e.button !== 0 || !e.isPrimary || slide) return;
+    if (e.shiftKey && tool !== 'rotate') return;
     if (posing) return poseAt(e);
     const hit = hits(e)[0];
     if (!hit) return;
     const item = page.items.find(i => i.id === hit.object.parent.userData.id);
     pick(item.id);
     begin();
+    orbit.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.focus({ preventScroll: true });
+    if (tool === 'rotate') {
+      slide = { pointer: e.pointerId, item, facing: item.rotation[1], x: e.clientX };
+      return;
+    }
+    // Slide from the base, preserving the initial grab offset. Seen almost
+    // edge-on, a floor allows sideways movement only. A wall still allows height.
     const base = new T.Vector3(...item.position);
     const facing = camera.position.clone().sub(base).normalize();
     const hung = hanging.has(item.prop), shallow = Math.sin(degToRad(10));
@@ -424,13 +481,17 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
       slide = { pointer: e.pointerId, item, plane,
         dx: r.left + (anchor.x + 1) * r.width / 2 - e.clientX, dy: r.top + (1 - anchor.y) * r.height / 2 - e.clientY };
     }
-    orbit.enabled = false;
-    canvas.setPointerCapture(e.pointerId);
-    canvas.focus({ preventScroll: true });
   }
   function move(e) {
+    if (handles.dragging && tool === 'rotate') handles.setRotationSnap(e.shiftKey ? degToRad(turnStep) : null);
     if (slide?.pointer !== e.pointerId) return;
     const { item } = slide;
+    if (slide.facing !== undefined) {
+      item.rotation[1] = facingAfter(slide.facing, e.clientX - slide.x, e.shiftKey);
+      sync(item);
+      update();
+      return;
+    }
     if (slide.part) {
       const [x, y, depth] = slide.spot, ratio = canvas.width / canvas.getBoundingClientRect().width;
       item.body = moveDot(slide.body, models.get(item.id), cam(), slide.part,
