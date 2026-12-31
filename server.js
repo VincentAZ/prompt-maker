@@ -509,7 +509,9 @@ async function generate(req, res) {
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
   // The line is said last, when nothing else can be missing any more: in an ElevenLabs voice it costs credits.
   const sayLine = async () => { if (params.line) params.line = set?.line?.file ? set.line : await spokenLine(settings, params.line); }; // (the set's clip is kept)
-  if (body.manual === true || model.fixedPrompt) { await sayLine(); return saveManual(res, { model, params, imageFile, images, video, source, chain, batch }); }
+  // One prompt for every model in a test: what a Brain wrote for the first one, word for word (no Brain is asked again).
+  const written = model.fixedPrompt ? null : writtenBefore(body);
+  if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { model, params, imageFile, images, video, source, chain, batch, written }); }
 
   const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
   await sayLine();
@@ -600,19 +602,22 @@ async function generate(req, res) {
 
 // ✍️ Your own prompt: the theme is the take, word for word, and no Brain is asked. It streams like a written take,
 // so the page shows and renders it the same way. A model with a fixed prompt (fixed) takes that one instead.
-async function saveManual(res, { model, params, imageFile, images = [], video, source, chain, batch }) {
-  const text = model.fixedPrompt || params.theme;
-  if (!text) throw store.httpError(400, 'Type or paste your prompt in step 2.');
+// written: takes a Brain wrote for another model (writtenBefore), kept as that Brain's.
+async function saveManual(res, { model, params, imageFile, images = [], video, source, chain, batch, written = null }) {
+  const texts = written ? written.texts : [model.fixedPrompt || params.theme];
+  if (!texts[0]) throw store.httpError(400, 'Type or paste your prompt in step 2.');
+  const by = written ? { llmModel: written.llmModel, llmName: written.llmName } : {};
   const stream = openStream(res);
-  stream.send({ type: 'start', runId: stream.runId, count: 1, llmModel: '', llmName: model.fixedPrompt ? model.name : 'you' });
+  stream.send({ type: 'start', runId: stream.runId, count: texts.length, llmModel: by.llmModel || '', llmName: written ? by.llmName : model.fixedPrompt ? model.name : 'you' });
   const letGo = store.holdFiles([imageFile, ...images, video?.file, video?.sheet]);
   try {
-    stream.send({ type: 'done', index: 0, text });
+    texts.forEach((text, index) => stream.send({ type: 'done', index, text }));
+    const now = new Date().toISOString();
     const entry = await store.addHistory({
       modelId: model.id,
       modelName: model.name,
       modelKind: model.kind,
-      manual: true,
+      ...(written ? { ...by, temperature: written.temperature, writtenFor: written.writtenFor } : { manual: true }),
       ...(model.fixedPrompt ? { fixed: true } : {}),
       ...params,
       imageFile,
@@ -621,13 +626,25 @@ async function saveManual(res, { model, params, imageFile, images = [], video, s
       ...(source ? { source } : {}),
       ...(chain ? { chain } : {}),
       ...(batch ? { batch } : {}),
-      variations: [{ versions: [{ text, instruction: null, createdAt: new Date().toISOString() }] }],
+      variations: texts.map(text => ({ versions: [{ text, instruction: null, createdAt: now, ...by }] })),
     });
     stream.send({ type: 'saved', entry });
   } finally {
     letGo();
   }
   stream.end();
+}
+
+// The takes a Brain wrote for the first model of a test, sent along for the next one: { texts, llmModel, llmName,
+// writtenFor: that first model's name }, with the imagination they were written with. null: none were sent.
+function writtenBefore(body) {
+  const w = body.written;
+  if (!w || typeof w !== 'object') return null;
+  const texts = (Array.isArray(w.texts) ? w.texts : []).filter(t => typeof t === 'string' && t.trim() && t.length <= 100000).slice(0, BATCH_MAX);
+  if (!texts.length) throw store.httpError(400, 'There is no prompt to use for this model.');
+  const word = (v, n) => String(v || '').trim().slice(0, n);
+  const temperature = Number(body.temperature);
+  return { texts, llmModel: word(w.llmModel, 300), llmName: word(w.llmName, 300), writtenFor: word(w.writtenFor, 200), temperature: Number.isFinite(temperature) ? temperature : 0 };
 }
 
 // "Make the new picture": a new take with the finished words of one picture, and one of its input pictures swapped for

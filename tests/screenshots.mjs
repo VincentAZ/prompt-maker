@@ -423,7 +423,7 @@ const steps = {
     await open(`${DEMO}/#batches`);
     await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`);
     await sleep(800);
-    await js(`document.querySelector('#testList li[data-test="models"] details').open = true; document.querySelector('#testList li[data-test="models"] input[data-kind="writer"][data-id="brains"]').click(); [...document.querySelectorAll('#testList li[data-test="models"] .t-flows input:not(:checked)')].slice(0, 1).forEach(i => i.click()); document.querySelector('.tests-card').scrollIntoView({ block: 'start' }); 1`);
+    await js(`document.querySelector('#testList li[data-test="models"] details').open = true; document.querySelector('#testList li[data-test="models"] input[data-kind="writer"][data-id="once"]').click(); [...document.querySelectorAll('#testList li[data-test="models"] .t-flows input:not(:checked)')].slice(0, 1).forEach(i => i.click()); document.querySelector('.tests-card').scrollIntoView({ block: 'start' }); 1`);
     await sleep(500);
     if (await js(`document.querySelectorAll('#testList li').length`) !== 3) throw new Error('Expected the three ready-made tests.');
     await shot('batch-tests');

@@ -4556,7 +4556,7 @@ function renderStageHead(entry, { running = false, totalSecs } = {}) {
   const off = running ? ' disabled' : '';
   head.style.setProperty('--m', m ? modelColor(m) : 'var(--hot)');
   head.innerHTML = `<span class="tag model">${kindIcon(entry.modelKind)} ${esc(entry.modelName)}</span>${entry.batch ? `<span class="tag batch" title="From the batch “${esc(entry.batch)}”">🎞 ${esc(entry.batch)}</span>` : ''}${entry.source ? `<button type="button" class="tag src-link" id="srcLink" title="Open the take this came from">⬑ from ${esc(takeLabel(entry.source))}</button>` : ''}${tags}
-    ${entry.fixed ? `<span class="via">🔒 ${esc(entry.modelName)}'s own prompt, word for word</span>` : entry.manual ? '<span class="via">✍️ your own prompt, word for word</span>' : via ? `<span class="via">${running ? 'rolling on' : 'written by'} ${esc(via)}${totalSecs ? ` in ${totalSecs.toFixed(1)}s` : ''}</span>` : ''}
+    ${entry.fixed ? `<span class="via">🔒 ${esc(entry.modelName)}'s own prompt, word for word</span>` : entry.manual ? '<span class="via">✍️ your own prompt, word for word</span>' : via ? `<span class="via">${running ? 'rolling on' : 'written by'} ${esc(via)}${totalSecs ? ` in ${totalSecs.toFixed(1)}s` : ''}${entry.writtenFor ? `, the same prompt as for ${esc(entry.writtenFor)}` : ''}</span>` : ''}
     ${takes > 1 && (running || entry.id) && state.workflows.length ? `<button type="button" class="btn small" id="renderAllBtn"${off}>🎨 Render all ${takes}</button>` : ''}
     ${takes > 1 ? `<button type="button" class="btn small" id="copyAllBtn"${off}>📋 Copy all ${takes} takes</button>` : ''}
     ${takes > 1 && (running || entry.id) ? `<button type="button" class="btn small danger" id="deleteAllTakesBtn" title="${deleteDoes(`this whole set (all ${takes} takes, their renders, picture and videos)`)}"${off}>🗑 Delete all ${takes} takes</button>` : ''}
@@ -7086,7 +7086,8 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
   state.cards.forEach((c, i) => setStatus(c, i === 0 ? 'Warming up…' : 'Queued', i === 0));
   renderStageHead(state.entry, { running: true });
   state.controller = new AbortController();
-  setBusy(true, { prompts: body.manual ? 0 : count });
+  const asIs = Boolean(body.manual || body.written); // no Brain writes: the words are there already
+  setBusy(true, { prompts: asIs ? 0 : count });
   setTitle(count > 1 ? `✍️ Take 1/${count}` : '✍️ Writing');
   announce(`Generating ${count > 1 ? `${count} takes` : 'a prompt'} for ${m.name}`);
   const stage = $('.stage');
@@ -7115,7 +7116,7 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
       } else if (ev.type === 'delta' && card) {
         showStreaming(card, ev.text, ev.thinking, ev.reasoningChars, ev.reasoning);
       } else if (ev.type === 'done' && card) {
-        if (!body.manual) state.timings[ev.index] = (performance.now() - takeStart) / 1000; // (nothing was written)
+        if (!asIs) state.timings[ev.index] = (performance.now() - takeStart) / 1000; // (nothing was written)
         takeStart = performance.now();
         showStreaming(card, ev.text, false);
         $('.caret', card.el)?.remove();
@@ -7145,7 +7146,7 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
   setBusy(false);
   if (savedEntry) {
     savedEntry.llmName = state.entry.llmName;
-    adoptEntry(savedEntry, (performance.now() - t0) / 1000);
+    adoptEntry(savedEntry, body.written ? undefined : (performance.now() - t0) / 1000);
     bumpHistoryBadge(1);
   } else {
     const keep = stopped ? [] : state.cards.filter(c => c.partial);
@@ -12446,6 +12447,8 @@ const testKind = () => (isTestPick(state.batchPick) && batchAvailable() ? state.
 const testPrefs = () => ({ brainsOff: [], models: [], flows: {}, pickedFlows: {}, writers: {}, ...(state.settings?.tests || {}) });
 // Who writes the prompt in a model test: null = nobody, your words go as they are; else the ids of the Brains ticked.
 const testWriters = kind => { const w = testPrefs().writers?.[kind]; return kind !== 'brains' && w?.on ? w.brains || [] : null; };
+// … and whether each of them writes once, for the first model, and every other model gets that same prompt.
+const writesOnce = kind => Boolean(testWriters(kind) && testPrefs().writers[kind].once);
 // The workflows a model runs with in a model test: the ones ticked under it on that test's card, else the one picked
 // on Create. [] = every one unticked: the model sits the test out.
 const testFlowsKey = kind => (kind === 'picked' ? 'pickedFlows' : 'flows');
@@ -12793,7 +12796,12 @@ function testPlan(kind = testKind()) {
   const brainRows = on => state.llms.filter(b => !b.hiddenInPicker || (writers && on(b))).map(b => ({
     id: b.id, label: brainDisplayName(b), on: on(b), blind: b.vision === false,
     why: b.cloud && !cloudTrusted(b) ? 'a cloud Brain: pick it once in the top bar and allow it always' : '',
-  }));
+  })).map((r, i, all) => {
+    // Two with the same name: who made each, else what LM Studio calls it.
+    const twins = all.filter(x => x.label === r.label).map(x => llmById(x.id)?.publisher || '');
+    const own = llmById(r.id)?.publisher || '';
+    return twins.length < 2 ? r : { ...r, note: own && twins.filter(p => p === own).length === 1 ? `by ${own}` : r.id };
+  });
   const gone = (writers || []).filter(id => !llmById(id)).map(id => ({ id, label: id.split('/').at(-1), on: true, why: 'not available right now' }));
   const blindTo = (b, x) => (state.image && !x.noImage && b.blind ? 'can\'t see your picture' : '');
   if (kind === 'brains') {
@@ -12811,15 +12819,19 @@ function testPlan(kind = testKind()) {
       return { id: flow ? `${x.id}/${flow.id}` : x.id, label: named ? `${x.name} · ${flowShort(flow, x)}` : x.name, model: x, flow, on, why: testModelNeed(x, flow) };
     });
   });
-  const run = rows.filter(r => r.on && !r.why);
+  const once = writesOnce(kind);
+  const able = rows.filter(r => r.on && !r.why);
+  // One prompt for all of them is written for the first: the model on Create when it takes part, else the first ticked.
+  const run = once ? [...able.filter(r => r.model === m), ...able.filter(r => r.model !== m)] : able;
   const models = new Set(run.map(r => r.model.id)).size;
-  const plan = { kind, ...t, word: models < run.length ? 'workflow' : t.word, models, rows, runs: run, items: run, brains: null };
+  const plan = { kind, ...t, once, word: models < run.length ? 'workflow' : t.word, models, rows, runs: run, items: run, brains: null };
   if (!writers) return plan;
   // Every model with every ticked Brain, a model's side by side. A Brain that can't see sits out the models your picture goes to.
   const brains = [...brainRows(b => writers.includes(b.id)), ...gone];
   const ready = brains.filter(b => b.on && !b.why);
-  const items = run.flatMap(r => ready.filter(b => !blindTo(b, r.model)).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, label: ready.length > 1 ? `${r.label} · ${b.label}` : r.label })));
-  const blind = ready.filter(b => run.some(r => blindTo(b, r.model)));
+  const writtenFor = r => (once ? run[0] : r).model;
+  const items = run.flatMap(r => ready.filter(b => !blindTo(b, writtenFor(r))).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, same: once && r !== run[0], label: ready.length > 1 ? `${r.label} · ${b.label}` : r.label })));
+  const blind = ready.filter(b => run.some(r => blindTo(b, writtenFor(r))));
   // (a model none of the Brains can write for isn't in the test)
   const runs = run.filter(r => items.some(i => i.model === r.model && i.flow === r.flow));
   return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${b.label} (${b.why})`), ...blind.map(b => `${b.label} (can't see your picture)`)], writing: ready.filter(b => items.some(i => i.brain === b.id)), blind, runs, models: new Set(runs.map(r => r.model.id)).size, items };
@@ -12862,6 +12874,7 @@ function testHint(plan) {
     const outBrains = plan.cant.length ? ` Left out: ${plan.cant.join(', ')}.` : '';
     if (!n) return `Nothing to test.${left}${outBrains}`;
     const who = plan.writing.length === 1 ? `${plan.writing[0].label} writes` : `${plan.writing.length} Brains each write`;
+    if (plan.once) return `${who} ${countOf(testCounts(plan).takes, 'prompt')} for ${plan.runs[0].label}${n > plan.writing.length ? `, and ${plan.runs.length === 2 ? 'the other one gets' : `the other ${plan.runs.length - 1} get`} the very same words` : ''}: ${total} ${media} in all, with the same seed.${left}${outBrains}`;
     return `${who} your idea for ${countOf(plan.runs.length, plan.word)}, then ${total} ${media} ${total === 1 ? 'is' : 'are'} made with the same seed.${left}${outBrains}`;
   }
   if (!n) return `No model to test.${left}`;
@@ -12893,7 +12906,7 @@ function renderTests() {
       <p>${words}</p>${body}
     </li>`;
   };
-  const checks = (rows, kind) => rows.map(r => `<label class="check-row${r.why ? ' off' : ''}"><input type="checkbox" data-id="${esc(r.id)}" data-kind="${kind}" ${r.on ? 'checked' : ''}><span>${esc(r.label)}${r.why ? ` <small>${esc(r.why)}</small>` : ''}</span></label>`).join('');
+  const checks = (rows, kind) => rows.map(r => `<label class="check-row${r.why ? ' off' : ''}"><input type="checkbox" data-id="${esc(r.id)}" data-kind="${kind}" ${r.on ? 'checked' : ''}><span>${esc(r.label)}${r.note ? ` <small>${esc(r.note)}</small>` : ''}${r.why ? ` <small>${esc(r.why)}</small>` : ''}</span></label>`).join('');
   const brains = m ? testPlan('brains') : null;
   const models = m ? testPlan('models') : null;
   const picked = m ? testPlan('picked') : null;
@@ -12902,14 +12915,17 @@ function renderTests() {
     if (plan.brains && !plan.brains.some(b => b.on)) return 'Tick at least one Brain to write the prompts.';
     const cant = plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : '';
     if (!list.length) return plan.brains && plan.rows.some(r => r.on && !r.why) ? `No Brain can write for these models right now.${cant}` : `Nothing to run it on yet.${cant}`;
-    const by = plan.brains ? ` Written by ${plan.writing.map(b => esc(b.label)).join(', ')}: ${countOf(plan.items.length, 'prompt')}${testCounts(plan).takes > 1 ? ' a take' : ''}.` : '';
+    const each = testCounts(plan).takes > 1 ? ' a take' : '';
+    const names = () => plan.writing.map(b => esc(b.label)).join(', ');
+    const by = !plan.brains ? '' : plan.once ? ` <b>${countOf(plan.writing.length, 'prompt')}${each}</b>, written by ${names()} for ${esc(list[0].label)}${list.length > 1 ? ' and used word for word on the rest' : ''}. To have it written for another model, pick that one on Create.`
+      : ` Written by ${names()}: ${countOf(plan.items.length, 'prompt')}${each}.`;
     return `Runs on ${list.length}: ${list.map(r => esc(r.label)).join(', ')}.${by}${cant}`;
   };
   // Who writes the prompt: your own words as they are, or the Brains you tick (one, or several to compare).
   const writer = plan => {
     const by = Boolean(plan?.brains);
     const way = (on, value, words) => `<label class="check-row"><input type="radio" name="writer-${plan.kind}" data-kind="writer" data-id="${value}" ${on ? 'checked' : ''}><span>${words}</span></label>`;
-    return !plan ? '' : `<div class="t-writer" role="radiogroup" aria-label="Who writes the prompt?"><b>Who writes the prompt?</b>${way(!by, 'me', '✍️ My exact words')}${way(by, 'brains', '🧠 Brains, from my idea')}</div>
+    return !plan ? '' : `<div class="t-writer" role="radiogroup" aria-label="Who writes the prompt?"><b>Who writes the prompt?</b>${way(!by, 'me', '✍️ My exact words')}${way(by && !plan.once, 'brains', '🧠 A Brain: a new prompt for each model')}${way(by && plan.once, 'once', '🔁 A Brain: one prompt, used on every model')}</div>
       ${by ? `<div class="t-checks t-brains">${checks(plan.brains, 'writer-brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div>` : ''}`;
   };
   // Left out, said once per reason: "no workflow yet: A, B, C".
@@ -12937,7 +12953,8 @@ function renderTests() {
   box.innerHTML = !m ? '' : [
     card('brains', '🧠 Every Brain, one idea', 'Each Brain writes a prompt from your idea, and every prompt is rendered with the same workflow, settings and seed. See which Brain writes best for this model.',
       `<details class="t-pick"><summary>Brains in the test · ${brains.rows.filter(r => r.on).length} of ${brains.rows.length}</summary><div class="t-checks">${checks(brains.rows, 'brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div></details>`),
-    card('models', `🎨 Every ${kindWord} model`, models?.brains ? `Each Brain you tick writes your idea for every ${kindWord} model, the way that model likes it. Each model uses its own workflow, at the shape and size on Create, all on one seed.`
+    card('models', `🎨 Every ${kindWord} model`, models?.once ? `The Brain you tick writes your idea once, and every ${kindWord} model gets that same prompt, word for word. Each model uses its own workflow, at the shape and size on Create, all on one seed.`
+      : models?.brains ? `Each Brain you tick writes your idea for every ${kindWord} model, the way that model likes it. Each model uses its own workflow, at the shape and size on Create, all on one seed.`
       : `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape and size on Create, all on one seed. It makes no difference whether Use my own prompt is on.`,
       `${writer(models)}<details class="t-pick"><summary>Choose models and workflows · ${models?.runs.length ?? 0} in the test</summary><div class="t-checks">${everyTicks || '<p class="hint">No model has a workflow yet. Add one in Models &amp; workflows.</p>'}</div></details><p class="t-runs">${runs(models)}${out(models)}</p>`),
     card('picked', '☑ The models you choose', 'The same test, for the models you tick here. A model with several workflows lists them under its name: tick each one to compare.',
@@ -12966,9 +12983,9 @@ $('#testList').addEventListener('change', e => {
     const was = prefs.writers?.[test] || {};
     let brains = was.brains || [];
     // The first time, the Brain in the top bar is ticked: one click and it runs.
-    if (box.dataset.kind === 'writer' && id === 'brains' && !brains.some(b => llmById(b))) brains = [brainForOrder(Boolean(state.image))].filter(Boolean);
+    if (box.dataset.kind === 'writer' && id !== 'me' && !brains.some(b => llmById(b))) brains = [brainForOrder(Boolean(state.image))].filter(Boolean);
     if (box.dataset.kind === 'writer-brain') brains = box.checked ? [...new Set([...brains, id])] : brains.filter(b => b !== id);
-    saveTestPrefs({ writers: { ...prefs.writers, [test]: { on: box.dataset.kind === 'writer' ? id === 'brains' : true, brains } } });
+    saveTestPrefs({ writers: { ...prefs.writers, [test]: { ...(box.dataset.kind === 'writer' ? { on: id !== 'me', once: id === 'once' } : { on: true, once: Boolean(was.once) }), brains } } });
   } else if (box.dataset.kind === 'flow' || box.dataset.kind === 'every') {
     const test = box.closest('li').dataset.test;
     const modelId = box.dataset.model || id;
@@ -13037,7 +13054,7 @@ async function takeTestOrder(kind, coming, folder) {
   if (kind !== 'brains' && pics.length > 1 && pics[0]?.dataUrl && !pics[0].file) pics[0].file = (await api('/api/images', { method: 'POST', body: { image: pics[0].dataUrl } })).file;
   const items = kind === 'brains'
     ? plan.items.map(r => ({ label: r.label, model: m, body: { ...base, variations: takes, llmModel: r.id, batch: plan.name }, render: setup }))
-    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name, { brain: r.brain, takes, pics, video }), render: setups.get(r.id) }));
+    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name, { brain: r.brain, takes, pics, video }), render: setups.get(r.id), ...(plan.once ? { brain: r.brain, same: r.same } : {}) }));
   let finish;
   const done = new Promise(r => { finish = r; });
   return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.writing?.length > 1 ? 'prompt' : plan.word, size: testSize(plan), items }, folder, done, finish };
@@ -13047,19 +13064,23 @@ async function takeTestOrder(kind, coming, folder) {
 // starts. One that fails is noted and the rest carry on, unless LM Studio or ComfyUI itself is gone.
 async function runTest(order) {
   const { test } = order;
+  const written = new Map(); // one prompt for every model: what each Brain wrote for the first
   const run = { list: test.items.map(x => ({ name: x.label })), index: 0, name: '', total: 0, done: 0, allDone: 0, stopped: false, word: test.word, fails: [] };
   state.batchRun = run;
   let ok = true;
   try {
     for (const [i, item] of test.items.entries()) {
       if (run.stopped) break;
-      Object.assign(run, { index: i, name: item.label, total: (item.render.count || 1) * (item.body.manual ? 1 : item.body.variations), done: 0 });
+      const words = item.same ? written.get(item.brain) : null;
+      Object.assign(run, { index: i, name: item.label, total: (item.render.count || 1) * (item.body.manual ? 1 : words?.texts.length || item.body.variations), done: 0 });
       closeRun();
-      const entry = await runGeneration(item.body, item.model);
+      if (item.same && !words) { run.fails.push(`${item.label}: no prompt to use, because the first one wasn't written`); continue; }
+      const entry = await runGeneration(words ? { ...item.body, variations: words.texts.length, written: words } : item.body, item.model);
+      if (entry && item.brain && !item.same) written.set(item.brain, { texts: entry.variations.map(v => v.versions.at(-1).text), llmModel: entry.llmModel, llmName: entry.llmName, writtenFor: item.model.name });
       if (run.stopped) break;
       if (!entry) {
         run.fails.push(`${item.label}: ${state.lastError || 'no prompt was written'}`);
-        if (!item.body.manual) { await loadLlms(); if (state.llmOk === false) { ok = false; break; } } // LM Studio is gone: the rest would fail the same way
+        if (!item.body.manual && !item.same) { await loadLlms(); if (state.llmOk === false) { ok = false; break; } } // LM Studio is gone: the rest would fail the same way
         showError('');
         continue;
       }

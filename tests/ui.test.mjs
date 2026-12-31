@@ -6085,7 +6085,36 @@ esac
     eq(new Set(sent.map(p => p.prompt['3'].inputs.seed)).size, 1, 'still one seed');
     eq((await history()).slice(0, 4).map(e => `${e.llmModel} ${e.variations[0].renders?.[0]?.workflowId}`).sort().join('|'),
       ['mock/text-only', 'mock/vision-8b'].flatMap(b => second.slice(0, 2).map(w => `${b} ${w}`)).sort().join('|'), 'each pair once');
+    // One prompt for every model: each Brain writes once, for the first, and the others get those very words.
+    await click('.tabs [data-view="batches"]');
+    await click(`${by}[data-id="once"]`);
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('2 prompts, written by')`, 'the card counts one prompt for each Brain');
+    await click(writes('mock/text-only'));
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('1 prompt, written by')`, 'one Brain: one prompt');
+    assert((await text('#testList li[data-test="picked"] .t-runs')).includes('used word for word on the rest'), 'and says what happens with it');
+    assert(await js(`document.querySelector('${by}[data-id="once"]').checked`), 'the choice stays when a Brain is ticked');
+    await shot('ready-made-tests-one-prompt');
+    await click('.tabs [data-view="create"]');
+    await type('#theme', 'a yellow kite over the hills');
+    assert((await text('#outcomeHint')).includes('writes 1 prompt for Krea 2 RAW') && (await text('#outcomeHint')).includes('the other one gets the very same words'), `the line above the button says it: ${await text('#outcomeHint')}`);
+    before = comfy.prompts.length;
+    const wrote = () => mock.log.filter(b => JSON.stringify(b.messages).includes('a yellow kite over the hills') && b.stream).length;
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    sent = comfy.prompts.slice(before);
+    eq(sent.length, 2, 'a picture from each');
+    eq(new Set(sent.map(p => p.prompt['6'].inputs.text)).size, 1, 'from the same words');
+    eq(wrote(), 1, 'the Brain wrote once');
+    eq(new Set(sent.map(p => p.prompt['3'].inputs.seed)).size, 1, 'on the same seed');
+    made = (await history()).slice(0, 2);
+    eq(made.map(e => `${e.theme}|${e.llmModel}|${Boolean(e.manual)}|${e.writtenFor || ''}`).join(), 'a yellow kite over the hills|mock/vision-8b|false|Krea 2 RAW,a yellow kite over the hills|mock/vision-8b|false|', 'both are that Brain\'s, and the second says who it was written for');
+    eq(made[0].variations[0].versions[0].text, made[1].variations[0].versions[0].text, 'kept word for word');
+    assert((await text('#stageHead')).includes('the same prompt as for Krea 2 RAW'), 'the page says so too');
+    await click('.tabs [data-view="batches"]');
+    await click(writes('mock/text-only'));
     // Your own prompt on: it says what to do, and sends nothing.
+    await click('.tabs [data-view="create"]');
     before = comfy.prompts.length;
     await click('.manual-row .switch');
     await click('#generateBtn');
@@ -6094,7 +6123,7 @@ esac
     await click('.manual-row .switch');
     await reloadPage();
     await click('.tabs [data-view="batches"]');
-    assert(await js(`document.querySelector('${writes('mock/text-only')}').checked`), 'the choice is remembered');
+    assert(await js(`document.querySelector('${writes('mock/text-only')}').checked && document.querySelector('${by}[data-id="once"]').checked`), 'the choice is remembered');
     await click(`${by}[data-id="me"]`);
     await waitFor(`!document.querySelector('${writes('mock/text-only')}')`, 'back to your exact words');
     // The card for every model has the same ticks, with one for the whole model.

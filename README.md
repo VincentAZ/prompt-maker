@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.120.2 — One prompt, every model.** In **Batches → Ready-made tests**, a Brain can now write your idea **once** and have every model you ticked render that same prompt, word for word, so you compare the models and nothing else. Pick **🔁 A Brain: one prompt, used on every model**. [How the tests work](docs/guide.md#ready-made-tests). Restart Prompt Maker once after updating.
+
 **1.120.1 — An open window says when it's old.** After an update, a window that was still open went on showing the old version without a word. Now it says that the new one is in, with **↻ Reload**. (The first time: press **Ctrl+R** in the window yourself.)
 
 **1.120.0 — Voices & sound, with ElevenLabs.** Connect your ElevenLabs account and make **speech** in thousands of studio voices, **sound effects** from a description, and **music** as long as you need it. You see about what it costs before you click. Make a few takes, listen, and star the best; everything stays in **Your sounds**. The free voices on your own computer are still there, on the same page. [How it works](docs/guide.md#voices). Restart Prompt Maker once after updating.

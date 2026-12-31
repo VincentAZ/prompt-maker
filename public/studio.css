@@ -185,10 +185,12 @@ body.as-open:not(.as-over) main { margin-left: var(--sidebar-w); }
 .test-list .t-group { font-size: 12px; font-weight: 700; color: var(--muted); grid-column: 1 / -1; margin-top: 4px; }
 .test-list .t-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; }
 .test-list details .t-checks { margin-top: 10px; }
-.test-list .t-writer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font-size: 13.5px; }
+.test-list .t-checks > .hint { grid-column: 1 / -1; }
+.test-list .t-writer { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13.5px; }
 .test-list .t-brains { padding-left: 16px; border-left: 1px solid var(--line-2); }
 .test-list summary { cursor: pointer; font-weight: 650; font-size: 13.5px; }
 .test-list .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; min-width: 0; }
+.test-list .check-row input { flex: none; margin: 1px 0 0; }
 .test-list .check-row span { min-width: 0; overflow-wrap: anywhere; }
 .test-list .check-row small { display: block; color: var(--muted); font-size: 12px; }
 .test-list .check-row.off > span { color: var(--muted); }
