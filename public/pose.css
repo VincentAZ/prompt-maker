@@ -56,4 +56,4 @@
   #view-pose .page-head .btn { font-size: 13px; padding: 9px; }
 }
 /* The picture stays in sight while the longer tool column scrolls past it. */
-@container (min-width: 851px) { #view-pose .sk-board { position: sticky; top: 10px; } }
+@container (min-width: 851px) { #view-pose .sk-board { position: sticky; top: calc(var(--topbar-h, 68px) + 10px); } }

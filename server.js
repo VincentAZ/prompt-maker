@@ -1430,7 +1430,8 @@ async function deleteEverything({ keep = null } = {}) {
   if (!win.scrubbed) watchWindow();
 
   const left = notes.filter(Boolean).join(' ');
-  return { ok: true, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), dodPasses: store.dodWipePasses(), ...(left ? { left } : {}) };
+  const { epoch } = await store.getSketches(); // (the name of the books from now on: what is made in them stays)
+  return { ok: true, epoch, prompts: all.length, renders: gone.length, window: win.scrubbed ? 'clean' : 'open', dodWipe: store.dodWipeOn(), dodPasses: store.dodWipePasses(), ...(left ? { left } : {}) };
 }
 
 // The window's own browser profile (start.sh, lib/launch.js): its storage is deleted while it's closed.
@@ -2831,12 +2832,19 @@ async function route(req, res) {
     return sendJson(res, 200, { exists: Boolean(file) && (await fs.access(file).then(() => true, () => false)) });
   }
   // views: this server keeps a sketch's zoom. drawing: it knows brushes, layers, the eraser, fills and pictures.
-  if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, { ...await store.getSketches(), views: true, drawing: true });
+  if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getSketches()), views: true, drawing: true, versions: true });
   if (p === '/api/sketches' && m === 'PUT') return sendJson(res, 200, await store.saveSketches(await readBody(req)));
   // A picture to put in a sketch: the raw file as the body.
   if (p === '/api/sketches/pictures' && m === 'POST') {
     if (Number(req.headers['content-length']) > store.MAX_SKETCH_PICTURE) throw store.httpError(413, 'That picture is too big (over 20 MB).');
     return sendJson(res, 200, { file: await store.saveSketchPicture(req) });
+  }
+  // Earlier versions of the sketches, poses and 3D scenes, and the deleted ones.
+  if ((match = p.match(/^\/api\/page-versions\/(\w+)(?:\/([\w.]+))?$/))) {
+    const [, kind, name] = match;
+    if (m === 'GET') return sendJson(res, 200, name ? { page: await store.readVersion(kind, name) } : { versions: await store.listVersions(kind) });
+    if (m === 'POST' && !name) return sendJson(res, 200, await store.noteDeleted(kind, (await readBody(req)).page));
+    if (m === 'DELETE') return sendJson(res, 200, await store.forgetVersions(kind, { name, ids: url.searchParams.get('page')?.split(',') }));
   }
   // A photo dropped on Pose or 3D scene: what is still needed to read one, and reading it.
   if (p === '/api/photo' && m === 'GET') {
@@ -2850,7 +2858,7 @@ async function route(req, res) {
     return sendJson(res, 200, await photo.read(settings.comfyUrl, { buffer: Buffer.from(data, 'base64'), mime },
       (promptIds, image) => forgetInComfy(settings, { promptIds, inputs: [image] })));
   }
-  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, { ...await store.getPoses(), pins: true }); // pins: this server keeps which hands and feet stay still
+  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getPoses()), pins: true, versions: true }); // pins: this server keeps which hands and feet stay still
   if (p === '/api/poses' && m === 'PUT') return sendJson(res, 200, await store.savePoses(await readBody(req)));
   if (p === '/api/scene-models' || p.startsWith('/api/scene-models/')) {
     if (req.headers['x-scene-model'] !== '1' || req.headers.origin === 'null' ||
@@ -2863,7 +2871,9 @@ async function route(req, res) {
     return file ? serveFile(req, res, file, { ...PRIVATE, 'Content-Type': 'model/gltf-binary',
       'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }) : sendJson(res, 404, { error: 'Model not found.' });
   }
-  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...await store.getScenes(), views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
+  if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true });
+  if (p === '/api/films' && m === 'PUT') return sendJson(res, 200, await store.saveFilms(await readBody(req)));
+  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);
@@ -3024,7 +3034,7 @@ async function route(req, res) {
     if (still) throw store.httpError(400, `“${(still.e.theme || 'from an image').slice(0, 40)}” (take ${still.e.variations.findIndex(v => (v.renders || []).includes(still.r)) + 1}) is a picture, not a video.`);
     const id = crypto.randomUUID();
     const file = `${id}_1.mp4`;
-    const t0 = Date.now();
+    const t0 = Date.now(), since = store.timesErased();
     await videotools.concat(parts.map((x, i) => ({ file: path.join(store.RENDERS_DIR, x.file.file), start: requested[i].start, end: requested[i].end })), path.join(store.RENDERS_DIR, file));
     const info = await videotools.probe(path.join(store.RENDERS_DIR, file));
     const now = new Date().toISOString();
@@ -3032,11 +3042,12 @@ async function route(req, res) {
     const render = {
       id, text: title, workflowName: 'Joined in Prompt Maker', seed: null, count: 1,
       size: info?.width ? `${info.width}×${info.height}` : null, duration: info?.seconds ? `${Math.round(info.seconds * 10) / 10}s` : null,
-      joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, ...(editing ? { file: x.file.file, start: requested[i].start ?? 0, end: requested[i].end ?? null } : {}) })),
+      joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null } : {}) })),
       files: [{ file, kind: 'video', name: `${store.slugify(title).slice(0, 40) || 'joined'}_${id.slice(0, 6)}.mp4` }],
       createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
     };
-    const entry = await store.addHistory({ modelId: 'joined', modelName: 'Joined video', modelKind: 'video', theme: title, joined: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] });
+    const entry = await store.addHistory({ since, modelId: 'joined', modelName: 'Joined video', modelKind: 'video', theme: title, joined: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] })
+      .catch(async err => { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw err; });
     let folder = await libraryFolders.existing(body.folder); // the one that was open when it was asked for
     if (folder) await libraryFolders.move([render.id], folder).catch(err => { folder = null; console.warn(`Couldn't put a joined video in its folder: ${err.message}`); });
     return sendJson(res, 200, { entry, render, folder, seconds: info?.seconds || null });

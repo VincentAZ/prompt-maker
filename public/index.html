@@ -113,7 +113,15 @@
     <section id="view-studio3d" class="view" aria-label="3D scene"></section>
     <section id="view-pose" class="view" aria-label="Pose"></section>
     <section id="view-video-editor" class="view" aria-label="Video editor">
-      <header class="page-head"><h1>Video editor</h1><p>Pick your clips, put them in order, and keep just the moments you want.</p></header>
+      <header class="page-head"><h1>Video editor</h1><p>Pick your clips, put them in order, and keep just the moments you want.</p><p id="veKept" class="hint" role="status"></p></header>
+      <div class="ve-films">
+        <label>Film <select id="veFilm"></select></label>
+        <button id="veNew" type="button" class="btn small">＋ New film</button>
+        <button id="veEarlier" type="button" class="btn small">🕘 Earlier versions</button>
+        <button id="veDelete" type="button" class="btn small danger">Delete film</button>
+        <button id="veRetry" type="button" class="btn small" hidden>Try again</button>
+        <span class="ve-steps"><button id="veUndo" type="button" class="btn small" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button><button id="veRedo" type="button" class="btn small" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button></span>
+      </div>
       <div class="ve-layout">
         <aside class="ve-library card" aria-label="Choose videos">
           <div class="ve-section-head"><h2>Your videos</h2><button id="veRefresh" type="button" class="btn small">Refresh</button></div>

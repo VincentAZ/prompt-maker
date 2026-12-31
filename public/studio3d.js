@@ -1,4 +1,5 @@
 import { sceneModels, readModel } from './studio3d-import.js';
+import { earlierVersions, pageKeeper } from './page-keeper.js';
 import { changeLine, openedIn, whenSaved } from './change-page.js';
 import { leftBehind, prepared, readPhoto, takesPhotos } from './from-photo.js';
 import { sceneFromPhoto } from './studio3d-photo.js';
@@ -65,6 +66,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
         <label>Scene <select id="scPages"></select></label>
         <input id="scTitle" aria-label="Scene name" maxlength="80">
         <button class="btn small" id="scNew">＋ New</button>
+        <button class="btn small" id="scEarlier">🕘 Earlier versions</button>
         <button class="btn small danger" id="scRemove">Delete scene</button>
         <div class="sk-row" id="scStarters">Start from</div>
       </div>
@@ -163,7 +165,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       </div>
     </div>
     <dialog class="modal" id="scDialog" aria-labelledby="scQuestion" data-not-assistant>
-      <form method="dialog"><h2 id="scQuestion">Delete this scene?</h2>
+      <form method="dialog"><h2 id="scQuestion">Delete this scene?</h2><p id="scComesBack">You can bring it back from Earlier versions for up to 30 days.</p>
         <div class="sk-row"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Delete</button></div>
       </form>
     </dialog>`;
@@ -209,6 +211,54 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     $('#scUse').disabled = $('#scDownload').disabled = !view || !book || sending;
   }
 
+  const keeper = pageKeeper({
+    kind: 'scene', what: '3D scene', inPlace: true, toast: (...say) => toast(...say),
+    get: () => book, read: () => api('/api/scenes'), settled: () => settled().pages, busy: () => Boolean(before), api, bytes: 4 * 1024 * 1024,
+    unsaved: pages => models.unsaved(pages), take: files => models.take(files), arrived: next => models.also(next),
+    set(next) { // (another window saved first: its work and ours)
+      const open = page();
+      book.pages = next.pages;
+      book.current = next.current;
+      book.revision = next.revision;
+      const show = () => { if (view) refresh(); }; // (it may be closed by now: it is painted when it opens)
+      if (page() === open) return show();
+      selected = first();
+      resume();
+      models.load(page()).then(show, err => toast(err.message, true));
+    },
+  });
+  // Undo goes on where it was on this page.
+  function resume() {
+    const take = had => { undo.splice(0, undo.length, ...had.undo); redo.splice(0, redo.length, ...had.redo); };
+    const open = page();
+    take(keeper.stepsOf(open));
+    if (undo.length) return;
+    keeper.storedSteps(open, withModels).then(had => {
+      if (!had || page() !== open || undo.length || redo.length) return;
+      take(had);
+      refresh();
+    });
+  }
+  // The steps back to the first one whose model is gone.
+  let loadingSteps = 0;
+  async function withModels({ undo: back, redo: on }) {
+    const good = async list => {
+      const kept = [];
+      for (const step of list.toReversed()) { try { await models.load(step.page); } catch { break; } kept.unshift(step); }
+      return kept;
+    };
+    loadingSteps++; // (a save that ends meanwhile lets go of no model)
+    try { return { undo: await good(back), redo: await good(on) }; } finally { loadingSteps--; }
+  }
+  // A delayed camera save or a queued write can land mid-scrub. Only settled edits are sent, so Escape never leaves
+  // half a drag on disk.
+  function settled() {
+    if (!before) return book;
+    const pages = book.pages.slice();
+    pages[book.current] = before.page ?? { ...page(), camera: before.camera };
+    return { ...book, pages };
+  }
+
   let cameraTimer;
   function endBurst() {
     clearTimeout(cameraTimer);
@@ -217,6 +267,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   async function save() {
     endBurst();
     dirty = true;
+    keeper.changed();
     if (saving) return;
     saving = true;
     $('#scRetry').hidden = true;
@@ -224,15 +275,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     try {
       while (dirty) {
         dirty = false;
-        // A delayed camera save or a queued write can land mid-scrub.
-        // Only send settled edits, so Escape never leaves half a drag on disk.
-        let body = book;
-        if (before) {
-          const pages = book.pages.slice();
-          pages[book.current] = before.page ?? { ...page(), camera: before.camera };
-          body = { ...book, pages };
-        }
-        const saved = await models.save(body, api);
+        const saved = await keeper.save(() => models.save(settled(), api));
         book.revision = saved.revision;
       }
       if (!cameraTimer) status.textContent = 'Saved';
@@ -246,14 +289,14 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       $('#scRetry').hidden = false;
     } finally {
       saving = false;
-      if (!dirty && !loadingPage) trimModels();
+      if (!dirty && !loadingPage && !loadingSteps) trimModels();
     }
   }
   window.addEventListener('beforeunload', e => { if (dirty || saving || before || cameraTimer) e.preventDefault(); });
 
   function trimModels() {
-    const kept = [page()];
-    for (const entry of [...undo, ...redo]) kept.push(entry.page || entry.photoRedo || book.pages[entry.previous]);
+    const kept = [page(), ...keeper.pagesInSteps()];
+    for (const entry of [...undo, ...redo]) kept.push(...[entry.page, entry.photoRedo, ...(entry.later || []).map(one => one.page)].filter(Boolean));
     models.keep(kept);
   }
   function close() {
@@ -285,7 +328,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     if (loading || before) return;
     loading = true;
     loadPoses();
-    let openingPicture = false;
+    let openingPicture = false, recovered = false;
     try {
       if (!dirty && !saving && !cameraTimer) {
         // A second visit can start a read while the editor is already usable.
@@ -294,11 +337,15 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
         const next = await api('/api/scenes');
         if (!dirty && !saving && !cameraTimer && !before && book?.revision === revision && next.revision !== revision) {
           forgetPhoto();
-          book = next;
-          models.opened(book);
+          const editor = $('#scEditor');
+          editor.inert = true;
+          try { book = await keeper.opened(next); } finally { editor.inert = false; }
+          $('#scEarlier').hidden = $('#scComesBack').hidden = !keeper.able;
+          models.opened(next);
           selected = first();
-          undo.length = redo.length = 0;
+          resume();
           status.textContent = 'Saves automatically';
+          recovered = book.recovered;
         }
       }
       if (!root.classList.contains('active')) return;
@@ -311,6 +358,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       if (!dirty && !saving && !cameraTimer) status.textContent = book.revision ? 'Saved' : 'Saves automatically';
       $('#scRetry').hidden = !dirty;
       refresh();
+      if (recovered) save();
     } catch (err) {
       status.textContent = openingPicture ? `Couldn’t show the picture. ${err.message}` : `Couldn’t open your scenes. ${err.message}`;
       $('#scRetry').hidden = false;
@@ -348,6 +396,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     redo.length = 0;
     $('#scUndo').disabled = false;
     $('#scRedo').disabled = true;
+    keeper.noteSteps(page(), undo, redo);
   }
   function finish() {
     if (!before?.page) return;
@@ -375,19 +424,32 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   function restore(from, to) {
     if (!from.length || busy()) return;
     const old = from.pop();
+    // Making a scene from a photo is a step too. It is taken back on the scene you came from, which has steps of its own.
+    if (old.photoUndo && book.pages.length < 2) return refresh(); // (the scene you came from was deleted in another window: this one stays)
     if (old.photoUndo) {
-      to.push({ photoRedo: page(), selected });
-      book.pages.pop();
-      book.current = old.previous;
-    } else if (old.photoRedo) {
-      to.push({ photoUndo: true, previous: book.current, selected });
-      book.current = book.pages.push(old.photoRedo) - 1;
-    } else {
-      to.push({ page: page(), selected });
-      book.pages[book.current] = old.page;
+      const step = { photoRedo: page(), previous: old.previous, selected, later: redo.slice() };
+      book.pages.splice(book.current, 1);
+      const back = book.pages.findIndex(p => (p.id ? p.id === old.previous.id : p === old.previous));
+      return backTo(Math.max(0, back), old.selected, { undo: keeper.stepsOf(book.pages[Math.max(0, back)]).undo, redo: [step] });
     }
+    if (old.photoRedo) {
+      const step = { photoUndo: true, previous: page(), selected };
+      return backTo(book.pages.push(old.photoRedo) - 1, old.selected, { undo: [step], redo: old.later });
+    }
+    to.push({ page: page(), selected });
+    old.page.id = page().id;
+    book.pages[book.current] = old.page;
+    keeper.noteSteps(page(), undo, redo);
     selected = old.selected;
     refresh();
+    save();
+  }
+  function backTo(index, chosen, steps) {
+    book.current = index;
+    undo.splice(0, undo.length, ...steps.undo);
+    redo.splice(0, redo.length, ...steps.redo);
+    selected = chosen;
+    models.load(page()).then(refresh, err => toast(err.message, true));
     save();
   }
   $('#scUndo').onclick = () => restore(undo, redo);
@@ -974,7 +1036,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       const missed = (seen.crowd || 0) - seen.people.length;
       const omitted = (missed > 0 ? ` ${missed} more ${missed === 1 ? 'person was' : 'people were'} too small to read.` : '') + (left.length ? ' Left out ' + left.join(', ') + '.' : '');
       if (!made.items.length) return toast('No people or matching objects found.' + omitted + leftBehind(seen), true);
-      const previous = book.current, prior = selected;
+      const previous = page(), prior = selected;
       showPoses(false);
       create(made);
       remember({ photoUndo: true, previous, selected: prior });
@@ -996,8 +1058,9 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   function switchPage(index) {
     forgetPhoto();
     book.current = index;
+    keeper.name(book.pages);
     selected = first();
-    undo.length = redo.length = 0;
+    resume();
     mode = '';
     refresh();
     save();
@@ -1017,6 +1080,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       await models.load(book.pages[index]);
       if (!view) return;
       if (remove) {
+        keeper.leaving(page());
         book.pages.splice(book.current, 1);
         if (index > book.current) index--;
       }
@@ -1031,6 +1095,21 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     e.target.value = e.target.value.trim() || page().name;
     edit(() => page().name = e.target.value);
   };
+  earlierVersions({
+    button: $('#scEarlier'), kind: 'scene', one: 'scene', api, toast, pages: () => book.pages, page, say: p => p.name,
+    async paint(el, p) {
+      await models.load(p);
+      if (before || !view) return;
+      try { view.look(p, hierarchy(p.items), el); } finally { refresh(); }
+    },
+    async back(p, deleted) {
+      if (busy()) return;
+      if (deleted && book.pages.length >= MAX_PAGES) throw new Error('Delete a scene first to make room for this one.');
+      await models.load(p);
+      if (deleted) return create(p);
+      edit(() => { book.pages[book.current] = p; selected = first(); });
+    },
+  });
   $('#scNew').onclick = () => create(newScene());
   $('#scRemove').onclick = () => { if (busy()) return; $('#scDialog').returnValue = ''; $('#scDialog').showModal(); };
   $('#scDialog').onclose = () => {

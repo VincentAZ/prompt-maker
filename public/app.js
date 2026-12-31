@@ -1,4 +1,5 @@
 // Prompt Maker front end. Plain ES module, no dependencies, talks only to the local server.
+import { forgetPages } from './page-keeper.js';
 import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
@@ -1228,7 +1229,7 @@ async function useScene(image, ratio, kind, source) {
 }
 
 const videoEditor = createVideoEditor({
-  api, esc,
+  api, esc, toast,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
   save: async (clips, title) => {
     const r = await api('/api/renders/join', { method: 'POST', body: { clips, title, folder: askedFolder() } });
@@ -7580,7 +7581,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
-  $('#wipeWhat').textContent += ' All your sketches, poses and 3D scenes will be deleted too.';
+  $('#wipeWhat').textContent += ' All your sketches, poses, 3D scenes and unfinished films will be deleted too.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';
@@ -7609,10 +7610,11 @@ $('#wipeBtn').addEventListener('click', async () => {
       const k = localStorage.key(i);
       if (!work.has(k)) keep[k] = localStorage.getItem(k);
     }
-    const { prompts, renders: gone, left, window: win, dodWipe, dodPasses } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
+    const { prompts, renders: gone, left, window: win, dodWipe, dodPasses, epoch } = await api('/api/history', { method: 'DELETE', body: { confirm: 'everything', keep } });
     ran();
     for (const k of work) localStorage.removeItem(k);
     sessionStorage.clear();
+    await forgetPages(epoch); // unsaved sketches, poses and scenes, and their Undo steps
     const note = left ? `Cleanup incomplete. ${left}`
       : `🗑️ Deleted everything. ${prompts} saved prompt${prompts === 1 ? '' : 's'}, ${gone} render${gone === 1 ? '' : 's'}.${dodWipe ? ` Files were written over ${wipeTimes(dodPasses)} and checked.` : ''}`;
     if (win === 'open') return wipeLastStep(note);
@@ -11980,7 +11982,9 @@ async function loadHealth({ fresh = false, quiet = false } = {}) {
   if (h.problems.length && !healthToasted) {
     healthToasted = true;
     const names = h.problems.slice(0, 3).map(p => `“${p.name}”`).join(', ');
-    toast(`⚠️ ${h.problems.length === 1 ? 'A workflow' : `${h.problems.length} workflows`} can't render right now: ${names}${h.problems.length > 3 ? '…' : ''}. Fine-tune → Rendering says why.`, true);
+    // (A check in the background: it waits for a message about what you are doing.)
+    const say = () => ($('#toast')?.hidden === false ? setTimeout(say, 1000) : toast(`⚠️ ${h.problems.length === 1 ? 'A workflow' : `${h.problems.length} workflows`} can't render right now: ${names}${h.problems.length > 3 ? '…' : ''}. Fine-tune → Rendering says why.`, true));
+    say();
   }
   return h;
 }
@@ -14633,6 +14637,7 @@ function lbRender() {
       <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
+      ${entry.joined && render.joined?.length ? '<button type="button" class="btn small" data-lb="film" title="Opens its clips in the Video editor, in their order and with their trims. This one stays">✂ Edit this film</button>' : ''}
       ${file.kind === 'video' && characterTarget() ? `<button type="button" class="btn small" data-lb="motion" title="Use this video's moves for a character, with ${esc(characterTarget().name)}">🕺 Use as motion video</button>` : ''}
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="use" title="Use this render as the input image for your next prompt">🖼️ Use as input image</button>' : ''}
       ${changeable(it).map((x, i, all) => `<button type="button" class="btn small" data-lb-change="${x.slot}" title="Opens the ${x.kind} this was made from. The new picture keeps the same words and settings, and this one stays">Change the ${x.kind}${all.length > 1 ? ` in Picture ${x.slot + 1}` : ''}</button>`).join('')}
@@ -14744,6 +14749,11 @@ function lbRender() {
     if (!flow) return;
     setSeed(flow, { mode: 'fixed', value: render.seed });
     toast(`🔒 “${flow.name}” now renders with seed ${render.seed}`);
+  });
+  $('[data-lb="film"]', $('#lbInfo'))?.addEventListener('click', () => {
+    closeLightbox();
+    showView('video-editor', { byUser: true });
+    videoEditor.openMade(entry, render);
   });
   $$('[data-lb-change]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => changePage(it, changeable(it).find(x => x.slot === Number(b.dataset.lbChange))).catch(pageError)));
   $('[data-lb="again-as-made"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); openAgain([it]); });

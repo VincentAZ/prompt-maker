@@ -20,6 +20,7 @@ test.after(() => fs.rm(tmp, { recursive: true, force: true }));
 const mark = { kind: 'rectangle', x: 2, y: 5, w: 20, h: 30, ink: '#123abc', weight: 4, fill: false, label: 'window' };
 const page = { frame: 'landscape', items: [mark, { ...mark, kind: 'pen', points: [0, 0, 0.2, 1] }] };
 
+const nameless = book => ({ ...book, pages: book.pages.map(({ id, ...p }) => p) }); // eslint-disable-line no-unused-vars
 test('the sketchbook accepts editable drawings and rejects broken geometry and missing pages', async () => {
   const book = await store.getSketches();
   assert.deepEqual(book.pages, [{ frame: 'square', items: [] }]);
@@ -37,7 +38,7 @@ test('the sketchbook accepts editable drawings and rejects broken geometry and m
   await assert.rejects(store.saveSketches({ ...book, pages: Array(40).fill(large) }), { status: 413 });
   const { revision, missing } = await store.saveSketches(book);
   assert.deepEqual(missing, []);
-  assert.deepEqual(await store.getSketches(), { ...book, revision });
+  assert.deepEqual(nameless(await store.getSketches()), { ...book, revision });
   await assert.rejects(store.saveSketches(book), { status: 409 });
 });
 
@@ -173,7 +174,7 @@ test('a photo becomes pen lines that can be saved, the weakest left out when the
   assert.deepEqual(some, asMarks(many, to, room).slice(0, some.length), 'the strongest stay');
 });
 
-test('pictures: checked by what they are, gone when nothing uses them, and asked for again after an Undo', async () => {
+test('pictures: checked by what they are, kept a while when nothing uses them, and asked for when they are gone', async () => {
   const save = (...chunks) => store.saveSketchPicture(Readable.from(chunks));
   for (const bad of [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), Buffer.from('<html>'), Buffer.alloc(100)]) await assert.rejects(save(bad), { status: 400 });
   await assert.rejects(save(png, Buffer.alloc(store.MAX_SKETCH_PICTURE)), { status: 413 });
@@ -188,8 +189,15 @@ test('pictures: checked by what they are, gone when nothing uses them, and asked
   assert.deepEqual(await put([with1, with1]), []);
   assert.deepEqual(await put([with1]), []);
   assert.deepEqual(await pictures(), [file], 'another sketch still has it');
+  const at = path.join(store.DATA_DIR, 'sketch-pictures', file), long = new Date(Date.now() - 40 * 864e5);
+  await fs.utimes(at, long, long);
   await put([without]);
-  assert.deepEqual(await pictures(), [], 'no sketch has it');
+  await store.sweepOrphans();
+  assert.deepEqual(await pictures(), [file], 'no sketch has it, but it was only just taken out: it can still come back');
+  await store.forgetVersions('sketch');
+  await fs.utimes(at, long, long).catch(() => {});
+  await store.sweepOrphans();
+  assert.deepEqual(await pictures(), [], 'gone when nothing had it for a month');
   assert.deepEqual(await put([with1]), [file], 'the page is told to send it again');
   await save(png);
   assert.deepEqual(await put([with1]), []);
@@ -215,13 +223,13 @@ test('Merge down leaves nothing behind of a layer at 0%', () => {
   assert.equal(left({}, { opacity: .5 }), 'low,top 0.5');
 });
 
-test('a picture that was brought in and not used goes with the next save', async () => {
+test('a picture that was brought in and not used goes after a while, a used one stays', async () => {
   const file = await store.saveSketchPicture(Readable.from([png]));
   assert.deepEqual(await pictures(), [file]);
   let { revision } = await store.getSketches();
   const pages = [{ frame: 'square', items: [] }];
   ({ revision } = await store.saveSketches({ revision, current: 0, pages }));
-  assert.deepEqual(await pictures(), []);
+  assert.deepEqual(await pictures(), [file]);
   await store.saveSketchPicture(Readable.from([png]));
   const used = [{ frame: 'square', items: [{ ...mark, kind: 'picture', file }] }];
   ({ revision } = await store.saveSketches({ revision, current: 0, pages: used }));

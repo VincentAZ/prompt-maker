@@ -828,6 +828,18 @@ export function createView(canvas, { imports, trace, snapping, pick, begin, fini
     },
     support(id) { return surfaceUnder(models.get(id), [...models.values()].filter(m => !ids.includes(m.userData.id))); },
     bottom(id) { return new T.Box3().setFromObject(models.get(id), true).min.y; },
+    // A small picture of another scene (an earlier version). The editor shows its own again after.
+    look(other, tree, el) {
+      show(other, tree);
+      const visible = helper.visible;
+      helper.visible = false;
+      renderer.render(scene, camera);
+      helper.visible = visible;
+      const k = 200 / Math.max(canvas.width, canvas.height);
+      el.width = Math.round(canvas.width * k);
+      el.height = Math.round(canvas.height * k);
+      el.getContext('2d').drawImage(canvas, 0, 0, el.width, el.height);
+    },
     picture(kind) {
       if (kind === 'pose') return posePicture(true).toDataURL();
       if (context.isContextLost()) throw new Error('Reopen the picture, then try again.');

@@ -85,6 +85,7 @@ export function sceneModels() {
   let stored = new Set();
   return {
     opened(book) { stored = modelIds(book.pages); },
+    also(book) { for (const id of modelIds(book.pages)) stored.add(id); }, // (another window's scenes: theirs are there)
     async load(page) {
       for (const id of modelIds([page])) {
         if (cache.has(id) && stored.has(id)) continue;
@@ -96,6 +97,9 @@ export function sceneModels() {
         stored.add(id); // it is there already (a finished picture may be what keeps it): no need to send it again
       }
     },
+    // The files of models that were never saved, and those of another time back: [[id, blob]].
+    unsaved: pages => [...modelIds(pages)].filter(id => !stored.has(id) && cache.has(id)).map(id => [id, cache.get(id).blob]),
+    async take(files) { for (const [id, blob] of files) if (!cache.has(id)) cache.set(id, await readModel(blob)); },
     add(id, blob, root) { cache.set(id, { blob, root }); },
     build(item) {
       const copy = cache.get(item.model).root.clone();
@@ -116,10 +120,10 @@ export function sceneModels() {
       if (added.length) {
         const form = new FormData();
         form.append('scenes', JSON.stringify(book));
-        for (const id of added) form.append(id, cache.get(id).blob, 'model.glb');
+        for (const id of added) if (cache.has(id)) form.append(id, cache.get(id).blob, 'model.glb');
         const response = await fetch(route, { method: 'POST', headers, body: form, mode: 'same-origin', redirect: 'error' });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not save the model.');
+        if (!response.ok) throw Object.assign(new Error(result.error || 'Could not save the model.'), { status: response.status });
         saved = result;
       } else saved = await api('/api/scenes', { method: 'PUT', body: book });
       stored = used;

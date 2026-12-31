@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder sketch pose change-pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -266,6 +266,33 @@ const steps = {
     if (ready) throw new Error(ready);
     await js(`document.activeElement?.blur(); 1`);
     await sleep(600); await shot('3d-scene');
+  },
+  // Earlier versions: three ready scenes, one of them changed and two deleted, through the app's own save.
+  async ['earlier-versions']() {
+    await open(`${DEMO}/#studio3d`);
+    const saved = await js(`(async () => {
+      const { STARTERS } = await import('/studio3d-starters.js');
+      const put = async pages => {
+        const { revision } = await (await fetch('/api/scenes')).json();
+        return (await fetch('/api/scenes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, current: 0, pages }) })).status;
+      };
+      const [a, b, c] = STARTERS.slice(0, 3).map((s, i) => ({ ...structuredClone(s.page), id: 'shotscene' + i }));
+      const all = [await put([a, b, c])];
+      await fetch('/api/page-versions/scene', { method: 'DELETE' });
+      all.push(await put([a, c]), await put([a]));
+      const now = structuredClone(a);
+      now.items = now.items.slice(0, 2);
+      return [...all, await put([now])].every(x => x === 200);
+    })()`);
+    if (!saved) throw new Error('The sample scenes were not saved.');
+    await open(`${DEMO}/#studio3d`);
+    await sleep(2500);
+    await js(`document.querySelector('#scEarlier').click(); 1`);
+    await sleep(2500);
+    if (!await js(`document.querySelectorAll('.earlier[open] .earlier-card canvas:not([hidden])').length === 3`)) throw new Error('Expected one earlier version and two deleted scenes: ' + await js(`document.querySelector('.earlier[open]')?.innerText`));
+    await js(`document.activeElement?.blur(); 1`);
+    await shot('earlier-versions');
+    await js(`document.querySelector('.earlier .icon-btn').click(); 1`);
   },
   async ratings() {
     await open(`${DEMO}/#gallery`);

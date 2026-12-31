@@ -40,7 +40,7 @@ test('the posebook starts with one standing figure, takes real poses and refuses
   assert(validPosebook({ current: 0, pages: [{ ...page, people: Array(MOST_PEOPLE).fill(one) }] }), 'six people');
   const { seat, ...bare } = b;
   assert(validBody(bare) && validBody(b) && !validBody({ ...bare, place: 1 }), 'a body with or without a seat, and nothing else');
-  for (const bad of [{ current: 2 }, { pages: [] }, { pages: Array(101).fill(page), current: 0 }]) {
+  for (const bad of [{ current: 2 }, { pages: [] }, { pages: Array(201).fill(page), current: 0 }]) {
     await assert.rejects(store.savePoses({ ...book, ...bad }), { status: 400 });
   }
 });

@@ -8408,11 +8408,11 @@ esac
       await waitFor('document.querySelector("#veDropMarker").hidden && !document.querySelector("#veTimeline .dragging")', 'drag decorations clear after drop');
     };
     await dragClip(2, 'first', true);
-    assert((await js('document.querySelector("#veTimeline li").dataset.key')).startsWith(blue.id), 'native drag moves blue before red');
+    assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(blue.id), 'native drag moves blue before red');
     await dragClip(1, 'last');
-    assert((await js('document.querySelector("#veTimeline li:last-child").dataset.key')).startsWith(blue.id), 'drop in empty space appends blue');
+    assert((await js('document.querySelector("#veTimeline li:last-child").dataset.video')).startsWith(blue.id), 'drop in empty space appends blue');
     await click('#veTimeline li:nth-child(2) [data-action="earlier"]');
-    assert((await js('document.querySelector("#veTimeline li").dataset.key')).startsWith(blue.id), 'blue moved first');
+    assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(blue.id), 'blue moved first');
     await click('#veTimeline li:first-child [data-action="select"]');
     await type('#veStart', '0.5'); await press('Tab');
     await type('#veEnd', '2'); await press('Tab');
@@ -8421,10 +8421,10 @@ esac
     await type('#veEnd', '1.5'); await press('Tab');
     await click('#veTimeline li:nth-child(2) .ve-drag-handle');
     await press('ArrowLeft');
-    assert((await js('document.querySelector("#veTimeline li").dataset.key')).startsWith(red.id), 'keyboard moves the focused clip');
+    assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(red.id), 'keyboard moves the focused clip');
     eq(await value('#veStart'), '0.25', 'trim follows reordered clip');
     await press('End');
-    assert((await js('document.querySelector("#veTimeline li:last-child").dataset.key')).startsWith(red.id), 'End moves the clip to the end');
+    assert((await js('document.querySelector("#veTimeline li:last-child").dataset.video')).startsWith(red.id), 'End moves the clip to the end');
     await type('#veTitle', 'Two scenes');
     await click('#vePlay');
     await waitFor('document.querySelector("#veClipNumber").textContent.includes("Clip 2")', 'preview advances at trimmed end', 10000);
@@ -8485,8 +8485,73 @@ esac
     assert((await text('#reelJoin')).includes('1 selected video'), 'renders join button reflects selected videos');
     await click('#reelJoin');
     eq(await count('#veTimeline > li'), 1, 'only selected video opens in the editor');
-    assert((await js('document.querySelector("#veTimeline li").dataset.key')).startsWith(red.id), 'selected source is used');
-    for (const e of [...fixtures, made, singleResult.entry]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } });
+    assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(red.id), 'selected source is used');
+    // The film is still there after a reload, with its trims, its name and Undo.
+    const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return { all: b.pages.length, ...b.pages[b.current] }; };
+    const kept = () => waitFor('document.querySelector("#veKept").textContent === "Saved"', 'film kept');
+    const order = () => js('[...document.querySelectorAll("#veTimeline > li")].map(li => li.dataset.video.split("/")[0]).join()');
+    const again = async () => {
+      await cdp.send('Page.navigate', { url: 'about:blank' });
+      await sleep(200);
+      await goto(`${APP}/#video-editor`);
+      await waitFor('document.querySelectorAll("#veLibrary [data-add]").length >= 3 && document.querySelector("#veTimeline > li")', 'the film is open again', 15000);
+    };
+    await choose('#veFilm', '0'); // (the first one is still there beside the new one)
+    await kept();
+    await sleep(900);
+    await again();
+    await waitFor('!document.querySelector("#veSave").disabled', 'ready to save again', 15000);
+    eq(await order(), `${blue.id},${red.id}`, 'the same clips in the same order');
+    eq(await value('#veTitle'), 'Two scenes', 'its name');
+    await click('#veTimeline li:nth-child(2) [data-action="select"]');
+    eq(await value('#veStart'), '0.25', 'its trims');
+    assert(!(await js('document.querySelector("#veUndo").disabled')), 'Undo goes on');
+    await click('#veTimeline li:nth-child(1) [data-action="remove"]');
+    await kept();
+    eq(await order(), red.id, 'a clip is out');
+    await click('#veUndo');
+    await kept();
+    eq(await order(), `${blue.id},${red.id}`, 'and back in its place');
+    eq((await film()).clips[0].start, 0.5, 'with its trim');
+    // Deleted, and back.
+    await click('#veNew');
+    await kept();
+    eq((await film()).all, 3, 'a film more');
+    await choose('#veFilm', '0');
+    await click('#veDelete');
+    await kept();
+    eq((await film()).all, 2, 'the others are left');
+    await click('#veEarlier');
+    await waitFor('document.querySelectorAll(".earlier[open] [data-list=\'deleted\'] .earlier-card").length > 0', 'the deleted film');
+    await sleep(1500);
+    await shot('earlier-films');
+    await click('.earlier[open] [data-list="deleted"] .earlier-card .primary');
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 2', 'its clips');
+    await kept();
+    eq(await order(), `${blue.id},${red.id}`, 'the deleted film is back');
+    // From the finished film in the Library, with an unfinished one open.
+    await type('#veTitle', 'Changed since');
+    await press('Tab');
+    await kept();
+    await click('.tabs [data-view="gallery"]');
+    const cell = `[...document.querySelectorAll('#reelGrid .reel-cell')].find(c => c.dataset.file === '${output.files[0].file}')`;
+    await waitFor(cell, 'the finished film in the Library');
+    await js(`${cell}.querySelector('.rtile').click()`);
+    await waitFor(`document.querySelector('#lbInfo [data-lb="film"]')`, 'Edit this film');
+    await click('#lbInfo [data-lb="film"]');
+    await waitFor('document.querySelector("#veTitle").value === "Two scenes"', 'its clips are open');
+    await kept();
+    const opened = await film();
+    eq(opened.clips.map(c => `${c.render} ${c.start} ${c.end}`).join(), `${blue.id} 0.5 2,${red.id} 0.25 1.5`, 'in order, with their trims');
+    eq(opened.all, 4, 'beside the unfinished ones');
+    // One of its videos goes from the Library: the film says so, and keeps the rest.
+    await fetch(`${APP}/api/history/${fixtures[0].id}`, { method: 'DELETE' });
+    await again();
+    await waitFor('document.querySelector("#veTimeline li:nth-child(2)").textContent.includes("This video was deleted")', 'the missing clip');
+    assert(await js('document.querySelector("#veSave").disabled'), 'not without it');
+    await click('#veTimeline li:nth-child(2) [data-action="remove"]');
+    await waitFor('!document.querySelector("#veSave").disabled', 'the rest can be saved');
+    for (const e of [...fixtures.slice(1), made, singleResult.entry]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } });
     await viewport(1440, 900);
     await goto(`${APP}/#create`);
   });
@@ -10742,9 +10807,9 @@ esac
     eq((await fetch(`${APP}/sketch-pictures/${page.items[0].file}`, { headers: { Origin: 'https://elsewhere.example' } })).status, 403, 'only for this app');
     await press('Delete');
     await saved();
-    await waitUntil(async () => !(await files()).length, 'the file goes with it');
+    eq((await files()).length, 1, 'its file stays a while: the sketch can be brought back');
     await click('#skUndo');
-    await waitUntil(async () => (await files()).length === 1, 'and Undo brings it back');
+    eq((await saved()).items.length, 1, 'and Undo brings it back');
     await click('#skUndo');
     assert(!(await saved()).layers, 'gone in one step');
     // Lines.
@@ -10850,7 +10915,7 @@ esac
     await fs.unlink(own); // moved away
     await press('Delete');
     await saved();
-    await until(async () => !(await files()).length, 'gone with the mark');
+    await fs.unlink(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures', file));
     await click('#skUndo');
     await until(async () => (await files()).includes(file), 'Undo brings it back');
     eq((await saved()).items[0].file, file, 'saved with it');
@@ -10867,7 +10932,7 @@ esac
     await press('a', { ctrl: true });
     await press('Delete');
     eq((await slow.saved()).items.length, 0, 'deleted');
-    await until(async () => !(await files()).length, 'its file too');
+    await fs.unlink(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures', file));
     await click('#skUndo');
     await until(async () => (await files()).includes(file), 'back with Undo');
     await slow.saved();
@@ -10925,7 +10990,7 @@ esac
 
   await test('Sketch tools: a photo without lines leaves nothing on disk', async () => {
     const { saved } = await sketching([{ frame: 'square', items: [] }]);
-    const files = () => fs.readdir(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures'));
+    const files = () => fs.readdir(path.join(appEnv.PROMPT_MAKER_DATA, 'sketch-pictures')), had = (await files()).join();
     await js(`(async () => {
       const c = document.createElement('canvas'); c.width = 400; c.height = 300;
       const g = c.getContext('2d'); g.fillStyle = '#99aabb'; g.fillRect(0, 0, 400, 300);
@@ -10939,7 +11004,7 @@ esac
     await toastText('no clear lines');
     await waitFor('document.querySelector("#skWorking").hidden', 'done');
     await sleep(300);
-    eq((await files()).join(), '', 'no file left');
+    eq((await files()).join(), had, 'no file of it left');
     eq((await fetch(APP + '/api/sketches').then(r => r.json())).pages[0].items.length, 0, 'no marks');
     await click('#view-sketch [data-tool="rectangle"]');
     eq((await saved()).items.length, 1, 'and drawing goes on');
@@ -11385,6 +11450,269 @@ esac
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
+  await test('pages come back: saves that fail or overlap, a window that closes, and pages deleted for good', async () => {
+    await goto(`${APP}/#help`);
+    const seen = await js(`(async () => {
+      // A small book on a pretend server, and windows on it. (Every window but the one that asks counts as closed.)
+      const real = navigator.locks.query.bind(navigator.locks);
+      navigator.locks.query = async () => ({ held: [] });
+      const page = (id, ...items) => ({ id, items }), wait = ms => new Promise(r => setTimeout(r, ms)), out = {};
+      let n = 0, server, answer;
+      const reset = (...pages) => { server = { versions: true, epoch: 'e' + ++n, revision: 1, pages, current: 0 }; answer = 'yes'; notes = []; };
+      let notes = [];
+      const read = async () => structuredClone(server);
+      const open = async () => {
+        const { pageKeeper } = await import('/page-keeper.js?window=' + ++n), w = { said: [] };
+        const keeper = pageKeeper({ kind: 'sketch', what: 'Sketch', toast: t => w.said.push(t), read, get: () => w.book, set: book => { w.book = { ...w.book, ...book }; },
+          api: async (url, { body }) => { if (answer === 'no') throw new Error('off'); notes.push(body.page); } });
+        w.keeper = keeper;
+        w.book = await keeper.opened(await read());
+        w.edit = pages => { w.book.pages = pages; keeper.changed(); };
+        w.save = () => keeper.save(async () => {
+          const sent = structuredClone(w.book.pages), { revision } = w.book;
+          await wait(30);
+          if (answer === 'no') throw new TypeError('Failed to fetch');
+          if (revision !== server.revision) throw Object.assign(new Error('changed'), { status: 409 });
+          server = { ...server, pages: sent, revision: server.revision + 1 };
+          if (answer === 'lost') throw new TypeError('Failed to fetch');
+          return { revision: server.revision };
+        }).then(r => { w.book.revision = r.revision; return true; }, () => false);
+        return w;
+      };
+      const words = pages => pages.map(p => p.id + ':' + p.items.join('+')).join(' ');
+      const later = async () => { await wait(450); const w = await open(); await w.save(); return words(server.pages); };
+
+      reset(page('a', 1, 2));
+      let w = await open();
+      answer = 'no';
+      w.edit([page('a', 1)]); await w.save();
+      w.edit([page('a', 1, 2)]); await w.save();
+      answer = 'yes';
+      out.undone = await later();
+
+      reset(page('a', 1, 2)); // (the save went through, and only its answer got lost)
+      w = await open();
+      answer = 'lost';
+      w.edit([page('a', 1)]); await w.save();
+      w.edit([page('a', 1, 2)]);
+      await wait(450);
+      answer = 'yes';
+      out.undoneLost = await later();
+
+      reset(page('a', 1));
+      w = await open();
+      answer = 'no';
+      w.edit([page('new')]); await w.save();
+      answer = 'yes';
+      out.onlyOne = await later();
+
+      reset(page('a', 1), page('b', 2));
+      w = await open();
+      w.edit([page('a', 1, 'last'), page('b', 2)]);
+      w.keeper.leaving(w.book.pages[0]);
+      w.edit([page('b', 2)]); await w.save();
+      out.left = words(notes) + ' | ' + words(server.pages);
+
+      reset(page('a', 1), page('b', 2));
+      w = await open();
+      answer = 'no';
+      w.edit([page('a', 1, 'mine'), page('b', 2, 'mine')]); await w.save();
+      await wait(100);
+      new BroadcastChannel('prompt-maker-pages').postMessage({ kind: 'sketch', gone: ['a'] });
+      await wait(100);
+      w.keeper.changed();
+      server = { ...server, pages: [page('b', 2)], revision: 2 };
+      answer = 'yes';
+      out.forGood = await later();
+
+      reset(page('a', 1)); // Everything is deleted in another window, whose cleaning up ends late.
+      w = await open();
+      w.edit([page('a', 1, 'made since')]);
+      await wait(400);
+      new BroadcastChannel('prompt-maker-pages').postMessage({ epoch: server.epoch });
+      await (await import('/page-keeper.js?window=wipe')).forgetPages(server.epoch);
+      out.since = await later();
+      navigator.locks.query = real;
+      await (await import('/page-keeper.js?window=wipe')).forgetPages();
+      return out;
+    })()`);
+    eq(seen.undone, 'a:1+2', 'an edit that was undone stays undone');
+    eq(seen.undoneLost, 'a:1+2', 'also when the server had it after all');
+    eq(seen.onlyOne, 'new:', 'the only page, deleted while the app was off, stays deleted');
+    eq(seen.left, 'a:1+last | b:2', 'a deleted page is kept as it was at the very end');
+    eq(seen.forGood, 'b:2+mine', 'a page deleted for good does not come back from another window');
+    eq(seen.since, 'a:1+made since', 'what was made after everything was deleted stays');
+  });
+
+  await test('pages come back: Undo after a reload, deleted and earlier ones, two windows, and an edit that was never saved', async () => {
+    const before = problems.length;
+    const get = kind => fetch(`${APP}/api/${kind}`).then(r => r.json());
+    const put = async (kind, book) => { const r = await fetch(`${APP}/api/${kind}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(book) }); assert(r.ok, `${kind}: ${r.status} ${await r.clone().text()}`); return r.json(); };
+    const books = {};
+    for (const kind of ['poses', 'sketches', 'scenes']) books[kind] = await get(kind);
+    const box = (label, x) => ({ kind: 'rectangle', x, y: 200, w: 200, h: 160, ink: '#264533', weight: 8, fill: true, label });
+    const sheet = (id, ...labels) => ({ id, frame: 'square', items: labels.map((l, i) => box(l, 60 + i * 240)) });
+    const away = async () => { await cdp.send('Page.navigate', { url: 'about:blank' }); await sleep(200); };
+    const labels = async () => (await get('sketches')).pages.map(p => p.items.map(o => o.label).join('+') || '-').join(' ');
+    await away();
+    await put('sketches', { ...(await get('sketches')), current: 0, pages: [sheet('uitest00001', 'a', 'b', 'c'), sheet('uitest00002', 'x')] });
+    const open = async () => { await away(); await goto(`${APP}/#sketch`); await waitFor('document.querySelector("#skCanvas")?.offsetWidth', 'paper'); };
+    const pickLast = () => js(`(() => { const c = document.querySelector('#skCanvas'); c.focus(); })()`);
+    const saved = () => waitFor('document.querySelector("#skStatus").textContent === "Saved"', 'saved');
+    const key = async (k, ctrl) => { await pickLast(); await press(k, { ctrl }); };
+    const removeAll = async () => { await key('a', true); await click('#skDelete'); };
+    // Undo goes on after a reload, and after another sketch was open.
+    await open();
+    await removeAll();
+    await saved();
+    eq(await labels(), '- x', 'everything on it is gone');
+    await sleep(900); // (its steps are written a moment after)
+    await open();
+    await waitFor('!document.querySelector("#skUndo").disabled', 'Undo still knows');
+    await click('#skPages button:nth-child(2)');
+    assert(await js('document.querySelector("#skUndo").disabled'), 'the other sketch has steps of its own');
+    await click('#skPages button:nth-child(1)');
+    await waitFor('!document.querySelector("#skUndo").disabled', 'and these are still here');
+    await click('#skUndo');
+    await saved();
+    eq(await labels(), 'a+b+c x', 'back after the reload');
+    // Only looked at closer: Undo still knows after a reload.
+    await key('+');
+    await saved();
+    assert((await get('sketches')).pages[0].view, 'zoomed in');
+    await sleep(900);
+    await open();
+    await waitFor('!document.querySelector("#skRedo").disabled', 'Redo still knows, after a zoom');
+    // Left and opened again: as it was, with what another window did meanwhile.
+    const other = await get('sketches');
+    await put('sketches', { ...other, pages: [other.pages[0], sheet('uitest00002', 'x', 'y')] });
+    await click('.tabs [data-view="pose"]');
+    await click('.tabs [data-view="sketch"]');
+    await js('new Promise(r => setTimeout(r, 400))');
+    await click('#skPages button:nth-child(2)');
+    await saved();
+    eq(await labels(), 'a+b+c x+y', 'the other window\'s mark is there');
+    const back = await get('sketches');
+    await put('sketches', { ...back, current: 0, pages: [sheet('uitest00001', 'a', 'b', 'c'), sheet('uitest00002', 'x')] });
+    await open();
+    // An earlier version: how it was before it was emptied, although Undo is not asked.
+    await removeAll();
+    await saved();
+    await click('#skEarlier');
+    await waitFor('document.querySelectorAll(".earlier[open] [data-list=\'this\'] .earlier-card").length > 0', 'earlier versions');
+    await click('.earlier[open] [data-list="this"] .earlier-card .primary');
+    await waitFor('!document.querySelector(".earlier[open]")', 'it closes');
+    await saved();
+    eq(await labels(), 'a+b+c x', 'the earlier version is back');
+    // Deleted, and back.
+    await click('#skRemove');
+    await js('[...document.querySelectorAll("dialog[open] button")].find(b => /delete|ok|yes/i.test(b.textContent + b.value))?.click()');
+    await waitFor('document.querySelectorAll("#skPages button").length === 1', 'deleted');
+    await saved();
+    await click('#skEarlier');
+    await waitFor('document.querySelectorAll(".earlier[open] [data-list=\'deleted\'] .earlier-card canvas").length > 0', 'the deleted ones');
+    await sleep(500);
+    await shot('earlier-versions');
+    await click('.earlier[open] [data-list="deleted"] .earlier-card .primary');
+    await waitFor('document.querySelectorAll("#skPages button").length === 2', 'back');
+    await saved();
+    eq(await labels(), 'x a+b+c', 'the deleted sketch is back');
+    // Another window saves while this one is open: a different sketch, then the same one.
+    let theirs = await get('sketches');
+    theirs.pages[0] = sheet('uitest00002', 'x', 'theirs');
+    await put('sketches', theirs);
+    await removeAll();
+    await saved();
+    eq(await labels(), 'x+theirs -', 'both windows\' work is there');
+    theirs = await get('sketches');
+    theirs.pages[1] = { ...theirs.pages[1], items: [box('same page', 60)] };
+    await put('sketches', theirs);
+    await click('#skUndo');
+    await saved();
+    eq(await labels(), 'x+theirs same+page a+b+c'.replace('same+page', 'same page'), 'a sketch both changed is kept twice');
+    // An edit that never reached the server: the app was off, then the browser closed.
+    await js(`(() => { const real = window.fetch; window.fetch = (url, o) => (String(url).includes('/api/sketches') && o?.method === 'PUT' ? Promise.reject(new TypeError('Failed to fetch')) : real(url, o)); })()`);
+    await removeAll();
+    await waitFor('document.querySelector("#skStatus").textContent.startsWith("Not saved")', 'it says so');
+    eq(await labels(), 'x+theirs same page a+b+c', 'not on the server');
+    await open();
+    await toasted('They are back');
+    await saved();
+    eq(await labels(), 'x+theirs same page -', 'and now it is');
+    // Pose and 3D scene the same way.
+    for (const [kind, view, canvas, undo, status, button, edit] of [
+      ['poses', 'pose', '#poCanvas', '#poUndo', '#poStatus', '#poEarlier', () => click('#view-pose [data-preset="sitting"]')],
+      ['scenes', 'studio3d', '#scCanvas', '#scUndo', '#scStatus', '#scEarlier', () => js(`(() => { const t = document.querySelector('#scTitle'); t.value = 'Renamed'; t.dispatchEvent(new Event('change', { bubbles: true })); })()`)],
+    ]) {
+      await away();
+      const was = await get(kind), first = { ...was.pages[0], ...(kind === 'poses' ? { floor: !was.pages[0].floor } : { name: 'Mine' }) }; // (not an untouched new one: that is not kept)
+      await put(kind, { ...was, current: 0, pages: [first] });
+      await goto(`${APP}/#${view}`);
+      await waitFor(`document.querySelector('${canvas}')?.offsetWidth && !document.querySelector('${status}').textContent.startsWith('Opening')`, `${kind} open`, 15000);
+      await sleep(500);
+      await edit();
+      await waitFor(`document.querySelector('${status}').textContent === 'Saved'`, `${kind} saved`);
+      assert(JSON.stringify((await get(kind)).pages[0]) !== JSON.stringify(first), `${kind} changed`);
+      await sleep(900);
+      await away();
+      await goto(`${APP}/#${view}`);
+      await waitFor(`document.querySelector('${canvas}')?.offsetWidth && !document.querySelector('${undo}').disabled`, `${kind}: Undo after a reload`, 15000);
+      await click(button);
+      await waitFor('document.querySelectorAll(".earlier[open] [data-list=\'this\'] .earlier-card").length > 0', `${kind}: earlier versions`);
+      await sleep(700);
+      await shot(`earlier-${kind}`);
+      await click('.earlier[open] .icon-btn');
+      await click(undo);
+      await waitFor(`document.querySelector('${status}').textContent === 'Saved'`, `${kind} saved again`);
+      eq(JSON.stringify((await get(kind)).pages[0]), JSON.stringify(first), `${kind}: as it was`);
+    }
+    // 3D scene: a model whose save failed comes back with its file, and Undo has it after another scene was open.
+    await away();
+    const name = '3d-recovery.glb', file = path.join(tmp, name), shape = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const json = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36 }] });
+    const text3d = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4)), words = (...values) => Buffer.from(new Uint32Array(values).buffer);
+    await fs.writeFile(file, Buffer.concat([words(0x46546c67, 2, 28 + text3d.length + 36, text3d.length, 0x4e4f534a), text3d, words(36, 0x004e4942), shape]));
+    const scenes = await get('scenes');
+    await put('scenes', { ...scenes, current: 0, pages: [{ ...scenes.pages[0], id: 'uiscene0001', name: 'One', items: [] }, { ...scenes.pages[0], id: 'uiscene0002', name: 'Two' }] });
+    const openScene = async () => {
+      await away();
+      await goto(`${APP}/#studio3d`);
+      await waitFor('document.querySelector("#scCanvas")?.offsetWidth && !document.querySelector("#scStatus").textContent.startsWith("Opening")', '3D scene open', 15000);
+    };
+    const kept = () => waitFor('document.querySelector("#scStatus").textContent === "Saved"', 'scene saved', 15000);
+    await openScene();
+    await js(`(() => { const real = window.fetch; window.fetch = (url, o) => (String(url).includes('/api/scene') && ['PUT', 'POST'].includes(o?.method) ? Promise.reject(new TypeError('Failed to fetch')) : real(url, o)); })()`);
+    await setFiles('#scFile', [file]);
+    await waitFor('document.querySelector("#scName").value === "3d-recovery"', 'the model is in');
+    await waitFor('document.querySelector("#scStatus").textContent.startsWith("Not saved")', 'and not saved', 15000);
+    await click('#scName'); // (someone is there: the browser asks before leaving)
+    await sleep(500);
+    await openScene();
+    await toasted('They are back');
+    await kept();
+    let now = (await get('scenes')).pages[0];
+    eq(now.items.length, 1, 'the model is back');
+    eq((await fetch(`${APP}/api/scene-models/${now.items[0].model}`, { headers: { 'X-Scene-Model': '1' } })).status, 200, 'with its file');
+    await js('document.querySelector("#scList [data-item]").click()');
+    await click('#scDelete');
+    await kept();
+    await choose('#scPages', '1');
+    await kept();
+    await choose('#scPages', '0');
+    await kept();
+    await click('#scUndo');
+    await kept();
+    now = (await get('scenes')).pages[0];
+    eq(now.items.length, 1, 'Undo has the model after another scene was open');
+    await away();
+    for (const [kind, { pages, current }] of Object.entries(books)) {
+      await put(kind, { pages, current, revision: (await get(kind)).revision });
+      await fetch(`${APP}/api/page-versions/${{ poses: 'pose', sketches: 'sketch', scenes: 'scene' }[kind]}`, { method: 'DELETE' });
+    }
+    await goto(`${APP}/#create`);
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
   await test('new pictures go into the Library folder that is open, the one it was when they were asked for', async () => {
     const before = problems.length;
     const send = (url, method, body) => fetch(APP + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const out = await r.text(); assert(r.ok, `${url}: ${out.slice(0, 200)}`); return JSON.parse(out); });
@@ -11551,10 +11879,12 @@ esac
     await shot('change-pose');
     const book = () => fetch(APP + '/api/poses').then(r => r.json());
     const now = await book();
-    eq(JSON.stringify(now.pages[now.current]), JSON.stringify(page), 'the very pose of that picture');
+    const { id: own, ...same } = now.pages[now.current]; // (every page has an id of its own, for its earlier versions)
+    assert(own, 'a page of its own');
+    eq(JSON.stringify(same), JSON.stringify(page), 'the very pose of that picture');
     await click('#view-pose [data-preset="waving"]');
     await js(`(() => { const s = document.querySelector('#poFrame'); s.value = 'landscape'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => JSON.stringify(b.pages[b.current]) !== ${q(JSON.stringify(page))})`, 'posed another way');
+    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => JSON.stringify({ ...b.pages[b.current], id: undefined }) !== ${q(JSON.stringify(page))})`, 'posed another way');
     if (!(await js('document.querySelector("#poSay").checked'))) await click('#poSay');
     const uploads = comfy.uploads.length;
     await click('#poUse');
@@ -11611,7 +11941,7 @@ esac
     await click('[data-lb-change]');
     await waitFor('document.querySelector("#view-studio3d.active .change-line")?.hidden === false', '3D scene opens', 20000);
     const scenes = () => fetch(APP + '/api/scenes').then(r => r.json());
-    await waitFor(`fetch('/api/scenes').then(r => r.json()).then(b => JSON.stringify(b.pages[b.current]) === ${q(JSON.stringify(scene))})`, 'the very scene');
+    await waitFor(`fetch('/api/scenes').then(r => r.json()).then(b => JSON.stringify({ ...b.pages[b.current], id: undefined }) === ${q(JSON.stringify(scene))})`, 'the very scene');
     eq(await value('#scKindOut'), 'pose', 'sent the way it was');
     await shot('change-scene');
     await click('#scUse');
@@ -12399,7 +12729,7 @@ esac
     await click('#scList [data-item]');
     await click('#scDelete');
     await saved();
-    eq((await get()).status, 404, 'last use gone');
+    eq((await get()).status, 200, 'the last use is gone, and the scene can still be brought back');
     await click('#scUndo');
     await saved();
     eq((await get()).status, 200, 'undo restores model');

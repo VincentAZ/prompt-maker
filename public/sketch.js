@@ -12,6 +12,7 @@ import * as M from './sketch-marks.js';
 import { easel, paint, paintLayer, paintPerson, pointsOf, rubBounds, touches, vanished } from './sketch-paint.js';
 import { area, placeFor, resized, traced } from './sketch-fill.js';
 import { pictureShelf } from './sketch-pictures.js';
+import { earlierVersions, pageKeeper } from './page-keeper.js';
 import { changeLine, openedIn, whenSaved } from './change-page.js';
 import { colourPanel, layersPanel } from './sketch-panels.js';
 import { asMarks, findLines } from './sketch-photo.js';
@@ -164,7 +165,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
         </aside>
       </div>
       <div class="sk-row sk-shelf"><h2>Your sketches</h2>
-        <button class="btn small" id="skNew">＋ New</button><button class="btn small" id="skCopy">Make a copy</button>
+        <button class="btn small" id="skNew">＋ New</button><button class="btn small" id="skCopy">Make a copy</button><button class="btn small" id="skEarlier">🕘 Earlier versions</button>
         <button class="btn small danger" id="skRemove">Delete sketch</button>
       </div>
       <div id="skPages"></div>
@@ -212,6 +213,15 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     const [zoom, x, y] = p.view || WHOLE, [w, h] = FRAMES[p.frame];
     return { zoom, x, y, w: w / zoom, h: h / zoom };
   }
+  const keeper = pageKeeper({
+    kind: 'sketch', what: 'Sketch', toast: (...say) => toast(...say),
+    get: () => (pages ? { pages, current } : null), read: () => api('/api/sketches'), busy: () => Boolean(gesture || pending), api, bytes: 16 * 1024 * 1024,
+    set(book) { // (another window saved first: its work and ours)
+      const open = page();
+      ({ pages, current, revision } = book);
+      if (page() !== open) showPage(); else thumbnails();
+    },
+  });
   let keeping = 0;
   function keep() { clearTimeout(keeping); keeping = setTimeout(() => { try { localStorage.setItem(KEPT, JSON.stringify(set)); } catch { /* not kept */ } }, 200); }
 
@@ -221,6 +231,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   // Keep just the latest pending edit while a write is on its way.
   async function save() {
     dirty = true;
+    keeper.changed();
     if (saving) return;
     saving = true;
     $('#skRetry').hidden = true;
@@ -230,7 +241,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
         dirty = false;
         await shelf.hold([...undo, ...redo, ...(clip ? [clip.page] : [])], pages);
         lost = false;
-        const saved = await api('/api/sketches', { method: 'PUT', body: { pages, current, revision } });
+        const saved = await keeper.save(() => api('/api/sketches', { method: 'PUT', body: { pages, current, revision } }));
         revision = saved.revision;
         // A picture that Undo brought back: its file went when the picture did.
         if (saved.missing?.length) lost = !(await shelf.restore(saved.missing));
@@ -287,22 +298,39 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     updateSlots();
     $('#skSlot').value = '0';
     loadPeople();
-    if (pages) return Promise.resolve();
+    if (pages && (dirty || saving || gesture || pending)) return Promise.resolve();
     return opening ||= load().finally(() => { opening = null; });
   }
+  // Again, when it was open before: another window may have changed something.
+  async function lookAgain() {
+    const editor = $('#skEditor');
+    editor.inert = true;
+    try {
+      const book = await api('/api/sketches');
+      if (book.revision === revision || dirty || saving) return;
+      const now = await keeper.opened(book);
+      ({ pages, current, revision } = now);
+      showPage();
+      if (now.recovered) save();
+    } catch { /* the next save says so */ } finally { editor.inert = false; }
+  }
   async function load() {
+    if (pages) return lookAgain();
     loading = true;
     $('#skRetry').hidden = true;
     $('#skDownload').disabled = useButton.disabled = true;
     try {
-      const book = await api('/api/sketches');
+      const book = await keeper.opened(await api('/api/sketches'));
       ({ pages, current, revision } = book);
       $('#skEditor').hidden = false;
       status.textContent = 'Saves automatically';
       layer = layersOf(page()).at(-1).id;
       if (matchMedia('(max-width: 760px)').matches) for (const p of root.querySelectorAll('.sk-panel')) p.open = false;
+      $('#skEarlier').hidden = !keeper.able;
       thumbnails();
+      resume();
       refresh();
+      if (book.recovered) save();
     } catch (err) {
       status.textContent = `Couldn’t open your sketches. ${err.message}`;
       $('#skRetry').hidden = false;
@@ -338,16 +366,27 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     }, 160);
   }
 
-  function switchPage(index) {
-    current = index;
+  // Undo goes on where it was on this page.
+  function resume() {
+    const take = had => { undo.splice(0, undo.length, ...had.undo); redo.splice(0, redo.length, ...had.redo); };
+    const open = page();
+    take(keeper.stepsOf(open));
+    if (!undo.length) keeper.storedSteps(open).then(had => { if (had && page() === open && !undo.length && !redo.length) { take(had); refresh(); } });
+  }
+  function showPage() {
     picks = [];
     pending = photo = null;
-    undo.length = redo.length = 0;
     layer = layersOf(page()).at(-1).id;
     tool = before = set.brush;
-    save();
+    resume();
     thumbnails();
     refresh();
+  }
+  function switchPage(index) {
+    current = index;
+    keeper.name(pages);
+    save();
+    showPage();
     canvas.focus();
   }
 
@@ -359,6 +398,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     if (undo.length > STEPS) undo.shift();
     redo.length = 0;
     apply(next, chosen);
+    keeper.noteSteps(page(), undo, redo);
   }
   function apply(next, chosen, passing = false) {
     pages[current] = next;
@@ -372,9 +412,10 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     if (!from.length || gesture || pending) return;
     photo = null;
     to.push(page());
-    const back = from.pop();
+    const back = { ...from.pop(), id: page().id };
     // The marks come back and what you look at stays (a new shape changes both).
     apply(back.frame === page().frame ? viewed(back, page().view) : back, []);
+    keeper.noteSteps(page(), undo, redo);
   }
   // What it looks like while something is still being dragged. commit() keeps it, putBack() lets it go.
   function passing(next) {
@@ -1035,7 +1076,8 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   document.addEventListener('pointerdown', e => { if (!e.target.closest?.('#skArrange')) $('#skArrange').open = false; }, true);
   const stays = () => { const can = M.reachable(page()); return page().items.some(o => !can(o)); }; // (on a locked or hidden layer)
   $('#skClear').onclick = () => ask(stays() ? 'Clear this sketch? Locked and hidden layers stay.' : 'Clear this sketch?', () => commit(M.cleared(page()), []));
-  $('#skRemove').onclick = () => ask('Delete this sketch?', () => {
+  $('#skRemove').onclick = () => ask(keeper.able ? 'Delete this sketch? You can bring it back from Earlier versions for up to 30 days.' : 'Delete this sketch?', () => {
+    keeper.leaving(page());
     pages.splice(current, 1);
     if (!pages.length) pages.push({ frame: 'square', items: [] });
     switchPage(Math.min(current, pages.length - 1));
@@ -1061,6 +1103,16 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     } else pages[current] = made;
     switchPage(current);
   }
+  earlierVersions({
+    button: $('#skEarlier'), kind: 'sketch', one: 'sketch', api, toast, pages: () => pages, page,
+    async paint(el, p) { await shelf.ready(p); paint(el, p, 1 / 6, shelf.get); },
+    back(p, deleted) {
+      if (!deleted) return commit(p, []);
+      if (pages.length >= 100) throw new Error('Delete a sketch first to make room for this one.');
+      pages.push(p);
+      switchPage(pages.length - 1);
+    },
+  });
   $('#skNew').onclick = () => newPage(false);
   $('#skCopy').onclick = () => newPage(true);
   // The finished picture: everything in it is here, and nothing is half dragged.

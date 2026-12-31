@@ -50,7 +50,7 @@ test('GLB checks the envelope, embedded data, cycles and external references bef
   }
 });
 
-test('models use the scene revision, stay until the last page lets go and are taken by Delete everything', async t => {
+test('models use the scene revision, stay a month after the last page lets go and are taken by Delete everything', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'scene-model-test-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   process.env.PROMPT_MAKER_DATA = dir;
@@ -74,7 +74,15 @@ test('models use the scene revision, stay until the last page lets go and are ta
   assert(await modelFile(folder, id));
   book.pages = [newScene()];
   saved = await store.saveScenes({ ...book, ...saved });
-  assert.equal(await modelFile(folder, id), null);
+  assert(await modelFile(folder, id), 'the scene can still be brought back');
+  const long = new Date(Date.now() - 40 * 864e5), at = await modelFile(folder, id);
+  await fs.utimes(at, long, long);
+  await store.init();
+  assert(await modelFile(folder, id), 'an earlier version still has it');
+  await store.forgetVersions('scene');
+  await fs.utimes(at, long, long).catch(() => {});
+  await store.init();
+  assert.equal(await modelFile(folder, id), null, 'and gone after a month');
   await store.saveScenes({ ...book, ...saved, pages: [scene()] }, files);
   await store.deleteAllHistory();
   assert.deepEqual(await fs.readdir(folder), []);

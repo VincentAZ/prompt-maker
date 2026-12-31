@@ -39,7 +39,16 @@ test('a sketch behind a finished picture keeps the photos in it until that pictu
   await save([sketch(null)]);
   assert.deepEqual(await list('sketch-pictures'), [photo], 'deleted from the sketch, still needed by the picture');
   assert.equal(await store.deleteImageIfUnused(made), true);
-  assert.deepEqual(await list('sketch-pictures'), [], 'and gone with it');
+  const at = path.join(data, 'sketch-pictures', photo), long = new Date(Date.now() - 40 * 864e5);
+  await store.sweepOrphans();
+  assert.deepEqual(await list('sketch-pictures'), [photo], 'the sketch it came from can still be brought back');
+  await fs.utimes(at, long, long);
+  await store.sweepOrphans();
+  assert.deepEqual(await list('sketch-pictures'), [photo], 'its earlier version still has it');
+  await store.forgetVersions('sketch');
+  await fs.utimes(at, long, long).catch(() => {});
+  await store.sweepOrphans();
+  assert.deepEqual(await list('sketch-pictures'), [], 'and gone after a month without use');
   // While a sketch still has it, it stays.
   await save([sketch(await picture())]);
   const again = await store.saveImage(png, { kind: 'sketch', page: sketch(photo) });

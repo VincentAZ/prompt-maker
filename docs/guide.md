@@ -364,7 +364,7 @@ Open **Workspace → Sketch** to draw a picture that shows what goes where, or t
 
 One **Undo** takes it all away again. This needs no download and works without ComfyUI.
 
-Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Undo starts fresh when you switch sketches or reload. A sketch holds up to 5,000 marks, and you can keep 100 sketches. **Delete sketch** asks before removing the editable drawing. Pictures already sent to Create stay separate.
+Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Each sketch keeps its own **Undo**, also after you open another one or reload. A sketch holds up to 5,000 marks, and you can keep 100 sketches. **Delete sketch** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Pictures already sent to Create stay separate.
 
 <img src="screenshots/sketch.png" alt="Sketch: two people, labelled boxes and an arrow on a sheet of paper, the drawing tools on the left, and color, layers and paper on the right" width="900">
 
@@ -419,7 +419,7 @@ To arrange posed people with objects in a room or street and choose your view, t
 
 **Download PNG** saves the stick figure, for use in other tools.
 
-Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. If a save fails, the line under the title says so, with **Try again**. Undo starts fresh when you switch poses or reload. **Delete pose** asks first. Pictures already sent to Create stay separate.
+Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. If a save fails, the line under the title says so, with **Try again**. Each pose keeps its own **Undo**, also after you open another one or reload. **Delete pose** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Pictures already sent to Create stay separate.
 
 **Keyboard.** With the picture focused, use `[` and `]` to pick a body part and the arrow keys to move it (Shift for bigger steps). Escape lets go of it. + and − zoom and 0 fits everyone. With no part picked, the arrow keys slide the picture. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
 
@@ -455,7 +455,7 @@ Open **Workspace → 3D scene** to arrange people and objects in a room or a str
 
 **Bring in your own 3D model.** Choose **Import a 3D model** or drop a **GLB** file (up to 60 MB, with its textures inside). It stands on the floor and moves, turns and changes size like everything else. Animations are not played. The file is kept with your scenes and removed when no scene uses it any more.
 
-Scenes are saved automatically: choose one from **Scene**, change its name in the box, or use **New** to start another. **Delete scene** asks first. Wait for **Saved** before closing; if saving fails, use **Try again**. Undo starts fresh when you switch scenes.
+Scenes are saved automatically: choose one from **Scene**, change its name in the box, or use **New** to start another. **Delete scene** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Wait for **Saved** before closing; if saving fails, use **Try again**. Each scene keeps its own **Undo**, also after you open another one or reload.
 
 **Your view is exactly what is sent.** What is in the picture, and from where you look at it, is what Create gets, close-ups too; handles and posing dots are left out. Choose the kind of picture beside **Use on Create**:
 
@@ -468,6 +468,20 @@ Scenes are saved automatically: choose one from **Scene**, change its name in th
 
 **What to expect.** The 3D scene picture is a rough guide, like a sketch. In test renders of **Café table**, MOSS Image Pose on **MOSS SFT 8-bit** kept both people, the table and the room, and made them real; **MOSS Base** with a low **CFG** left one of them with a mannequin's head. The same two people sent with **Only the poses** came out sharper on MOSS SFT, MOSS Base and Dirty-Moss V2, and the mannequin's head was gone. The room is then not copied, so describe it in **Your idea**.
 
+
+### Bring back a sketch, pose, scene or film
+
+<img src="screenshots/earlier-versions.png" alt="Earlier versions in 3D scene: a small picture of how the scene was before, and the deleted scenes, each with Bring back" width="900">
+
+Choose **🕘 Earlier versions** in **Sketch**, **Pose**, **3D scene** or the **Video editor**. It shows how the open page (or film) was before, with the time, and the ones you deleted.
+
+- **Bring back** puts one back. How the page is now isn't lost: **Undo** takes you back to it. A deleted page comes back at the end of the row, with the photos and 3D models in it.
+- **A version is kept every few minutes** while you work, and always just before a lot disappears at once (**Clear**, for one). After an hour one an hour stays, and after a day one a day. **Undo** has the steps between.
+- **They stay for up to 30 days.** (If all of them together ever pass 256 MB, or one page has more than 80, the oldest go sooner.) **Delete for good** removes one now, and **Delete all of these for good** everything in the list. A photo or 3D model that only **Undo** on an open page still needs goes within 30 days.
+- **A change that couldn't be saved comes back.** If Prompt Maker was off or the window closed before your last change was saved, your browser keeps it and it is back the next time you open the page (within 30 days, in the same browser).
+- **Two windows at once.** What you change in each is put together. When both change the same page, you keep both, side by side.
+
+After a reload, **Undo** still has the last 60 steps of the pages you worked on most recently.
 
 ### Change the pose, sketch or scene of a finished picture
 
@@ -598,7 +612,7 @@ Your creative partner, ready when you need it: **✦ Ask** in the top bar (or **
   - **■ Stop** or **Esc** stops it.
 - **🗂 Give it long jobs.** *"Use the 4 pictures in folder ABC to do 2 takes each, the first with low temperature, the second with high. Skip any problems and log them for me to review later."*
   - **Jobs judge as they go.** A job can pick the best of what it has made so far and carry it on (animate it, or make it the character), and change sampler settings between renders. *"Generate 8 images with Krea of a woman in a noir coffee shop, a different prompt each, same seed. Then pick the best for 'a stranger sits down next to her' and make 4 MiniMax videos of it, steps from 20 down to 10."* becomes one job: 8 stills, the pick, then the video at 20, 17, 13 and 10 steps.
-  - **🎬 Video editor.** Open the **Video editor** tab or **Edit / join N videos** in Your renders or the Library. If you selected renders, only selected videos come into the editor; otherwise it starts with the videos shown, in their order. **＋ Add** picks another video from the editor's searchable library; **Remove** takes it out of the film. Grab **Drag to move** on a clip and release at the green **Drop as clip…** line to choose its play order. The moving clip fades, and dragging near an edge scrolls a long film. You can also use **← / →**, or focus the grip and press Left/Right, Home or End. Trims stay with their clips. Click a clip to preview it and trim its **Start / End** with the sliders or seconds fields; pause at a moment and use **Start here / End here**, or **Use whole clip** to reset. **Preview film** plays just the kept parts in sequence. Name the film and **Save video**: a new *Joined video* appears in the Library with Watch and Download available. **Download** still uses your browser’s Downloads folder. On the computer running Prompt Maker, **📁 Save to…** beside it lets you choose a folder for a copy of the finished film. You can also save one trimmed clip. Your originals stay untouched. Sound follows the trims; clips without sound get silence, and different sizes are padded to the first clip's size. Up to 60 clips. Edits stay while switching tabs; reloading starts a fresh edit. Needs ffmpeg (**Settings → Services**). The assistant and jobs can still join whole videos directly: *"join the videos shown"*, or `join_videos` as a job's last step takes the best video of each run (the highest rated, else the newest), in the runs' order.
+  - **🎬 Video editor.** Open the **Video editor** tab or **Edit / join N videos** in Your renders or the Library. If you selected renders, only selected videos come into the editor; otherwise it starts with the videos shown, in their order. **＋ Add** picks another video from the editor's searchable library; **Remove** takes it out of the film. Grab **Drag to move** on a clip and release at the green **Drop as clip…** line to choose its play order. The moving clip fades, and dragging near an edge scrolls a long film. You can also use **← / →**, or focus the grip and press Left/Right, Home or End. Trims stay with their clips. Click a clip to preview it and trim its **Start / End** with the sliders or seconds fields; pause at a moment and use **Start here / End here**, or **Use whole clip** to reset. **Preview film** plays just the kept parts in sequence. Name the film and **Save video**: a new *Joined video* appears in the Library with Watch and Download available. **Download** still uses your browser’s Downloads folder. On the computer running Prompt Maker, **📁 Save to…** beside it lets you choose a folder for a copy of the finished film. You can also save one trimmed clip. Your originals stay untouched. Sound follows the trims; clips without sound get silence, and different sizes are padded to the first clip's size. Up to 60 clips. **Your films are kept while you work on them**, with their clips, trims, name and **Undo**, also after a reload: choose one under **Film**, or **＋ New film** for another beside it. **Edit / join** starts a film of its own when one is under way, so nothing is replaced. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)). **To change a film you already made,** open it in the Library and choose **✂ Edit this film**: its clips come back in their order, with their trims, and saving makes a new video beside the first. If a video in a film was deleted, its clip says so; remove it to save the rest. Needs ffmpeg (**Settings → Services**). The assistant and jobs can still join whole videos directly: *"join the videos shown"*, or `join_videos` as a job's last step takes the best video of each run (the highest rated, else the newest), in the runs' order.
   - **Jobs rate while you sleep.** A pick can also rate the winner (★ to 💎), and look only at what the current run made, so every scene of a job gets its own best. *"…and rate every video of each run for 'her face matches the still, the sign is spelled right'"* rates each render of the run ★ pretty good, ★★ very good or ★★★ excellent, and hides a clear failure (a warped face, garbled text) from 🎞 Your renders: nothing is deleted, the hidden filter shows it again, and the log says why. Renders you rated yourself keep your rating. The Brain sees a video as a few still frames, so it can't judge sound or lip sync. It works in chat too: *"rate the renders from the Promo job"*.
   - It looks in the folder (a full path, `~/…`, or just its name, found anywhere in your home folder or on your other drives), plans the job, and starts it. The job then runs **on its own**, one item after another, while you do other things. Its tools don't pull you back to Create.
   - Anything that fails is **skipped and logged**, and the job goes on. If the same thing fails 3 times in a row (LM Studio off, ComfyUI down…), it pauses so you can fix that first.
@@ -1301,8 +1315,10 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── settings.json   # your settings, including your master instructions
 ├── history.json    # every generation, its versions and its renders (each .json keeps a .bak copy from before its last save)
 ├── sketches.json   # editable sketches, their labels and the last sketch you opened
-├── sketch-pictures/  # pictures you brought into a sketch (removed when no sketch, and no picture made from one, uses them)
-├── scene-models/  # 3D models you brought into a 3D scene (removed when no scene, and no picture made from one, uses them)
+├── sketch-pictures/  # pictures you brought into a sketch (removed 30 days after the last sketch or picture that used them is gone)
+├── scene-models/  # 3D models you brought into a 3D scene (removed 30 days after the last scene or picture that used them is gone)
+├── films.json      # the films in the Video editor: which part of which video, in which order
+├── page-versions/ # earlier versions of your sketches, poses, 3D scenes and films, and the deleted ones (30 days)
 ├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video
 ├── image-sources/  # the pose, sketch or 3D scene behind a picture you sent to Create (goes when the picture goes)
@@ -1333,14 +1349,16 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 
 - **The app folder is read-only to the app.** The only playbooks in it are the built-ins in `playbooks/`.
 - **Back up the data folder** to keep everything.
-- **Pose** keeps up to 100 poses. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`, and a copy of the pose in `image-sources/`. **Delete everything** clears all of it.
-- **Sketch** keeps up to 100 drawings with up to 2,000 marks each, within the shared storage limit of about 4 MB. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`, and a copy of the sketch in `image-sources/`. **Delete everything** clears all of it. Files you downloaded outside the data folder stay where you put them.
+- **Pose** keeps up to 100 poses, and earlier versions of them for 30 days. **Use on Create** saves a separate PNG in `images/`, and a copy of the pose in `image-sources/`. **Delete everything** clears all of it.
+- **Sketch** keeps up to 100 drawings with up to 5,000 marks each, about 16 MB together (pictures in them don't count), and earlier versions of them for 30 days. **Use on Create** saves a separate PNG in `images/`, and a copy of the sketch in `image-sources/`. **Delete everything** clears all of it. Files you downloaded outside the data folder stay where you put them.
 - **A damaged file doesn't stop the app.** If a file can't be read (a power cut at the wrong moment, a full disk), Prompt Maker uses the copy from before its last save (`.bak`), so at most your last change is lost. The damaged file is kept next to it as `….damaged-…`, and nothing is tidied away while a damaged Saved prompts is set aside.
 - **Upgrading from an older version?** Older versions kept data in `./data` inside the app folder. It moves to the data folder automatically the first time you start the new version; if the data folder already has a Saved prompts, the old one is added to it.
 
 ### Deleting for good
 
 **What a delete does.** Deleting a render, a take or a card removes its files from the data folder and from ComfyUI's folders, takes its words out of the assistant chat and the jobs, and keeps no backup copy (`.bak`) with it still inside. Where your desktop keeps small previews of pictures by file (Linux), the preview goes too. A single delete doesn't touch LM Studio's log or what the window remembers: 🗑 Delete everything does.
+
+A **sketch, pose, 3D scene or film in the Video editor** you delete can be brought back for up to 30 days. To remove it at once, open **🕘 Earlier versions** there and choose **Delete for good**.
 
 **An ordinary delete** removes the file's name. A recovery tool may still be able to find its contents.
 

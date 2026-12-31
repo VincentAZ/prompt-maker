@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.117.0 — Your sketches, poses, 3D scenes and films don't get lost.** Deleted one, or liked it better an hour ago? **🕘 Earlier versions** brings it back, for 30 days. **Undo** goes on after a reload, a change that couldn't be saved is still there the next time, and two open windows keep each other's work. The **Video editor** now keeps the films you are working on, and **✂ Edit this film** in the Library opens a finished one again with its clips and trims. Restart Prompt Maker once after updating. [How it works](docs/guide.md#bring-back-a-sketch-pose-scene-or-film).
+
 **1.116.0 — A folder is now a project.** Open a folder in your Library and everything you make from then on goes into it. Create shows which one, above the button, and you can change it there. Restart Prompt Maker once after updating. [How it works](docs/guide.md#5-your-renders-and-the-library).
 
 **1.115.0 — Love the picture, but not the pose? Change just that.** Open a picture in your Library and choose **Change the pose**, **Change the sketch** or **Change the scene**. The page it was drawn from opens as it was. Change it, choose **Make the new picture**, and the old and new one show side by side: same words, same settings, same seed. It works for pictures you make from now on. [How it works](docs/guide.md#change-the-pose-sketch-or-scene-of-a-finished-picture). Restart Prompt Maker once after this update (**Settings → Updates**).

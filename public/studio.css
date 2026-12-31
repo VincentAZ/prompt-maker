@@ -532,6 +532,10 @@ dialog.again-dlg { width: min(1180px, calc(100vw - 32px)); }
 .stage-head .shared-render .shared-render-head .shared-toggle { margin-left: 0; }
 
 /* Video editor: library, large preview, and a filmstrip in play order. */
+.ve-films { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.ve-films label { display: flex; align-items: center; gap: 8px; }
+.ve-films select { width: auto; max-width: 260px; }
+.ve-steps { display: flex; gap: 8px; margin-left: auto; }
 .ve-layout { display: grid; grid-template-columns: minmax(210px, 280px) minmax(0, 1fr); gap: 22px; align-items: start; }
 .ve-layout .card { padding: 20px; min-width: 0; }
 .ve-workspace { display: grid; gap: 22px; min-width: 0; }

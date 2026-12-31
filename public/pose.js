@@ -3,6 +3,7 @@
 // drawn on a second canvas on top, and is never sent.
 import { FRAMES, FRAME_NAMES, HANDS, MOST_PEOPLE, PARTS, PAN, PART_ORDER, PLACE, PRESETS, SEAT, ZOOM, addPerson, anyoneShown, camera, cutOff, depthAt, drag, fitted, gripOf, held, inRoom, inWords, limbsSeen, lookFrom, marksOf, mirrored, moved, moves, newPose, onPicture, pageFromPhoto, paint, PINS, pinned, pivotOf, putter, ringsOf, setSlider, sliderValue, solve, startFrom, swing, swings, towards, turnedBy, unputter, upgraded, withPerson, zoomOf, zoomedAt, zoomedTo } from './pose-figure.js';
 import { leftBehind, prepared, readPhoto, takesPhotos } from './from-photo.js';
+import { earlierVersions, pageKeeper } from './page-keeper.js';
 import { changeLine, openedIn } from './change-page.js';
 import { answer, inspector } from './inspector.js';
 import { zoomBar } from './zoom-bar.js';
@@ -101,14 +102,14 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
         </aside>
       </div>
       <div class="sk-row sk-shelf"><h2>Your poses</h2>
-        <button class="btn small" id="poNew">＋ New</button><button class="btn small" id="poCopy">Make a copy</button>
+        <button class="btn small" id="poNew">＋ New</button><button class="btn small" id="poCopy">Make a copy</button><button class="btn small" id="poEarlier">🕘 Earlier versions</button>
         <button class="btn small danger" id="poRemove">Delete pose</button>
       </div>
       <div id="poPages"></div>
     </div>
     <dialog id="poDialog" class="modal" aria-labelledby="poQuestion" data-not-assistant>
       <form method="dialog">
-        <h2 id="poQuestion">Delete this pose?</h2>
+        <h2 id="poQuestion">Delete this pose?</h2><p id="poComesBack">You can bring it back from Earlier versions for up to 30 days.</p>
         <div class="sk-row"><button class="btn" type="button" id="poCancel">Cancel</button><button class="btn primary" value="ok">Delete</button></div>
       </form>
     </dialog>`;
@@ -129,9 +130,34 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   // The app page can be newer than the app that serves it, until Prompt Maker restarts: old poses are read here too.
   const take = book => { oldServer = !book.pins; return { ...book, pages: book.pages.map(upgraded) }; };
 
+  const keeper = pageKeeper({
+    kind: 'pose', what: 'Pose', toast: (...say) => toast(...say),
+    get: () => (pages ? { pages, current } : null), read: async () => take(await api('/api/poses')), busy: () => Boolean(gesture), api,
+    set(book) { // (another window saved first: its work and ours)
+      const open = page();
+      ({ pages, current, revision } = book);
+      if (page() !== open) showPage(); else thumbnails();
+    },
+  });
+  // Undo goes on where it was on this page.
+  function resume() {
+    const fill = had => { undo.splice(0, undo.length, ...had.undo); redo.splice(0, redo.length, ...had.redo); };
+    const open = page();
+    fill(keeper.stepsOf(open));
+    if (!undo.length) keeper.storedSteps(open).then(had => { if (had && page() === open && !undo.length && !redo.length) { fill(had); refresh(); } });
+  }
+  function showPage() {
+    picked = shown = tracing = null;
+    who = 0;
+    resume();
+    thumbnails();
+    refresh();
+  }
+
   // Keep just the latest pending edit while a write is on its way.
   async function save() {
     dirty = true;
+    keeper.changed();
     if (saving) return;
     saving = true;
     $('#poRetry').hidden = true;
@@ -139,7 +165,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     try {
       while (dirty) {
         dirty = false;
-        const saved = await api('/api/poses', { method: 'PUT', body: { pages, current, revision } });
+        const saved = await keeper.save(() => api('/api/poses', { method: 'PUT', body: { pages, current, revision } }));
         revision = saved.revision;
       }
       status.textContent = 'Saved';
@@ -155,30 +181,32 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (pages && (dirty || saving || gesture || loading)) return draw();
     if (loading) return;
     if (pages) { // another window may have changed them: take the latest while nothing here is unsaved
-      loading = true;
+      loading = $('#poEditor').inert = true;
       try {
         const book = await api('/api/poses');
         if (book.revision !== revision && !dirty && !saving) {
-          ({ pages, current, revision } = take(book));
-          picked = shown = null;
-          who = 0;
-          undo.length = redo.length = 0;
-          thumbnails();
+          const now = await keeper.opened(take(book));
+          ({ pages, current, revision } = now);
+          showPage();
+          if (now.recovered) save();
         }
-      } catch { /* the next save says so */ } finally { loading = false; }
+      } catch { /* the next save says so */ } finally { loading = $('#poEditor').inert = false; }
       return refresh();
     }
     loading = true;
     $('#poRetry').hidden = true;
     $('#poDownload').disabled = useButton.disabled = $('#poSketch').disabled = true;
     try {
-      const book = await api('/api/poses');
-      ({ pages, current, revision } = take(book));
+      const book = await keeper.opened(take(await api('/api/poses')));
+      ({ pages, current, revision } = book);
       $('#poEditor').hidden = false;
       $('#poDownload').disabled = useButton.disabled = $('#poSketch').disabled = false;
       status.textContent = 'Saves automatically';
+      $('#poEarlier').hidden = $('#poComesBack').hidden = !keeper.able;
       thumbnails();
+      resume();
       refresh();
+      if (book.recovered) save();
     } catch (err) {
       status.textContent = `Couldn’t open your poses. ${err.message}`;
       $('#poRetry').hidden = false;
@@ -200,11 +228,8 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   }
   function switchPage(index) {
     current = index;
-    picked = shown = tracing = null;
-    who = 0;
-    undo.length = redo.length = 0;
-    thumbnails();
-    refresh();
+    keeper.name(pages);
+    showPage();
     save();
     canvas.focus();
   }
@@ -215,6 +240,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (undo.length > 60) undo.shift();
     redo.length = 0;
     apply(next);
+    keeper.noteSteps(page(), undo, redo);
   }
   function apply(next) {
     pages[current] = next;
@@ -225,15 +251,16 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   }
   function history(from, to) {
     if (!from.length || gesture) return;
-    const { page: back, whole } = from.pop();
-    to.push({ page: page(), whole: !cutOff(page()) });
+    const { page: back, whole, all = false } = from.pop(); // all: an earlier version was brought back, with its shape and view
+    to.push({ page: page(), whole: !cutOff(page()), all });
     const { frame, view, floor } = page();
     // The people come back and where you look from stays. When everyone was whole in the picture before the change
     // and is whole now, they are whole again after it is taken back: a standing person in a sitting person's
     // view has no head. A close-up chosen on purpose stays a close-up.
-    const next = { ...back, frame, view, floor };
+    const next = all ? { ...back, id: page().id } : { ...back, id: page().id, frame, view, floor };
     if (!next.people[who]) { who = next.people.length - 1; picked = null; }
-    apply(whole && !cutOff(page()) && cutOff(next) ? fitted(next) : next);
+    apply(!all && whole && !cutOff(page()) && cutOff(next) ? fitted(next) : next);
+    keeper.noteSteps(page(), undo, redo);
   }
   // A change that may push someone out of the picture: the view fits again only when it did, and only when
   // everyone was in the picture before (a close-up chosen on purpose stays a close-up).
@@ -554,6 +581,16 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   }
   takesPhotos(root, { button: $('#poPhoto'), words: 'Drop a photo to get the poses in it', onPhoto: fromPhoto, toast });
   $('#poTrace').onchange = () => draw();
+  earlierVersions({
+    button: $('#poEarlier'), kind: 'pose', one: 'pose', api, toast, pages: () => pages, page,
+    paint: (el, p) => paint(el, upgraded(p), 1 / 7),
+    back(p, deleted) {
+      if (!deleted) { who = 0; picked = null; commit(upgraded(p)); undo.at(-1).all = true; return; }
+      if (pages.length >= 100) throw new Error('Delete a pose first to make room for this one.');
+      pages.push(upgraded(p));
+      switchPage(pages.length - 1);
+    },
+  });
   $('#poNew').onclick = () => newPage(false);
   $('#poCopy').onclick = () => newPage(true);
   const dialog = $('#poDialog');
@@ -562,6 +599,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     dialog.returnValue = '';
     dialog.onclose = () => {
       if (dialog.returnValue !== 'ok') return;
+      keeper.leaving(page());
       pages.splice(current, 1);
       switchPage(Math.min(current, pages.length - 1));
     };

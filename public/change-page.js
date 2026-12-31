@@ -1,3 +1,5 @@
+import { withoutId } from './page-keeper.js';
+
 // Changing the pose, sketch or 3D scene behind a finished picture. The three pages share this: a line under the title
 // that says what will happen, the page's main button turned into "Make the new picture", and the way back.
 
@@ -58,10 +60,10 @@ export function changeLine(root, button, posed = null) {
 // Opens a page from behind a picture in a book: a copy, so changing it never touches the person's own. (One copy is
 // enough: the last of several that are the same is used.)
 export function openedIn(pages, page, most, what) {
-  const same = JSON.stringify(page), there = pages.flatMap((p, i) => (JSON.stringify(p) === same ? [i] : []));
+  const same = JSON.stringify(withoutId(page)), there = pages.flatMap((p, i) => (JSON.stringify(withoutId(p)) === same ? [i] : []));
   if (there.length > 1) return there.at(-1);
   if (pages.length >= most) throw new Error(`You have ${most} ${what}. Delete one to open this one.`);
-  pages.push(structuredClone(page));
+  pages.push(structuredClone(withoutId(page)));
   return pages.length - 1;
 }
 
