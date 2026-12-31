@@ -10765,7 +10765,7 @@ esac
     assert(await js('document.querySelector("#poDrop").disabled && !document.querySelector("#poAdd").disabled'), 'the last person stays');
     // Fit, then Undo: the person who comes back is whole in the picture.
     await click('#view-pose [data-preset="sitting"]');
-    await click("#poFit");
+    await click('#poZoom [data-zoom-fit]');
     await js('document.querySelector("#poCanvas").focus(); 1');
     await press('z', { ctrl: true });
     eq(await text('#poTip'), 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.', 'nobody is cut off after Undo');
@@ -10787,7 +10787,7 @@ esac
     assert((await text('#poWords')).startsWith('sitting with legs crossed'), 'the last pose opens');
     // Zoomed in, what is on screen is what is sent: a close-up, not the whole body.
     const whole = await js('document.querySelector("#poCanvas").toDataURL()');
-    await click('#view-pose [data-zoom="1"]');
+    await click('#poZoom [data-zoom-step="1"]');
     assert((await saved()).view[2] > pose.view[2], 'the ＋ button zooms in');
     // Ctrl + wheel zooms where the pointer is: on the head, the head stays put and the legs leave the picture.
     const face = await dot('head');
@@ -10855,7 +10855,7 @@ esac
     await js('document.querySelector("#theme").value += ", a dancer in a green dress"; document.querySelector("#theme").dispatchEvent(new Event("input", { bubbles: true })); 1');
     await click('.tabs [data-view="pose"]');
     await click('#view-pose [data-preset="waving"]');
-    await click('#poFit'); // (a close-up chosen on purpose stays one until Fit)
+    await click('#poZoom [data-zoom-fit]'); // (a close-up chosen on purpose stays one until Fit)
     await saved();
     await click('#poUse');
     await waitFor('document.querySelector("#view-create.active") && document.querySelector("#theme").value.includes("right arm raised")', 'the new words arrived');
@@ -10884,7 +10884,7 @@ esac
     await click('#poUse');
     await toastText('Nobody is in the picture');
     assert(await js('Boolean(document.querySelector("#view-pose.active"))'), 'nothing was sent to Create');
-    await click('#poFit');
+    await click('#poZoom [data-zoom-fit]');
     assert((await saved()).view[2] < 2, 'Fit brings them back');
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
@@ -10915,6 +10915,13 @@ esac
     };
     eq(await js('document.querySelectorAll("#scLibrary button").length'), 101, 'a person and 100 objects');
     eq(await js('document.querySelectorAll("#scStarters button").length'), 3, 'three ready scenes');
+    const percent = '#scZoom [type=number]';
+    const setZoom = async n => {
+      await type(percent, String(n));
+      await press('Enter');
+      return saved();
+    };
+    eq(await value(percent), '100', 'old camera opens at 100%');
     const poses = await fetch(APP + '/api/poses').then(r => r.json());
     const people = poses.pages.flatMap(p => p.people);
     await waitFor(`document.querySelectorAll('#scPose option[value^="saved-"]').length === ${people.length}`, 'each saved person is available');
@@ -10954,6 +10961,70 @@ esac
     await saved();
     await click('#scStarters button:first-child');
     const cafe = await saved();
+    assert(!('zoom' in cafe.camera), 'an old scene keeps its original camera');
+    const close = await setZoom(200);
+    eq(close.camera.zoom, 2, 'typed exactly 200%');
+    eq(JSON.stringify(close.camera), JSON.stringify({ ...cafe.camera, zoom: 2 }), 'only the lens changed');
+    await shot('3d-zoom');
+    await viewport(390, 844, true);
+    await js('document.querySelector("#view-studio3d .sk-board").scrollIntoView({block:"center"})');
+    await shot('3d-zoom-phone');
+    assert(await js(`document.documentElement.scrollWidth <= 390 &&
+      [...document.querySelectorAll('.sc-tools button, #scZoom input')].every(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left >= 0 && r.right <= 390;
+      })`), 'all picture tools fit on the phone');
+    await viewport(1440, 900);
+    await js('scrollTo(0, 0)');
+    // The left person's head at (.265, .315) is now close to the left edge.
+    await click('[data-sc-tool="rotate"]');
+    const zoomHead = await point(.03, .13);
+    await drag(zoomHead, { x: zoomHead.x + 35, y: zoomHead.y });
+    eq((await saved()).items[0].rotation[1], 111, 'picked the person under the pointer at 200%');
+    await click('#scUndo');
+    await saved();
+    await click('#scZoom [data-zoom-slide]');
+    eq(await js('document.querySelector("#scCanvas").dataset.tool'), 'slide', 'Slide replaces the handles');
+    await drag(zoomHead, { x: zoomHead.x + 50, y: zoomHead.y + 12 });
+    const pan = await saved();
+    eq(JSON.stringify(pan.items), JSON.stringify(cafe.items), 'Slide cannot move the person');
+    // Follow the actual point on the head through the two saved cameras.
+    const T = await import('../public/vendor/three/three.module.min.js');
+    const { buildItem, release } = await import('../public/studio3d-models.js');
+    const lens = ({ from, target, zoom = 1, fov }) => {
+      const camera = new T.PerspectiveCamera(fov, 1248 / 832);
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+      camera.position.fromArray(from);
+      camera.lookAt(...target);
+      camera.updateMatrixWorld();
+      return camera;
+    };
+    const ray = new T.Raycaster(), seated = buildItem(cafe.items[0]);
+    ray.setFromCamera({ x: -.94, y: .74 }, lens(close.camera));
+    const grabbed = ray.intersectObject(seated)[0].point.project(lens(pan.camera));
+    release(seated);
+    const after = await point((1 + grabbed.x) / 2, (1 - grabbed.y) / 2);
+    assert(Math.hypot(after.x - zoomHead.x - 50, after.y - zoomHead.y - 12) < 1, 'the head stayed under the pointer');
+    await press('Escape');
+    eq(await js('document.querySelector("#scCanvas").dataset.tool'), '', 'Escape leaves Slide');
+    await click('#scZoom [data-zoom-fit]');
+    const fit = await saved();
+    eq(await value(percent), '100', 'Fit resets the lens');
+    const fitted = lens(fit.camera);
+    for (const item of fit.items) {
+      const model = buildItem(item), box = new T.Box3().setFromObject(model, true);
+      release(model);
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        const p = new T.Vector3(x, y, z).project(fitted);
+        assert(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1, item.name + ' fits entirely');
+      }
+    }
+    await click('#scUndo');
+    eq(JSON.stringify((await saved()).camera), JSON.stringify(pan.camera), 'one undo restores the crop');
+    await click('#scUndo');
+    await click('#scUndo');
+    eq(JSON.stringify((await saved()).camera), JSON.stringify(cafe.camera), 'original view restored');
     const head = await point(.265, .315);
     await click('[data-sc-tool="view"]');
     await drag(head, { x: head.x + 38, y: head.y + 8 });
@@ -10998,7 +11069,8 @@ esac
     await saved();
     await click('[data-sc-tool="rotate"]');
     // Aim at the side of the left cup, just below its rim.
-    await drag(await locate('#scLibrary [data-add="cup-and-saucer"]'), await point(.441, .549));
+    await setZoom(200);
+    await drag(await locate('#scLibrary [data-add="cup-and-saucer"]'), await point(.382, .598));
     const served = await saved();
     eq(served.items.length, cafe.items.length + 1, 'another cup landed');
     const cup = served.items.at(-1);
@@ -11015,12 +11087,12 @@ esac
     await drag(await point(.5, .45), await point(.56, .45));
     const moved = await saved();
     assert(moved.items[0].position[0] > .05, 'dragging the person moved them');
-    await click('#scIn');
-    const zoomed = await saved();
-    assert(zoomed.camera.from[2] < moved.camera.from[2], 'zoomed in');
+    const zoomed = await setZoom(200);
+    eq(zoomed.camera.zoom, 2, 'exact zoom saved');
     await reloadPage();
     await ready();
     eq(await value('#scFrame'), 'landscape', 'the shape reopened');
+    eq(await value(percent), '200', 'the zoom reopened');
     eq(await js('document.querySelectorAll("#scList button").length'), 3, 'the people and object reopened');
     eq(await value('#scAxes [aria-label="Position X"]'), String(Number(moved.items[0].position[0].toFixed(4))), 'move survived reload');
     await click('#scDelete');
@@ -11030,9 +11102,9 @@ esac
     eq(await value('#scHeight input'), '100', 'normal height');
     await js('document.querySelector("#scHeight input").select()');
     await cdp.send('Input.insertText', { text: '120' });
-    const corner = await point(.04, .04);
+    const background = await point(.32, .04); // At 200% the second person fills the left corner.
     for (const type of ['mousePressed', 'mouseReleased']) {
-      await cdp.send('Input.dispatchMouseEvent', { type, ...corner, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type, ...background, button: 'left', clickCount: 1 });
     }
     eq((await saved()).items[0].scale.join(), '1.2,1.2,1.2', 'height keeps the same scale on all axes');
     await choose('#scHeight input', '100');
@@ -11046,6 +11118,17 @@ esac
     await click('#scPosing');
     assert(await visible('#scGuides'), 'pose dots are visible while editing');
     const check = async pose => {
+      // Read WebGL in the frame it draws, before the browser clears the buffer.
+      await js(`new Promise(resolve => {
+        document.querySelector('${pose ? '#scShowPoses' : '#scShowScene'}').click();
+        requestAnimationFrame(() => {
+          const canvas = document.querySelector('${pose ? '#scPreview' : '#scCanvas'}');
+          const ctx = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d');
+          ctx.drawImage(canvas, 0, 0);
+          window.scenePixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          resolve();
+        });
+      })`);
       const old = await js('document.querySelector("#imagePreview").src');
       await click('#scUse');
       await waitFor(`document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 1248 && document.querySelector("#imagePreview").src !== ${q(old)}`, 'Create has the new PNG', 15000);
@@ -11060,10 +11143,13 @@ esac
           if (data[i] + data[i+1] + data[i+2] < 12) black++;
           if (Math.max(data[i], data[i+1], data[i+2]) - Math.min(data[i], data[i+1], data[i+2]) > 45) ink++;
         }
-        return { width: img.naturalWidth, height: img.naturalHeight, png: img.src.endsWith('.png'), ink, black };
+        const same = data.every((v, i) => v === window.scenePixels[i]);
+        delete window.scenePixels;
+        return { width: img.naturalWidth, height: img.naturalHeight, png: img.src.endsWith('.png'), ink, black, same };
       })()`);
       eq(info.width, 1248, 'camera width');
       eq(info.height, 832, 'camera height');
+      assert(info.same, 'every exported pixel matches the zoomed ' + (pose ? 'stick figures' : 'scene'));
       assert(info.png && info.ink > 250, 'a nonblank PNG');
       eq(info.black > 180000, pose, 'only the pose picture has a black background');
     };
@@ -11085,6 +11171,108 @@ esac
     await check(true);
     eq(await text('#imageStepTitle'), 'Pose', 'Create uses the guide as a pose');
     assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
+  await test('zoom: Sketch and Pose show, keep and send exactly the part you choose', async () => {
+    const fill = (selector, value) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); e.blur(); })()`);
+    const book = async (kind, status) => {
+      await waitFor(`document.querySelector('${status}').textContent === 'Saved'`, `${kind} saved`);
+      const b = await fetch(`${APP}/api/${kind}`).then(r => r.json());
+      return b.pages[b.current];
+    };
+    const spot = (canvas, x, y) => js(`(() => { const c = document.querySelector('${canvas}'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: r.left + r.width * ${x}, y: r.top + r.height * ${y} }; })()`);
+    const drag = async (from, to) => {
+      for (const [type, pos] of [['mousePressed', from], ['mouseMoved', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }], ['mouseMoved', to], ['mouseReleased', to]]) {
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+      }
+      await sleep(80);
+    };
+    const pixel = (canvas, x, y) => js(`(() => { const c = document.querySelector('${canvas}'); return [...c.getContext('2d').getImageData(c.width * ${x}, c.height * ${y}, 1, 1).data].slice(0, 3).join(); })()`);
+
+    const { revision } = await fetch(APP + '/api/sketches').then(r => r.json());
+    const box = (x, y, ink) => ({ kind: 'rectangle', x, y, w: 200, h: 200, ink, weight: 4, fill: true, label: '' });
+    const kept = await fetch(APP + '/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, current: 0, pages: [{ frame: 'square', items: [box(100, 100, '#bf3241'), box(700, 700, '#245aca')] }] }) });
+    eq(kept.status, 200, 'a sketch with a red box and a blue one');
+    await goto(`${APP}/#sketch`);
+    await waitFor('document.querySelector("#skCanvas").offsetWidth', 'paper ready');
+    eq(await value('#skZoom [type=number]'), '100', 'all of the paper');
+    // 400% typed is 400%, around the middle: neither box is in the picture.
+    await fill('#skZoom [type=number]', '400');
+    let page = await book('sketches', '#skStatus');
+    eq(page.view.join(), '4,384,384', 'exactly that, around the middle');
+    assert((await text('#skView')).startsWith('Only what you see here'), 'says what goes');
+    // Slide: drag the paper until the red box is there. The picture keeps its size, the sketch keeps its marks.
+    await click('#skZoom [data-zoom-slide]');
+    await drag(await spot('#skCanvas', .05, .05), await spot('#skCanvas', .95, .95));
+    page = await book('sketches', '#skStatus');
+    assert(Math.abs(page.view[1] - 153.6) < 2 && Math.abs(page.view[2] - 153.6) < 2, `the paper followed the pointer (${page.view})`);
+    eq(await pixel('#skCanvas', .2, .2), '191,50,65', 'the red box, close up');
+    eq(await js('document.querySelector("#skCanvas").width'), 1024, 'as big a picture as ever');
+    eq(page.items.length, 2, 'both boxes are kept');
+    // Close up, a mark is picked and moved where the pointer is.
+    await click('#view-sketch [data-tool="select"]');
+    await drag(await spot('#skCanvas', .2, .2), await spot('#skCanvas', .4, .2));
+    page = await book('sketches', '#skStatus');
+    assert(Math.abs(page.items[0].x - 151.2) < 1.5 && Math.abs(page.items[0].y - 100) < .5, `moved a fifth of what is in view (${page.items[0].x}, ${page.items[0].y})`);
+    // Undo brings the mark back and leaves what you look at alone.
+    await click('#skUndo');
+    page = await book('sketches', '#skStatus');
+    eq(page.items[0].x, 100, 'the mark is back');
+    eq(page.view[0], 4, 'still close up');
+    await shot('sketch-zoom');
+    // A mark past the paper's edge moves up and down without jumping back onto the paper, and is saved.
+    const off = await fetch(APP + '/api/sketches').then(r => r.json());
+    await fetch(APP + '/api/sketches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: off.revision, current: 0, pages: [{ frame: 'square', items: [box(-160, 300, '#bf3241'), box(5000, 0, '#245aca'), box(700, 700, '#245aca')] }] }) });
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#sketch`);
+    await waitFor('document.querySelector("#skCanvas").offsetWidth', 'reopened');
+    await click('#view-sketch [data-tool="select"]');
+    await drag(await spot('#skCanvas', .02, .4), await spot('#skCanvas', .02, .5));
+    page = await book('sketches', '#skStatus');
+    assert(Math.abs(page.items[0].x + 160) < 1.5 && page.items[0].y > 390, `only up and down (${page.items[0].x}, ${page.items[0].y})`);
+    await fill('#skZoom [type=number]', '400');
+    await book('sketches', '#skStatus');
+    // What is on the paper is what Create gets.
+    const seen = await js('document.querySelector("#skCanvas").toDataURL()');
+    await click('#skUse');
+    await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 1024', 'Create has it');
+    eq(Buffer.from(await (await fetch(await js('document.querySelector("#imagePreview").src'))).arrayBuffer()).toString('base64'), seen.split(',')[1], 'the very part in view');
+    await goto(`${APP}/#sketch`);
+    await waitFor('document.querySelector("#skCanvas").offsetWidth', 'reopened');
+    eq(await value('#skZoom [type=number]'), '400', 'opens as you left it');
+    await click('#skZoom [data-zoom-fit]');
+    eq((await book('sketches', '#skStatus')).view, undefined, 'Fit: all of it again');
+    // Ctrl + wheel zooms where the pointer is.
+    const at = await spot('#skCanvas', .78, .78);
+    await js(`document.querySelector('#skCanvas').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -300, clientX: ${at.x}, clientY: ${at.y}, bubbles: true, cancelable: true }))`);
+    eq(await pixel('#skCanvas', .78, .78), '36,90,202', 'the blue box stays under the pointer');
+    await viewport(390, 844, true);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth && document.querySelector("#skZoom").getBoundingClientRect().right <= innerWidth'), 'the controls fit on a phone');
+    await shot('sketch-zoom-phone');
+    await viewport(1440, 900);
+
+    await goto(`${APP}/#pose`);
+    await waitFor('document.querySelector("#poCanvas").offsetWidth', 'Pose ready');
+    for (const percent of ['40', '137', '600', '1200']) {
+      await fill('#poZoom [type=number]', percent);
+      const { view } = await book('poses', '#poStatus');
+      assert(Math.abs(view[2] - percent / 100) < .003, `${percent}% is ${percent}% (${view[2]})`);
+      eq(await value('#poZoom [type=number]'), percent, 'and says so');
+    }
+    await fill('#poZoom [type=number]', '200');
+    const before = (await book('poses', '#poStatus'));
+    await click('#poZoom [data-zoom-slide]');
+    await drag(await spot('#poCanvas', .5, .5), await spot('#poCanvas', .7, .5)); // over the body: it slides, nobody is posed
+    const after = (await book('poses', '#poStatus'));
+    eq(JSON.stringify(after.people), JSON.stringify(before.people), 'nobody moved');
+    assert(after.view[3] < before.view[3] - .05 && after.view[2] === before.view[2] && after.view[0] === before.view[0], `the picture slid (${before.view} to ${after.view})`);
+    await shot('pose-zoom');
+    await viewport(390, 844, true);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth && document.querySelector("#poZoom").getBoundingClientRect().right <= innerWidth'), 'the controls fit on a phone');
+    await viewport(1440, 900);
+    await click('#poZoom [data-zoom-fit]');
+    await click('#poZoom [data-zoom-slide]');
   });
 
   await test('no console errors', async () => {

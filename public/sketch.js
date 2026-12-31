@@ -1,6 +1,7 @@
 // The canvas is always the finished PNG at its real size. Selection marks live
 // outside it, and thumbnails use the same painter at a smaller scale.
 import { PRESETS, figuresOf, markOf, startingBody, upgraded } from './pose-figure.js';
+import { zoomBar } from './zoom-bar.js';
 
 // portrait2 and landscape2 are the Pose tab's sizes: a sketch made from a pose keeps the pose picture's shape.
 const frames = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768], tall: [768, 1344], wide: [1344, 768], portrait2: [832, 1248], landscape2: [1248, 832] };
@@ -23,6 +24,8 @@ const segment = kind => kind === 'line' || kind === 'arrow';
 const closed = kind => shapes.includes(kind) && !segment(kind);
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
 
+const WHOLE = [1, 0, 0]; // a sketch's view: [zoom, x, y], the paper's spot in the picture's top left corner. What is in view is the picture.
+const ZOOM = [.5, 12];
 const BIGGEST = 2048; // how wide or tall a person can be made (the server keeps marks within 4096)
 
 function pathOf({ kind, x, y, w, h, points, weight }) {
@@ -75,9 +78,10 @@ function paint(canvas, page, scale = 1) {
   if (canvas.width !== width * scale) canvas.width = width * scale;
   if (canvas.height !== height * scale) canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const [zoom, left, top] = page.view || WHOLE, by = scale * zoom;
+  ctx.setTransform(by, 0, 0, by, -left * by, -top * by);
   ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(left, top, width / zoom, height / zoom);
   ctx.lineJoin = ctx.lineCap = 'round';
   for (const item of page.items) {
     const { kind, x, y, w, h, ink, weight, label } = item;
@@ -141,6 +145,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
               <button class="btn small" id="skClear">Clear</button>
             </div>
           </div>
+          <div class="sk-row sk-zoom"><div id="skZoom"></div><span id="skView"></span></div>
           <div class="sk-mat">
             <div id="skPaper">
               <canvas id="skCanvas" tabindex="0" aria-label="Drawing" aria-describedby="skTip skKeys"></canvas>
@@ -167,7 +172,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
           <div><h2>Colour</h2><div class="sk-inks">${Object.entries(inks).map(([name, ink]) => `<button data-ink="${ink}" title="${name}" aria-label="${name}" style="--swatch: ${ink}"></button>`).join('')}</div></div>
           <div><h2>Line width</h2><div class="sk-three">${[4, 9, 18].map((weight, i) => `<button class="btn small" data-weight="${weight}" aria-label="${['Thin','Medium','Thick'][i]}"><i style="height:${weight / 2}px"></i></button>`).join('')}</div></div>
           <div class="sk-two"><button class="btn small" data-fill="false">Outline</button><button class="btn small" data-fill="true">Filled</button></div>
-          <details><summary>Keyboard controls</summary><p id="skKeys">Focus the paper. Use [ and ] to select a mark, arrows to move and Shift + arrows to resize. Enter adds or edits a label. Delete removes a mark. Escape deselects.</p></details>
+          <details><summary>Keyboard controls</summary><p id="skKeys">Focus the paper. Use + and − to zoom, and 0 to see all of it. Use [ and ] to select a mark, arrows to move and Shift + arrows to resize. With nothing selected, the arrows slide the paper. Enter adds or edits a label. Delete removes a mark. Escape deselects.</p></details>
         </aside>
       </div>
       <div class="sk-row sk-shelf"><h2>Your sketches</h2>
@@ -196,6 +201,12 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
   const undo = [], redo = [];
   const page = () => pages[current];
   const pick = () => page().items[selected];
+  // The paper's own size, and the part of it in the picture. Marks are placed on the paper, in its pixels.
+  const paper = () => frames[page().frame];
+  function seen(p = page()) {
+    const [zoom, x, y] = p.view || WHOLE, [w, h] = frames[p.frame];
+    return { zoom, x, y, w: w / zoom, h: h / zoom };
+  }
 
   // Keep just the latest pending edit while a write is on its way.
   async function save() {
@@ -213,7 +224,9 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
       status.textContent = 'Saved';
     } catch (err) {
       dirty = true;
-      status.textContent = oldServer ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
+      // The page can be newer than the running app, which then refuses a zoomed sketch.
+      const refused = err.status === 400 && pages.some(p => p.view) && !(await api('/api/sketches').catch(() => ({ views: true }))).views;
+      status.textContent = oldServer || refused ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
       $('#skRetry').hidden = false;
     } finally { saving = false; }
   }
@@ -309,9 +322,10 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     redo.length = 0;
     apply(next, index);
   }
-  function apply(next, index) {
+  function apply(next, index, passing = false) {
     pages[current] = next;
     selected = index;
+    if (passing) return refresh(); // on the way (sliding): saved when it ends
     paint($('#skPages').children[current].firstChild, next, 1 / 8);
     refresh();
     save();
@@ -319,7 +333,9 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
   function history(from, to) {
     if (!from.length || gesture) return;
     to.push(page());
-    apply(from.pop(), -1);
+    const back = from.pop();
+    // The marks come back and what you look at stays (a new shape changes both).
+    apply(back.frame === page().frame ? viewed(back, page().view) : back, -1);
   }
   function replace(item) {
     commit({ ...page(), items: page().items.with(selected, item) });
@@ -333,18 +349,43 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     canvas.focus();
   }
 
+  // The same sketch, looked at another way: `view` is left out when all of the paper is in the picture.
+  function viewed({ view: _, ...rest }, view) {
+    return !view || view.every((n, i) => n === WHOLE[i]) ? rest : { ...rest, view };
+  }
+  const tidy = n => Math.round(n * 1000) / 1000;
+  // Never slid so far that no paper is in the picture.
+  function look(zoom, x, y, passing) {
+    const [w, h] = paper();
+    zoom = clamp(zoom, ...ZOOM);
+    const keep = (at, size) => tidy(clamp(at, -size / zoom * .9, size - size / zoom * .1));
+    apply(viewed(page(), [Math.round(zoom * 10000) / 10000, keep(x, w), keep(y, h)]), selected, passing);
+  }
+  // Bigger or smaller around one spot of the paper, which stays where it is in the picture. No spot: the middle.
+  function zoomTo(zoom, x, y) {
+    const v = seen();
+    x ??= v.x + v.w / 2;
+    y ??= v.y + v.h / 2;
+    zoom = clamp(zoom, ...ZOOM);
+    look(zoom, x - (x - v.x) * v.zoom / zoom, y - (y - v.y) * v.zoom / zoom);
+  }
+  const bar = zoomBar($('#skZoom'), {
+    min: ZOOM[0], max: ZOOM[1], onZoom: zoom => { if (!gesture) zoomTo(zoom); }, onFit: () => { if (!gesture) look(...WHOLE); },
+    onSlide: on => { tool = on ? 'slide' : 'select'; refresh(); canvas.focus({ preventScroll: true }); },
+  });
+
   function draw(drawing = page(), index = selected) {
     paint(canvas, drawing);
     const box = $('#skSelection');
     const item = drawing.items[index];
     box.hidden = !item;
     if (!item) return;
-    const { x, y, w, h } = item;
+    const { x, y, w, h } = item, v = seen(drawing);
     Object.assign(box.style, {
-      left: `${100 * Math.min(x, x + w) / canvas.width}%`,
-      top: `${100 * Math.min(y, y + h) / canvas.height}%`,
-      width: `${100 * Math.abs(w) / canvas.width}%`,
-      height: `${100 * Math.abs(h) / canvas.height}%`,
+      left: `${100 * (Math.min(x, x + w) - v.x) / v.w}%`,
+      top: `${100 * (Math.min(y, y + h) - v.y) / v.h}%`,
+      width: `${100 * Math.abs(w) / v.w}%`,
+      height: `${100 * Math.abs(h) / v.h}%`,
     });
     box.classList.toggle('sk-reverse', (w < 0) !== (h < 0));
   }
@@ -358,6 +399,10 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     if (offered.join() !== [...frame.options].map(o => o.value).join()) frame.replaceChildren(...offered.map(id => new Option(frameNames[id], id)));
     frame.value = page().frame;
     $('#skSize').textContent = `${canvas.width} × ${canvas.height}`;
+    const { zoom } = seen();
+    bar.show(zoom);
+    bar.slide(tool === 'slide');
+    $('#skView').textContent = !page().view ? 'All of the paper is in the picture.' : 'Only what you see here goes into the picture. The rest of your sketch is kept.';
     $('#skUndo').disabled = !undo.length;
     $('#skRedo').disabled = !redo.length;
     $('#skDelete').disabled = !item;
@@ -371,8 +416,9 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     $('#skClear').disabled = $('#skDownload').disabled = $('#skCopy').disabled = empty;
     $('#skRemove').disabled = empty && pages.length === 1;
     useButton.disabled = empty || sending;
-    canvas.style.cursor = tool === 'pen' ? 'crosshair' : tool === 'text' ? 'text' : 'default';
+    canvas.style.cursor = tool === 'pen' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'slide' ? 'grab' : 'default';
     $('#skTip').textContent = tool === 'pen' ? 'Draw on the paper. Pick Select to move a mark.'
+      : tool === 'slide' ? 'Drag to slide the paper. Pick a tool to go back to drawing.'
       : tool === 'text' ? 'Click the paper or press Enter to type.'
       : reposing ? 'Click a pose under People.'
       : item?.kind === 'person' ? 'Person · Drag to move, pull a dot to resize.'
@@ -408,8 +454,10 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     }, item.label);
   }
   function makeItem(kind, x, y) {
-    const w = kind === 'text' ? 300 : 240;
-    const h = segment(kind) ? 0 : kind === 'text' ? 80 : 164;
+    // As big in the picture whatever the zoom, so a close-up gets a mark that fits in it.
+    const by = 1 / Math.max(1, seen().zoom);
+    const w = Math.max(16, (kind === 'text' ? 300 : 240) * by);
+    const h = segment(kind) ? 0 : Math.max(16, (kind === 'text' ? 80 : 164) * by);
     return { kind, ...style, x: x - w / 2, y: y - h / 2, w, h, label: '' };
   }
   // People are one size whatever their pose: a standing person from the palette is a little over half the paper's
@@ -417,8 +465,10 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
   // the widest (the body) says how big a person is drawn.
   const widest = mark => Math.max(...mark.limbs.map(l => l[4]));
   function makePerson(mark, x, y) {
-    let h = canvas.height * .56 * widest(people[0].mark) / widest(mark), w = h * mark.w / mark.h;
-    const fit = Math.min(1, canvas.width * .94 / w, canvas.height * .94 / h);
+    // (as big in a close-up as on the whole paper)
+    const by = 1 / Math.max(1, seen().zoom), [paperW, paperH] = paper().map(n => n * by);
+    let h = paperH * .56 * widest(people[0].mark) / widest(mark), w = h * mark.w / mark.h;
+    const fit = Math.min(1, paperW * .94 / w, paperH * .94 / h);
     [w, h] = [Math.round(w * fit), Math.round(h * fit)];
     return { kind: 'person', ...style, x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, label: '', limbs: mark.limbs };
   }
@@ -428,7 +478,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     const tall = item => item.h * widest(item) / widest(mark), wide = item => tall(item) * mark.w / mark.h;
     const item = pick(), fit = Math.min(1, BIGGEST / tall(item), BIGGEST / wide(item)), h = Math.round(tall(item) * fit), w = Math.round(wide(item) * fit);
     reposing = false;
-    replace(transform({ ...item, x: Math.round(item.x + (item.w - w) / 2), y: item.y + item.h - h, w, h, limbs: mark.limbs }, 'move', 0, 0));
+    replace(transform({ ...item, x: Math.round(item.x + (item.w - w) / 2), y: item.y + item.h - h, w, h, limbs: mark.limbs }, 'move', 0, 0, item));
   }
   // A mark drawn behind the others, or over them: a wall behind the people, a table in front of them.
   function layer(to) {
@@ -440,15 +490,15 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     ask('Add text', label => { if (label) add({ ...makeItem('text', x, y), label }); }, '');
   }
   frame.onchange = () => {
-    const [width, height] = frames[frame.value];
-    const sx = width / canvas.width, sy = height / canvas.height;
+    const [width, height] = frames[frame.value], [oldWidth, oldHeight] = paper();
+    const sx = width / oldWidth, sy = height / oldHeight, view = page().view;
     // A person keeps their proportions: the middle moves, and the size comes back when the shape does (never past
     // what can be saved).
     const grown = Math.sqrt(sx * sy), sized = o => Math.min(grown, Math.max(1, BIGGEST / Math.max(o.w, o.h)));
     const items = page().items.map(o => (o.kind === 'person'
       ? (even => ({ ...o, x: (o.x + o.w / 2) * sx - o.w * even / 2, y: (o.y + o.h / 2) * sy - o.h * even / 2, w: o.w * even, h: o.h * even }))(sized(o))
       : { ...o, x: o.x * sx, w: o.w * sx, y: o.y * sy, h: o.h * sy }));
-    commit({ frame: frame.value, items });
+    commit(viewed({ frame: frame.value, items }, view && [view[0], tidy(view[1] * sx), tidy(view[2] * sy)]));
   };
   $('#skUndo').onclick = () => history(undo, redo);
   $('#skRedo').onclick = () => history(redo, undo);
@@ -497,8 +547,9 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     const button = e.target.closest('button');
     if (!button || gesture) return;
     const { tool: kind, ink, weight, fill, person } = button.dataset;
-    if (person) return reposing && pick()?.kind === 'person' ? repose(people[person].mark) : add(makePerson(people[person].mark, canvas.width / 2, canvas.height / 2));
-    if (shapes.includes(kind)) return add(makeItem(kind, canvas.width / 2, canvas.height / 2));
+    const { x, y, w, h } = seen(), middle = [x + w / 2, y + h / 2]; // of what you see
+    if (person) return reposing && pick()?.kind === 'person' ? repose(people[person].mark) : add(makePerson(people[person].mark, ...middle));
+    if (shapes.includes(kind)) return add(makeItem(kind, ...middle));
     if (kind) {
       tool = kind;
       selected = -1;
@@ -513,10 +564,12 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
 
   // Positions are in paper pixels. Only a mark's own path moves or stretches,
   // including for a pen stroke, whose points are fractions of its original box.
-  const scale = () => canvas.width / canvas.getBoundingClientRect().width;
+  // scale: how much paper one pixel of the screen covers.
+  const scale = () => seen().w / canvas.getBoundingClientRect().width;
   function position(e) {
     const rect = canvas.getBoundingClientRect();
-    return [Math.round((e.clientX - rect.left) * canvas.width / rect.width), Math.round((e.clientY - rect.top) * canvas.height / rect.height)];
+    const v = seen(), fine = v.zoom > 1 ? 100 : 1; // whole pixels, and finer close up
+    return [[(e.clientX - rect.left) / rect.width, v.x, v.w], [(e.clientY - rect.top) / rect.height, v.y, v.h]].map(([at, from, size]) => Math.round((from + at * size) * fine) / fine);
   }
   function handle(x, y) {
     if (!pick()) return null;
@@ -528,6 +581,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
   }
   function hit(x, y) {
     const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // on the paper, whatever part of it is in view (the next draw sets its own)
     return page().items.findLastIndex(o => {
       const path = pathOf(o);
       ctx.lineWidth = o.weight + 12 * scale();
@@ -544,25 +598,27 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
       });
     });
   }
-  function transform(o, action, dx, dy) {
+  function transform(o, action, dx, dy, was = o) {
     const { x, y, w, h } = o;
     if (action === 'move') {
-      // Keep the centre on the paper while allowing the edges to be cropped.
-      return { ...o, x: clamp(x + dx, -w / 2, canvas.width - w / 2),
-        y: clamp(y + dy, -h / 2, canvas.height - h / 2) };
+      // Keep the centre on the paper (or in view, zoomed out) while allowing the edges to be cropped.
+      // One already past the edge stays where it was until it is moved back.
+      const v = seen(), [width, height] = paper(), middleX = was.x + was.w / 2, middleY = was.y + was.h / 2;
+      return { ...o, x: clamp(x + dx, Math.min(0, v.x, middleX) - w / 2, Math.max(width, v.x + v.w, middleX) - w / 2),
+        y: clamp(y + dy, Math.min(0, v.y, middleY) - h / 2, Math.max(height, v.y + v.h, middleY) - h / 2) };
     }
     const start = action === 'start';
     if (o.kind === 'person') { // a person keeps their proportions: the side pulled furthest sets the size
       const fx = (w + (start ? -dx : dx)) / w, fy = (h + (start ? -dy : dy)) / h;
       const by = clamp(Math.abs(fx - 1) > Math.abs(fy - 1) ? fx : fy, Math.min(1, 48 / h), Math.max(1, BIGGEST / Math.max(w, h)));
-      return transform({ ...o, x: start ? x + w - w * by : x, y: start ? y + h - h * by : y, w: w * by, h: h * by }, 'move', 0, 0);
+      return transform({ ...o, x: start ? x + w - w * by : x, y: start ? y + h - h * by : y, w: w * by, h: h * by }, 'move', 0, 0, o);
     }
     const min = segment(o.kind) ? -1536 : 16;
     const width = dx ? clamp(w + (start ? -dx : dx), min, 1536) : w;
     const height = dy ? clamp(h + (start ? -dy : dy), min, 1536) : h;
     if (segment(o.kind) && Math.hypot(width, height) < 16) return o;
     const resized = { ...o, x: start ? x + w - width : x, y: start ? y + h - height : y, w: width, h: height };
-    return transform(resized, 'move', 0, 0);
+    return transform(resized, 'move', 0, 0, o);
   }
   function stroke(points) {
     let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
@@ -590,7 +646,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
     const kind = mark ? 'person' : button?.dataset.tool;
     if (e.target !== canvas && !shapes.includes(kind) && !mark) return;
     const [x, y] = position(e);
-    let action = kind ? 'place' : tool;
+    let action = kind ? 'place' : e.shiftKey ? 'slide' : tool; // (Shift slides with any tool, as in Pose and 3D scene)
     if (action === 'select') {
       action = handle(x, y);
       if (!action) {
@@ -601,13 +657,18 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
       }
     }
     (button || canvas).setPointerCapture(e.pointerId);
-    gesture = { id: e.pointerId, action, kind, mark, x, y, points: [[x, y]] };
+    gesture = { id: e.pointerId, action, kind, mark, x, y, points: [[x, y]], from: seen(), start: [e.clientX, e.clientY] };
+    if (action === 'slide') canvas.style.cursor = 'grabbing';
   };
   function track(e, done) {
+    if (gesture.action === 'slide') {
+      const { from, start } = gesture, by = scale();
+      return look(from.zoom, from.x - (e.clientX - start[0]) * by, from.y - (e.clientY - start[1]) * by, !done);
+    }
     const [x, y] = position(e);
     const { action, kind, points } = gesture;
     const dx = x - gesture.x, dy = y - gesture.y;
-    const inside = x >= 0 && y >= 0 && x < canvas.width && y < canvas.height;
+    const v = seen(), inside = x >= v.x && y >= v.y && x < v.x + v.w && y < v.y + v.h;
     if (action === 'text') {
       if (done && inside) writeAt(x, y);
     } else if (action === 'place') {
@@ -618,7 +679,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
       else draw({ ...page(), items: [...page().items, item] }, page().items.length);
     } else if (action === 'pen') {
       const [px, py] = points.at(-1);
-      if (px !== x || py !== y) points.push([clamp(x, -256, canvas.width + 256), clamp(y, -256, canvas.height + 256)]);
+      if (px !== x || py !== y) points.push([clamp(x, Math.min(0, v.x) - 256, Math.max(paper()[0], v.x + v.w) + 256), clamp(y, Math.min(0, v.y) - 256, Math.max(paper()[1], v.y + v.h) + 256)]);
       const item = stroke(points);
       if (done) commit({ ...page(), items: [...page().items, item] });
       else draw({ ...page(), items: [...page().items, item] });
@@ -640,13 +701,22 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
   root.onpointerup = e => {
     if (gesture?.id !== e.pointerId) return;
     track(e, true);
+    const { action } = gesture;
     gesture = null;
+    if (action === 'slide') refresh(); // the hand opens again
   };
   root.onlostpointercapture = root.onpointercancel = e => {
     if (gesture?.id !== e.pointerId) return;
+    const slid = gesture.action === 'slide';
     gesture = null;
-    draw();
+    if (slid) look(...Object.values(seen()).slice(0, 3)); // stays where it got to
+    else draw();
   };
+  canvas.addEventListener('wheel', e => { // pinch, or Ctrl + wheel: the plain wheel still scrolls the page
+    if ((!e.ctrlKey && !e.metaKey) || gesture || !pages) return;
+    e.preventDefault();
+    zoomTo(seen().zoom * Math.exp(-e.deltaY / 300), ...position(e)); // towards the pointer
+  }, { passive: false });
   canvas.ondblclick = () => { if (tool === 'select') editLabel(); };
 
   root.onkeydown = e => {
@@ -670,13 +740,18 @@ export function createSketch(root, { api, toast, slots, use, savePicture }) {
       selected = key === ']' ? (selected + 1) % count : (Math.max(selected, 0) + count - 1) % count;
       refresh();
     } else if (key === 'enter') {
-      if (tool === 'text') writeAt(canvas.width / 2, canvas.height / 2);
+      if (tool === 'text') { const v = seen(); writeAt(v.x + v.w / 2, v.y + v.h / 2); }
       else editLabel();
     } else if (key === 'delete' || key === 'backspace') remove();
     else if (arrows[key] && pick()) {
-      const [dx, dy] = arrows[key];
-      replace(transform(pick(), e.shiftKey ? 'end' : 'move', dx * 8, dy * 8));
-    } else return;
+      const [dx, dy] = arrows[key], step = 8 / Math.max(1, seen().zoom);
+      replace(transform(pick(), e.shiftKey ? 'end' : 'move', dx * step, dy * step));
+    } else if (arrows[key] && page().view) {
+      const [dx, dy] = arrows[key], v = seen();
+      look(v.zoom, v.x + dx * v.w * .05, v.y + dy * v.h * .05);
+    } else if (['+', '=', '-', '_'].includes(key) && !e.ctrlKey && !e.metaKey) zoomTo(seen().zoom * (key === '-' || key === '_' ? 1 / 1.1 : 1.1));
+    else if (key === '0' && !e.ctrlKey && !e.metaKey) look(...WHOLE);
+    else return;
     e.preventDefault();
   };
   return { open, updateSlots, addPage };

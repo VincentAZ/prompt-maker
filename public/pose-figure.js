@@ -513,45 +513,59 @@ export const cutOff = page => { const cam = camera(page); return page.people.som
 // limb (the picture is the same: the camera is where it was), so the camera stops short of the person it zooms in
 // on, wherever they stand, and turning the view afterwards turns around them.
 export function zoomedAt(page, zoom, x, y) {
-  const size = FRAMES[page.frame];
-  const pan = n => round3(clamp(n, -PAN, PAN));
-  // How far away the body under the pointer is: the nearest spot of anyone's limbs on the picture.
-  const under = cam => {
-    let near = null;
-    for (const person of page.people) {
-      const put = putter(person.place);
-      for (const { a, b, r } of limbsOf(person.body)) {
-        const p = onPicture(cam, put(a)), q = onPicture(cam, put(b));
-        if (!p || !q) continue;
-        const dx = q[0] - p[0], dy = q[1] - p[1], t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-        const far = p[2] + (q[2] - p[2]) * t;
-        // How far the pointer is from the limb's edge: 0 anywhere on it, so of two people one behind the other
-        // the one in front is the one zoomed in on.
-        const off = Math.max(0, Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) - r * person.place.size * cam.focal / far);
-        if (!near || off < near[0] - 1e-9 || (off <= near[0] + 1e-9 && far < near[1])) near = [off, far];
-      }
+  // (zooming out by hand stops at ZOOM[0]; from a Fit that went further back, it can only come nearer)
+  const old = page.view[2], next = clamp(zoom, Math.min(ZOOM[0], Math.max(FAR, old)), ZOOM[1]);
+  if (next <= old) return zoomStep(page, page.view, next, x, y);
+  const view = refocused(page, x, y);
+  return zoomStep(page, view, view === page.view ? next : clamp(view[2] * next / old, Math.min(view[2], ZOOM[0]), ZOOM[1]), x, y);
+}
+// How far away the body at a spot of the picture is: the nearest spot of anyone's limbs on the picture.
+export function depthAt(page, cam, x, y) {
+  let near = null;
+  for (const person of page.people) {
+    const put = putter(person.place);
+    for (const { a, b, r } of limbsOf(person.body)) {
+      const p = onPicture(cam, put(a)), q = onPicture(cam, put(b));
+      if (!p || !q) continue;
+      const dx = q[0] - p[0], dy = q[1] - p[1], t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const far = p[2] + (q[2] - p[2]) * t;
+      // How far the pointer is from the limb's edge: 0 anywhere on it, so of two people one behind the other
+      // the one in front is the one zoomed in on.
+      const off = Math.max(0, Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) - r * person.place.size * cam.focal / far);
+      if (!near || off < near[0] - 1e-9 || (off <= near[0] + 1e-9 && far < near[1])) near = [off, far];
     }
-    return near ? near[1] : null;
-  };
-  const step = (view, to) => {
-    const [around, raised, old, across = 0, upward = 0, toward = 0] = view, cam = camera(page, { size, view });
-    const metres = Math.max(old, to) > NEAREST ? (under(cam) ?? cam.reach) / cam.focal * (1 - old / to) // the lens
+  }
+  return near ? near[1] : null;
+}
+// The same picture, with the spot looked at put on the limb at (x, y).
+function refocused(page, x, y) {
+  const { view } = page;
+  if (view[2] >= NEAREST) return view;
+  const cam = camera(page), far = depthAt(page, cam, x, y);
+  if (far === null) return view;
+  const z = round3(clamp(4.2 / far, FAR, NEAREST));
+  return [view[0], view[1], z, view[3] || 0, view[4] || 0, round3(clamp((view[5] || 0) + cam.reach - 4.2 / z, -TOWARD, TOWARD))];
+}
+function zoomStep(page, view, next, x, y) {
+  const size = FRAMES[page.frame], pan = n => round3(clamp(n, -PAN, PAN));
+  const step = (from, to) => {
+    const [around, raised, old, across = 0, upward = 0, toward = 0] = from, cam = camera(page, { size, view: from });
+    const metres = Math.max(old, to) > NEAREST ? (depthAt(page, cam, x, y) ?? cam.reach) / cam.focal * (1 - old / to) // the lens
       : (cam.reach - 4.2 / to) / cam.focal; // the camera moves: true for a spot at any distance
     return [around, raised, round3(to), pan(across + (x - cam.W / 2) * metres), pan(upward - (y - cam.H / 2) * metres), toward];
   };
-  // (zooming out by hand stops at ZOOM[0]; from a Fit that went further back, it can only come nearer)
-  const least = Math.min(ZOOM[0], Math.max(FAR, page.view[2]));
-  let view = page.view, next = clamp(zoom, least, ZOOM[1]);
-  if (next > view[2] && view[2] < NEAREST) {
-    const cam = camera(page, { size, view }), far = under(cam);
-    if (far !== null) {
-      const z = round3(clamp(4.2 / far, FAR, NEAREST));
-      next = clamp(z * next / view[2], Math.min(z, ZOOM[0]), ZOOM[1]);
-      view = [view[0], view[1], z, view[3] || 0, view[4] || 0, round3(clamp((view[5] || 0) + cam.reach - 4.2 / z, -TOWARD, TOWARD))];
-    }
-  }
-  const old = view[2];
-  return (old - NEAREST) * (next - NEAREST) < 0 ? step(step(view, NEAREST), next) : step(view, next);
+  return (view[2] - NEAREST) * (next - NEAREST) < 0 ? step(step(view, NEAREST), next) : step(view, next);
+}
+// The zoom as the bar shows it, and exactly the zoom typed there: around the middle of the picture. Someone who
+// came nearer is bigger, so the percentage counts from them; a hair's difference is left alone, so what you typed stays.
+function counted(page) {
+  const [W, H] = FRAMES[page.frame], view = refocused(page, W / 2, H / 2);
+  return Math.abs(view[2] / page.view[2] - 1) > .04 ? view : page.view;
+}
+export const zoomOf = page => counted(page)[2];
+export function zoomedTo(page, zoom) {
+  const [W, H] = FRAMES[page.frame];
+  return { ...page, view: zoomStep(page, counted(page), clamp(zoom, ...ZOOM), W / 2, H / 2) };
 }
 // One more person: a new one standing, or a copy of `like`, beside the others: on the right of the picture, or on
 // the left when the room ends there, or in a gap between them (nobody is put on top of someone else).

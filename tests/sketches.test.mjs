@@ -35,6 +35,14 @@ test('the sketchbook accepts editable drawings and rejects broken geometry and m
   await assert.rejects(store.saveSketches(book), { status: 409 });
 });
 
+test('a sketch keeps which part of the paper is in the picture', async () => {
+  const { revision } = await store.getSketches();
+  const book = view => ({ revision, current: 0, pages: [{ frame: 'square', items: [], view }] });
+  for (const view of [[0, 0, 0], [99, 0, 0], [2, 1e6, 0], [2, 0], 'all', [2, null, 0]]) await assert.rejects(store.saveSketches(book(view)), { status: 400 });
+  await store.saveSketches(book([2.5, 100.25, -40]));
+  assert.deepEqual((await store.getSketches()).pages[0].view, [2.5, 100.25, -40]);
+});
+
 test('Delete everything clears sketches, damaged copies and temporary saves, and blocks stale windows', async () => {
   for (const on of [false, true]) {
     const book = await store.getSketches();

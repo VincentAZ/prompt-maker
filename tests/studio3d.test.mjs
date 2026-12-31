@@ -58,6 +58,22 @@ test('standing and ready scenes are saveable and independent copies', () => {
   }
 });
 
+test('old cameras need no zoom and only a finite lens setting in range can be saved', () => {
+  const page = newScene(), book = { current: 0, pages: [page] };
+  assert.deepEqual(page.camera, { from: [0, 1.4, 4], target: [0, .9, 0], fov: 30 });
+  assert(validScenes(book));
+  for (const zoom of [.25, 1, 2, 3.456, 12]) {
+    page.camera.zoom = zoom;
+    assert(validScenes(book));
+  }
+  for (const zoom of [undefined, null, '2', NaN, Infinity, -Infinity, .249, 12.001]) {
+    page.camera.zoom = zoom;
+    assert(!validScenes(book));
+  }
+  Object.assign(page.camera, { zoom: 2, extra: true });
+  assert(!validScenes(book));
+});
+
 test('a sideways turn preserves tilt and rotates about the room’s upright axis, even across a full turn', () => {
   const page = newScene(), [item] = page.items;
   item.rotation = [25, 350, -12];
@@ -96,6 +112,14 @@ test('turn rings favour facing at crossings, leave room for direct drags and sti
   assert.equal(pick(.14, .2), 'Z');
   assert.equal(pick(-.15, .15), null, 'no invisible back arc');
   assert.equal(pick(-.08, .085), null, 'no hidden free-turn ball');
+  for (const zoom of [.25, 2, 12]) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    scene.updateMatrixWorld();
+    assert.equal(pick(.13, 0), 'Y', 'the ring stays the same size on screen');
+    assert.equal(pick(.14, .2), 'Z');
+    assert.equal(pick(-.15, .15), null);
+  }
   handles.dispose();
 });
 
@@ -105,8 +129,10 @@ test('the pose camera and three.js put each dot at the same pixel in all five sh
   item.scale.fill(1.25);
   item.rotation = [14, 33, -11];
   const model = buildItem(item);
-  for (const [w, h] of Object.values(FRAMES)) for (const fov of [55, 30, 15]) {
+  for (const [w, h] of Object.values(FRAMES)) for (const fov of [55, 30, 15]) for (const zoom of [.25, 1, 2, 12]) {
     const camera = new T.PerspectiveCamera(fov, w / h, .05, 100);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
     camera.position.set(-1, 1.6, 3);
     camera.lookAt(.2, 1.3, -.12);
     const cam = cameraFrom(camera, w, h);
@@ -116,7 +142,7 @@ test('the pose camera and three.js put each dot at the same pixel in all five sh
       assert(Math.hypot((p.x + 1) * w / 2 - spot[0], (1 - p.y) * h / 2 - spot[1]) < 1e-6, part);
     }
     assert.equal(onPicture(cam, [0, 0, 10]), null);
-    if (fov === 15) assert(dots(item, model, cam).some(d => d.spot[1] < 0), 'no refit');
+    if (fov === 15 && zoom >= 1) assert(dots(item, model, cam).some(d => d.spot[1] < 0), 'no refit');
   }
   release(model);
 });
@@ -129,6 +155,8 @@ test('a dragged wrist on a turned, scaled person follows the pointer at the orig
   item.rotation = [5, -20, 7];
   place(model, item);
   const camera = new T.PerspectiveCamera(30, 1, .05, 100);
+  camera.zoom = 2;
+  camera.updateProjectionMatrix();
   camera.position.set(.3, 1.5, 4);
   camera.lookAt(0, 1, 0);
   const cam = cameraFrom(camera, 1024, 1024);

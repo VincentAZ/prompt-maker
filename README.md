@@ -69,6 +69,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.113.0 — Choose exactly which part goes into the picture, in Sketch, Pose and 3D scene.** All three have the same bar above the picture: a zoom slider, small **−** and **＋** steps, an exact percentage you can type, **Slide** to move the picture under your hand, and **Fit** to see everything again. What you see is what is sent, at full size; the rest of your sketch, pose or scene is kept. See [Sketch](docs/guide.md#sketch), [Pose](docs/guide.md#pose) and [3D scene](docs/guide.md#3d-scene).
+
+Restart Prompt Maker once after this update (**Settings → Updates**), so it can save how you zoomed.
+
 **1.112.0 — Choose where downloads go, turn a 3D scene with ease, and connect a second graphics card from Settings.**
 
 - **[Downloads](docs/guide.md#where-downloads-go):** pick the folder in **Settings → Data & updates → ⬇ Downloads**. Prompt Maker asks where to save each time; untick that and downloads go straight there.

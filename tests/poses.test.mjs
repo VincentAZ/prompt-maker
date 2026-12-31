@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { validBody, validPosebook } from '../lib/poses.js';
 import { validSketchbook } from '../lib/sketches.js';
-import { FRAMES, MOST_PEOPLE, PARTS, PART_ORDER, PRESETS, ZOOM, addPerson, anyoneShown, bodyWords, camera, cutOff, drag, drawn, fitted, fromTurn, inRoom, inWords, limbsOf, lookFrom, markOf, marksOf, figuresOf, mirrored, moved, newPose, onPicture, putter, reach, setSlider, sliderValue, solve, startFrom, startingBody, toTurn, unputter, upgraded, withPerson, zoomedAt } from '../public/pose-figure.js';
+import { FRAMES, MOST_PEOPLE, PARTS, PART_ORDER, PRESETS, ZOOM, zoomOf, zoomedTo, addPerson, anyoneShown, bodyWords, camera, cutOff, drag, drawn, fitted, fromTurn, inRoom, inWords, limbsOf, lookFrom, markOf, marksOf, figuresOf, mirrored, moved, newPose, onPicture, putter, reach, setSlider, sliderValue, solve, startFrom, startingBody, toTurn, unputter, upgraded, withPerson, zoomedAt } from '../public/pose-figure.js';
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-poses-'));
 process.env.PROMPT_MAKER_DATA = path.join(tmp, 'data');
@@ -330,6 +330,22 @@ test('zooming in on someone who stands near stops short of them, and the view tu
   assert(validPosebook({ current: 0, pages: [old] }) && found(old).seen);
   assert.equal(moved(newPose().people[0], { turn: 180 }).place.turn, 180, 'facing away is 180, not -180: the slider stays at its end');
   assert.equal(moved(newPose().people[0], { turn: 190 }).place.turn, -170);
+});
+
+test('the zoom bar: a step in never makes anyone smaller, a typed zoom is exact, and someone nearer counts as bigger', () => {
+  let page = newPose('portrait');
+  page = { ...page, people: [moved(page.people[0], { at: [0, 0, 1] })] };
+  const tall = p => { const cam = camera(p), put = putter(p.people[0].place), s = solve(p.people[0].body), [a, b] = ['rShoulder', 'lShoulder'].map(n => onPicture(cam, put(PARTS[n].at(s)))); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  assert(zoomOf(page) > page.view[2] * 1.2, 'nearer is bigger');
+  for (let i = 0; i < 14; i++) {
+    const next = zoomedTo(page, zoomOf(page) * 1.1);
+    assert(Math.abs(tall(next) / tall(page) - 1.1) < .01, `step ${i} grows by a tenth (${tall(next) / tall(page)})`);
+    page = next;
+  }
+  for (const zoom of [.4, 1.37, 6, 12, .25, 1]) {
+    page = zoomedTo(page, zoom);
+    assert.equal(zoomOf(page), zoom);
+  }
 });
 
 test('a pose saved before there could be several people makes the same picture', () => {

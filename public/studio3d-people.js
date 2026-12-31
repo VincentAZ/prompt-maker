@@ -7,7 +7,7 @@ export function cameraFrom(camera, W, H) {
   return {
     W, H, from: camera.getWorldPosition(new T.Vector3()).toArray(),
     forward: column(2).negate().toArray(), right: column(0).toArray(), up: column(1).toArray(),
-    focal: H / 2 / Math.tan(T.MathUtils.degToRad(camera.fov / 2)),
+    focal: H / 2 * camera.projectionMatrix.elements[5], // the same vertical scale (including zoom) as the picture
   };
 }
 

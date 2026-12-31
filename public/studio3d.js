@@ -1,6 +1,7 @@
 import { parts } from './studio3d-people.js';
 import { FRAME_NAMES, PRESETS, HANDS, PARTS, setSlider, sliderValue } from './pose-figure.js';
-import { MAX_ITEMS, MAX_PAGES, freshItem, newScene, startingBody } from './studio3d-data.js';
+import { MAX_ITEMS, MAX_PAGES, MIN_ZOOM, MAX_ZOOM, freshItem, newScene, startingBody } from './studio3d-data.js';
+import { zoomBar } from './zoom-bar.js';
 import { PROPS, KINDS } from './studio3d-props.js';
 import { STARTERS } from './studio3d-starters.js';
 import { createView, facingAfter } from './studio3d-view.js';
@@ -46,8 +47,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
             <button class="btn small" data-sc-tool="scale" title="Size (R)">Size</button>
             <button class="btn small" data-sc-tool="view" title="Drag anywhere to turn your view (V)">Turn view</button>
             <button class="btn small" id="scFocus" title="Frame the picked thing (F)">Frame it</button>
-            <button class="btn small" id="scOut" title="Zoom out" aria-label="Zoom out">−</button>
-            <button class="btn small" id="scIn" title="Zoom in" aria-label="Zoom in">＋</button>
+            <div id="scZoom"></div>
           </div>
           <div class="sk-row" id="scViews" role="group" aria-label="Show in the picture" hidden>
             <button class="btn small" id="scShowScene">Scene</button>
@@ -58,7 +58,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
             <canvas id="scGuides" hidden aria-hidden="true"></canvas>
             <canvas id="scPreview" role="img" aria-label="Stick figures to send to Create" hidden></canvas>
           </div></div>
-          <div class="sk-row sk-bottom"><span id="scTip">Drag a person or object to move it. Drag the background to look around, or choose Turn view and drag anywhere. Right-drag also turns the view. Shift-drag to slide it. Scroll to zoom.</span></div>
+          <div class="sk-row sk-bottom"><span id="scTip">Drag a person or object to move it. Drag the background or right-drag to look around. Shift-drag to slide.</span></div>
         </div>
         <aside class="sc-side" aria-label="Properties">
           <h2>Properties</h2>
@@ -103,7 +103,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
             <label>Height of the sun<input type="range" min="0" max="90"></label>
             <label>Brightness<input type="range" min="0" max="10" step=".05"></label>
           </details>
-          <details><summary>Keyboard controls</summary><p id="scKeys">Focus the picture. V lets you drag anywhere to turn your view. Arrows turn the view, Shift and arrows slide it, and + or − zoom. W, E and R choose Move, Turn and Size. In Turn, hold Shift to turn in 15° steps. F frames your choice. Escape leaves the tool. When posing, use [ or ] to pick a dot and the arrows to move it. Use Ctrl or ⌘ Z to undo, with Shift to redo.</p></details>
+          <details><summary>Keyboard controls</summary><p id="scKeys">Focus the picture. V lets you drag anywhere to turn your view. Arrows turn the view, Shift and arrows slide it, and + or − move the camera closer or farther away. W, E and R choose Move, Turn and Size. In Turn, hold Shift to turn in 15° steps. F frames your choice. Escape leaves the tool. When posing, use [ or ] to pick a dot and the arrows to move it. Use Ctrl or ⌘ Z to undo, with Shift to redo.</p></details>
         </aside>
       </div>
     </div>
@@ -151,7 +151,9 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       if (!cameraTimer) status.textContent = 'Saved';
     } catch (err) {
       dirty = true;
-      status.textContent = `Not saved. ${err.message}`;
+      const oldServer = err.status === 400 && err.message.startsWith('Check the scene.') && book.pages.some(p => p.camera.zoom)
+        && !(await api('/api/scenes').catch(() => ({ views: true }))).views;
+      status.textContent = oldServer ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
       $('#scRetry').hidden = false;
     } finally { saving = false; }
   }
@@ -362,17 +364,19 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   const sceneTip = $('#scTip').textContent;
   function showPoses(sticks) {
     $('#scPreview').hidden = !sticks;
-    canvas.inert = sticks;
     $('#scShowScene').setAttribute('aria-pressed', !sticks);
     $('#scShowPoses').setAttribute('aria-pressed', sticks);
     tip();
     view?.redraw();
   }
   function tip() {
-    $('#scTip').textContent = !$('#scPreview').hidden ? 'This is the pose picture. Choose Scene to arrange people and objects.'
-      : mode === 'view' ? 'Drag anywhere to turn your view. Shift-drag to slide the view. Scroll to zoom. Choose Turn view again to go back to moving things.'
+    canvas.inert = !$('#scPreview').hidden && mode !== 'slide';
+    const help = canvas.inert ? 'This is the pose picture. Choose Scene to arrange people and objects.'
+      : mode === 'slide' ? 'Drag anywhere to slide the view. Press Escape or choose Slide again to stop.'
+      : mode === 'view' ? 'Drag anywhere to turn your view. Shift-drag to slide. Choose Turn view again to move things.'
       : mode === 'rotate' ? 'Drag a person or object left or right to turn it in place. The green ring turns it too. Drag red or blue to tilt. Hold Shift for 15° steps.'
-      : mode === 'pose' ? 'Drag a dot to pose. Drag anywhere else to turn your view. Hold Shift while dragging to slide it. Scroll to zoom where you point.' : sceneTip;
+      : mode === 'pose' ? 'Drag a dot to pose. Drag anywhere else to turn your view. Shift-drag to slide.' : sceneTip;
+    $('#scTip').textContent = canvas.inert ? help : help + ' Use % to zoom the lens. Scroll to move closer or farther away.';
   }
   $('#scShowScene').onclick = () => showPoses(false);
   $('#scShowPoses').onclick = () => showPoses(true);
@@ -462,6 +466,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       }
     }
     for (const b of tools) b.setAttribute('aria-pressed', b.dataset.scTool === mode);
+    zoom.slide(mode === 'slide');
     tip();
     view.select(id, mode, part);
     update();
@@ -501,8 +506,14 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   };
   $('#scLens').onchange = e => edit(() => page().camera.fov = Number(e.target.value));
   root.addEventListener('keydown', e => {
-    if (before || $('#scDialog').open || e.target.matches('textarea') ||
-        (e.target.matches('input') && ['text', 'number', 'search'].includes(e.target.type))) return;
+    if (before || $('#scDialog').open) return;
+    if (e.key === 'Escape' && (mode === 'slide' || e.target === canvas)) {
+      mode = '';
+      pick(selected);
+      e.preventDefault();
+      return;
+    }
+    if (e.target.matches('textarea') || (e.target.matches('input') && ['text', 'number', 'search'].includes(e.target.type))) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
       (k === 'y' || e.shiftKey ? $('#scRedo') : $('#scUndo')).click();
@@ -510,7 +521,6 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     else if (k === 'f') $('#scFocus').click();
     else if (['w', 'e', 'r', 'v'].includes(k)) tools['werv'.indexOf(k)].click();
     else if (picked() && (k === 'delete' || k === 'backspace')) $('#scDelete').click();
-    else if (k === 'escape') { mode = ''; pick(selected); }
     else if (mode === 'pose' && (k === '[' || k === ']')) {
       part = parts[(parts.indexOf(part) + (k === '[' ? -1 : 1) + parts.length) % parts.length];
       pick(selected);
@@ -525,8 +535,25 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     } else return;
     e.preventDefault();
   });
-  $('#scIn').onclick = () => edit(() => view.navigate('+'));
-  $('#scOut').onclick = () => edit(() => view.navigate('-'));
+  const zoom = zoomBar($('#scZoom'), {
+    min: MIN_ZOOM, max: MAX_ZOOM,
+    onZoom(value) {
+      if (busy()) return;
+      beginCamera();
+      if (value === 1) delete page().camera.zoom;
+      else page().camera.zoom = value;
+      view.showZoom();
+      zoom.show(value);
+      finishCamera();
+    },
+    onFit: () => edit(() => view.frameItem()),
+    onSlide(on) {
+      if (busy()) return;
+      mode = on ? 'slide' : '';
+      pick(selected);
+      if (!canvas.inert) canvas.focus({ preventScroll: true });
+    },
+  });
   const lights = {
     Morning: [-55, 23, 2.2], Noon: [35, 50, 2], Evening: [65, 14, 1.7], Night: [-40, 35, .55],
   };
@@ -567,6 +594,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     $('#scUndo').disabled = !undo.length;
     $('#scRedo').disabled = !redo.length;
     view.show(page());
+    zoom.show(page().camera.zoom ?? 1);
     $('#scSize').textContent = `${canvas.width} × ${canvas.height}`;
     // A field can commit between pointerdown and click. Keep the target button alive.
     const list = $('#scList');

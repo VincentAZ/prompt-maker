@@ -4,6 +4,7 @@ import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { buildItem, buildPerson, place, release } from './studio3d-models.js';
 import { cameraFrom, dots, moveDot, paintPoses } from './studio3d-people.js';
 import { boundsOf, PROPS } from './studio3d-props.js';
+import { newScene } from './studio3d-data.js';
 import { FRAMES } from './pose-figure.js';
 
 const hanging = new Set(PROPS.filter(p => p.up).map(p => p.id));
@@ -108,7 +109,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     if (!posing) return;
     guides.width = canvas.width;
     guides.height = canvas.height;
-    const ctx = guides.getContext('2d'), radius = 5.5 * canvas.width / Math.max(canvas.clientWidth, 1);
+    const ctx = guides.getContext('2d'), radius = 5.5 * canvas.width / Math.max(canvas.getBoundingClientRect().width, 1);
     for (const dot of dots(posing, models.get(posing.id), cam())) {
       const active = dot.part === part;
       ctx.beginPath();
@@ -196,7 +197,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     canvas.parentElement.style.setProperty('--ratio', w / h);
     camera.aspect = w / h;
     camera.fov = page.camera.fov;
-    camera.updateProjectionMatrix();
+    showZoom();
     showCamera();
     for (const [id, model] of models) if (!page.items.some(i => i.id === id)) {
       release(model);
@@ -204,6 +205,13 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     }
     page.items.forEach(sync);
   }
+  function showZoom() {
+    camera.zoom = page.camera.zoom ?? 1;
+    camera.updateProjectionMatrix();
+    orbit.panSpeed = 1 / camera.zoom;
+    redraw();
+  }
+  const slope = () => 1 / camera.projectionMatrix.elements[5];
   function showCamera() {
     restoring = true;
     camera.position.fromArray(page.camera.from);
@@ -276,6 +284,12 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     target.copy(from).addScaledVector(forward, previous - allowed);
   }
 
+  function shiftView(target, offset, x, y) {
+    const next = new T.Vector3(x, y, 0).applyQuaternion(camera.quaternion).add(target).clampLength(0, orbit.maxTargetRadius);
+    next.y = Math.max(next.y, .03 - offset.y);
+    page.camera.target = next.toArray();
+    page.camera.from = next.add(offset).toArray();
+  }
   function navigate(key, pan = false) {
     if (key === '+' || key === '=') aimZoom();
     const delta = camera.position.clone().sub(orbit.target);
@@ -283,13 +297,8 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     if (directions[key]) {
       const [x, y] = directions[key];
       if (pan) {
-        const step = delta.length() * Math.tan(degToRad(camera.fov / 2)) * .1;
-        const shift = new T.Vector3(x, -y, 0).applyQuaternion(camera.quaternion).multiplyScalar(step);
-        const target = orbit.target.clone().add(shift).clampLength(0, orbit.maxTargetRadius);
-        target.y = Math.max(target.y, .03 - delta.y);
-        page.camera.target = target.toArray();
-        page.camera.from = target.add(delta).toArray();
-        return;
+        const step = delta.length() * slope() * .1;
+        return shiftView(orbit.target, delta, x * step, -y * step);
       }
       const angles = new T.Spherical().setFromVector3(delta);
       angles.theta += x * .1;
@@ -354,7 +363,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     const right = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
     const back = new T.Vector3().crossVectors(Y, right);
     const centre = orbit.target.clone().setY(0);
-    const halfWidth = orbit.getDistance() * Math.tan(degToRad(camera.fov / 2)) * camera.aspect;
+    const halfWidth = orbit.getDistance() * slope() * camera.aspect;
     const spacing = clamp(halfWidth * .6, .3, .65);
     const columns = Math.max(1, Math.floor((halfWidth - .15) / spacing));
     for (let row = 0; row < 10; row++) for (let i = 0; i <= 2 * columns; i++) {
@@ -395,7 +404,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     canvas.dataset.tool = mode;
     posing = mode === 'pose' && page.items.find(i => i.id === id && i.body);
     part = chosenPart;
-    if (posing || mode === 'view') mode = '';
+    if (posing || mode === 'view' || mode === 'slide') mode = '';
     handles.enabled = Boolean(mode && models.has(id));
     if (handles.enabled) {
       handles.setSize(mode === 'rotate' ? 1.1 : .85);
@@ -406,16 +415,29 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   }
 
   function frameItem(id) {
-    const bounds = new T.Box3().setFromObject(models.get(id), true);
+    const bounds = new T.Box3();
+    if (id) bounds.setFromObject(models.get(id), true);
+    else {
+      for (const model of models.values()) bounds.expandByObject(model, true);
+      if (bounds.isEmpty()) {
+        page.camera = newScene().camera;
+        return;
+      }
+      delete page.camera.zoom;
+    }
     const target = bounds.getCenter(new T.Vector3());
     const offset = camera.position.clone().sub(orbit.target).normalize();
+    // From below, backing away can put the camera under the floor.
+    if (offset.y < 0) offset.setY(.12).normalize();
+    target.y = Math.max(.03, target.y);
     // Fit all eight corners in the current lens, including the nearer corners of a deep object.
-    const inverse = camera.quaternion.clone().invert(), slope = Math.tan(degToRad(camera.fov / 2));
+    const inverse = new T.Matrix4().lookAt(offset, new T.Vector3(), Y).transpose();
+    const halfHeight = id ? slope() : Math.tan(degToRad(camera.fov / 2));
     let distance = .15;
     for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
       for (const z of [bounds.min.z, bounds.max.z]) {
-        const v = new T.Vector3(x, y, z).sub(target).applyQuaternion(inverse);
-        distance = Math.max(distance, v.z + 1.14 * Math.max(Math.abs(v.x) / camera.aspect, Math.abs(v.y)) / slope);
+        const v = new T.Vector3(x, y, z).sub(target).applyMatrix4(inverse);
+        distance = Math.max(distance, v.z + 1.14 * Math.max(Math.abs(v.x) / camera.aspect, Math.abs(v.y)) / halfHeight);
       }
     }
     page.camera.target = target.toArray();
@@ -445,10 +467,26 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     release(model);
   }
 
+  // The point we grab can be much closer than the centre of the orbit.
+  // Move parallel to the picture at that depth, including over the floor.
+  function startPan(e) {
+    aim(e);
+    const hit = ray.intersectObjects([...models.values(), floor], true)[0];
+    const depth = hit ? -hit.point.applyMatrix4(camera.matrixWorldInverse).z : orbit.getDistance();
+    const r = canvas.getBoundingClientRect();
+    beginCamera();
+    slide = { pointer: e.pointerId, pan: orbit.target.clone(), x: e.clientX, y: e.clientY,
+      step: 2 * depth * slope() / r.height, offset: camera.position.clone().sub(orbit.target) };
+    orbit.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.focus({ preventScroll: true });
+  }
+
   // Handles get first pick. Leave the entire picture to OrbitControls in Turn view.
   function down(e) {
-    if (tool === 'view' || handles.dragging || e.button !== 0 || !e.isPrimary || slide) return;
-    if (e.shiftKey && tool !== 'rotate') return;
+    if (handles.dragging || !e.isPrimary || slide || (e.button !== 0 && tool !== 'slide')) return;
+    if (tool === 'slide' || (e.shiftKey && tool !== 'rotate')) return startPan(e);
+    if (tool === 'view') return;
     if (posing) return poseAt(e);
     const hit = hits(e)[0];
     if (!hit) return;
@@ -470,7 +508,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     const r = canvas.getBoundingClientRect();
     if (!hung && Math.abs(facing.y) < shallow) {
       const depth = -hit.point.clone().applyMatrix4(camera.matrixWorldInverse).z;
-      const step = 2 * depth * Math.tan(degToRad(camera.fov / 2)) / r.height;
+      const step = 2 * depth * slope() / r.height;
       const right = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
       slide = { pointer: e.pointerId, item, base, x: e.clientX, sideways: right.multiplyScalar(step) };
     } else {
@@ -486,6 +524,11 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
     if (handles.dragging && tool === 'rotate') handles.setRotationSnap(e.shiftKey ? degToRad(turnStep) : null);
     if (slide?.pointer !== e.pointerId) return;
     const { item } = slide;
+    if (slide.pan) {
+      shiftView(slide.pan, slide.offset, (slide.x - e.clientX) * slide.step, (e.clientY - slide.y) * slide.step);
+      showCamera();
+      return;
+    }
     if (slide.facing !== undefined) {
       item.rotation[1] = facingAfter(slide.facing, e.clientX - slide.x, e.shiftKey);
       sync(item);
@@ -510,9 +553,11 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   function end(e) {
     if (handles.dragging) handles.pointerUp(null);
     if (slide?.pointer !== e.pointerId) return;
+    const pan = slide.pan;
     slide = null;
     orbit.enabled = true;
-    finish();
+    if (pan) finishCamera();
+    else finish();
   }
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);
@@ -544,7 +589,7 @@ export function createView(canvas, { pick, begin, finish, beginCamera, finishCam
   orbit.addEventListener('end', finishCamera);
 
   return {
-    show, showCamera, drop, vacantPlace, sync, select, frameItem, nudge, redraw, navigate,
+    show, showCamera, showZoom, drop, vacantPlace, sync, select, frameItem, nudge, redraw, navigate,
     thumbnails(entries) {
       for (const [item, tile] of entries) thumbnail(item, tile);
       if (preview.hidden) renderer.render(scene, camera);

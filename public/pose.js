@@ -1,7 +1,8 @@
 // The Pose tab. The big canvas is always the finished PNG at its real size: stick figures on black, the way
 // pose-control models see people. What is on that canvas is exactly what is sent: zoom in and only that part goes. What helps while posing (the floor, the seat, a faint body, the handles) is
 // drawn on a second canvas on top, and is never sent.
-import { FRAMES, FRAME_NAMES, HANDS, MOST_PEOPLE, PARTS, PAN, PART_ORDER, PLACE, PRESETS, SEAT, ZOOM, addPerson, anyoneShown, camera, cutOff, drag, fitted, inRoom, inWords, lookFrom, marksOf, mirrored, moved, newPose, onPicture, onPictureLimbs, paint, putter, setSlider, sliderValue, solve, startFrom, unputter, upgraded, withPerson, zoomedAt } from './pose-figure.js';
+import { FRAMES, FRAME_NAMES, HANDS, MOST_PEOPLE, PARTS, PAN, PART_ORDER, PLACE, PRESETS, SEAT, ZOOM, addPerson, anyoneShown, camera, cutOff, depthAt, drag, fitted, inRoom, inWords, lookFrom, marksOf, mirrored, moved, newPose, onPicture, onPictureLimbs, paint, putter, setSlider, sliderValue, solve, startFrom, unputter, upgraded, withPerson, zoomOf, zoomedAt, zoomedTo } from './pose-figure.js';
+import { zoomBar } from './zoom-bar.js';
 
 const SIDE = [520, 700]; // the side view's own picture, drawn small
 const AXIS = ['X', 'Y', 'Z'];
@@ -41,6 +42,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
               <button class="btn small" id="poMirror" title="Swap this person's left and right">⇄ Mirror</button>
             </div>
           </div>
+          <div class="sk-row sk-zoom"><div id="poZoom"></div></div>
           <div class="sk-mat po-mat">
             <div class="po-stage">
               <div id="poPaper">
@@ -76,14 +78,13 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
           <div><h2>Hands</h2>
             <div class="po-pair">${['Left', 'Right'].map((side, i) => `<label>${side} hand<select data-hand="${i}">${Object.entries(HANDS).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>`).join('')}</div>
           </div>
-          <div><h2>View</h2><p>Drag the background to turn your view. Hold Shift to slide it. What you see in the picture is what is sent.</p>
+          <div><h2>View</h2><p>Drag the background to turn your view. Zoom and slide it above the picture. What you see in the picture is what is sent.</p>
             <div class="sk-three po-views"><button class="btn small" data-view="0">Front</button><button class="btn small" data-view="90">Side</button><button class="btn small" data-view="180">Back</button></div>
-            <div class="sk-three po-views"><button class="btn small" data-zoom="-1" aria-label="Zoom out" title="Zoom out">−</button><button class="btn small" data-zoom="1" aria-label="Zoom in" title="Zoom in (Ctrl + wheel zooms where you point)">＋</button><button class="btn small" id="poFit" title="Show everyone, whole">Fit</button></div>
-          </div>
+                      </div>
           <div><h2>Guides</h2><p>Guides only: they are not in the picture.</p>
             <div class="po-pair"><label><input type="checkbox" data-guide="floor"> Show floor</label><label><input type="checkbox" data-guide="seat"> Show seat</label></div>
           </div>
-          <details><summary>Keyboard controls</summary><p id="poKeys">Focus the picture. Use [ and ] to pick a body part and the arrows to move it (Shift for bigger steps). Tab reaches the People buttons to pick someone else. Escape lets go of a part. Ctrl and the mouse wheel (or a pinch) zoom where you point.</p></details>
+          <details><summary>Keyboard controls</summary><p id="poKeys">Focus the picture. Use [ and ] to pick a body part and the arrows to move it (Shift for bigger steps). Tab reaches the People buttons to pick someone else. Escape lets go of a part or of Slide. + and − zoom, and 0 fits everyone. With no part picked, the arrows slide the picture. Ctrl and the mouse wheel (or a pinch) zoom where you point.</p></details>
         </aside>
       </div>
       <div class="sk-row sk-shelf"><h2>Your poses</h2>
@@ -103,7 +104,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   const status = $('#poStatus');
   const useButton = $('#poUse');
   let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
-  let who = 0, picked = null, hover = null, gesture = null, shown = null, oldServer = false;
+  let who = 0, picked = null, sliding = false, hover = null, gesture = null, shown = null, oldServer = false;
   const undo = [], redo = [];
   const page = () => pages[current];
   // The picked person, and a page with them changed.
@@ -320,6 +321,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     // A close-up is a choice, not a mistake: a plain note, and the words under the picture say the framing.
     const note = found.some(f => f.outside.length) ? 'Parts outside the picture won’t be sent. Zoom out or choose Fit to include more.' : '';
     $('#poTip').textContent = picked ? `${PARTS[picked].name}. ${tipFor(picked)}` : note || 'Drag a hand or foot to move it: the elbow or knee follows. Drag the background to turn your view.';
+    if (sliding) $('#poTip').textContent = 'Drag to slide the picture. Choose Slide again to go back to posing.';
     $('#poNote').textContent = picked ? note : '';
     $('#poWords').textContent = inWords(p);
   }
@@ -388,6 +390,8 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     draw();
     sliders();
     $('#poFrame').value = p.frame;
+    bar.show(zoomOf(p));
+    bar.slide(sliding);
     $('#poSize').textContent = `${canvas.width} × ${canvas.height}`;
     $('#poUndo').disabled = !undo.length;
     $('#poRedo').disabled = !redo.length;
@@ -419,7 +423,11 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   $('#poUndo').onclick = () => history(undo, redo);
   $('#poRedo').onclick = () => history(redo, undo);
   $('#poMirror').onclick = () => commit(withBody(page(), mirrored(person().body)));
-  $('#poFit').onclick = () => keepView(fitted(page()));
+  const zoomTo = zoom => { if (!gesture) keepView(zoomedTo(page(), zoom)); };
+  const bar = zoomBar($('#poZoom'), {
+    min: ZOOM[0], max: ZOOM[1], onZoom: zoomTo, onFit: () => { if (!gesture) keepView(fitted(page())); },
+    onSlide: on => { sliding = on; if (on) picked = null; refresh(); canvas.focus({ preventScroll: true }); },
+  });
   $('#poStraighten').onclick = () => {
     const { body } = person();
     if (picked === 'base') commit(change(page(), moved(person(), { turn: 0 })));
@@ -428,10 +436,9 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   $('.po-tools').onclick = e => {
     const button = e.target.closest('button');
     if (!button || gesture) return;
-    const { preset, view, zoom, person: index } = button.dataset;
+    const { preset, view, person: index } = button.dataset;
     if (preset) { picked = null; commitFitting(change(page(), startFrom(person(), preset))); }
     else if (view) keepView({ ...page(), view: lookFrom(page(), Number(view), 4) });
-    else if (zoom) keepView({ ...page(), view: zoomedAt(page(), page().view[2] * (zoom > 0 ? 1.25 : 1 / 1.25), FRAMES[page().frame][0] / 2, FRAMES[page().frame][1] / 2) });
     else if (index !== undefined) { who = Number(index); picked = null; refresh(); canvas.focus({ preventScroll: true }); }
   };
   // One more person is picked, and in the picture: a close-up opens up to show them.
@@ -553,7 +560,8 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   root.onpointerdown = e => {
     const port = portOf(e.target);
     if (!port || gesture || e.button !== 0 || !e.isPrimary || !pages) return;
-    const hits = under(e, port);
+    const slide = port === 'main' && (sliding || e.shiftKey);
+    const hits = slide ? [] : under(e, port);
     const { x, y } = pointer(e, port);
     e.target.setPointerCapture(e.pointerId);
     if (hits.length) {
@@ -565,7 +573,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
       refresh();
     } else if (port === 'main') {
       // The background turns the view. A click on another person's body picks them.
-      gesture = { id: e.pointerId, port, view: page().view, slide: e.shiftKey, x, y, pick: bodyUnder(e, port) };
+      gesture = { id: e.pointerId, port, view: page().view, slide, x, y, far: slide && depthAt(page(), camera(page()), x, y), pick: slide ? -1 : bodyUnder(e, port) }; // far: what is under the pointer stays there
       if (picked) { picked = null; refresh(); }
     } else e.target.releasePointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true }); // the keyboard (Undo, the arrows) works after a drag in either view
@@ -578,7 +586,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (gesture.part) shown = dragged(gesture.from, gesture.part, cam, x + gesture.off[0], y + gesture.off[1], gesture.far);
     else {
       const [around, raised, zoom, across, upward, toward = 0] = gesture.view;
-      const metres = cam.reach / cam.focal;
+      const metres = (gesture.far || cam.reach) / cam.focal;
       const pan = n => Math.round(clamp(n, -PAN, PAN) * 1000) / 1000;
       shown = { ...page(), view: gesture.slide ? [around, raised, zoom, pan(across - dx * metres), pan(upward + dy * metres), toward]
         : lookFrom({ ...page(), view: gesture.view }, Math.round(around - dx / px * .45), clamp(Math.round(raised + dy / px * .3), -80, 80)) };
@@ -589,6 +597,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (gesture?.id === e.pointerId) return track(e);
     const port = portOf(e.target);
     if (!pages || gesture) return;
+    if (sliding && port === 'main') { canvas.style.cursor = 'grab'; canvas.title = ''; if (hover) { hover = null; draw(); } return; }
     const hit = port && under(e, port)[0];
     const other = port && !hit ? bodyUnder(e, port) : -1;
     const now = hit ? { port, part: hit.part } : null;
@@ -630,6 +639,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   root.onkeydown = e => {
     if (dialog.open || !pages || gesture) return;
     const key = e.key.toLowerCase();
+    if (e.target.matches('input:not([type=range], [type=checkbox])')) return; // typing: Ctrl+Z is the box's own
     if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
       e.preventDefault();
       if (key === 'y' || e.shiftKey) history(redo, undo);
@@ -638,7 +648,9 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     }
     if (e.target !== canvas) return; // (a slider or a menu keeps its own arrow keys)
     const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-    if (key === 'escape') { picked = null; refresh(); }
+    if (key === 'escape') { picked = null; sliding = false; refresh(); }
+    else if (['+', '=', '-', '_'].includes(key) && !e.ctrlKey && !e.metaKey) zoomTo(zoomOf(page()) * (key === '-' || key === '_' ? 1 / 1.1 : 1.1));
+    else if (key === '0' && !e.ctrlKey && !e.metaKey) keepView(fitted(page()));
     else if (key === '[' || key === ']') {
       const at = PART_ORDER.indexOf(picked);
       picked = PART_ORDER[key === ']' ? (at + 1) % PART_ORDER.length : (Math.max(at, 0) + PART_ORDER.length - 1) % PART_ORDER.length];
@@ -650,6 +662,10 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
       const step = e.shiftKey ? 40 : 10;
       const next = dragged(page(), picked, cam, spot[0] + arrows[key][0] * step, spot[1] + arrows[key][1] * step, spot[2]);
       if (JSON.stringify(next) !== JSON.stringify(page())) commit(next);
+    } else if (arrows[key]) {
+      const cam = camera(page()), [dx, dy] = arrows[key], step = cam.H * .05 * cam.reach / cam.focal;
+      const [around, raised, zoom, across, upward, toward = 0] = page().view, pan = n => Math.round(clamp(n, -PAN, PAN) * 1000) / 1000;
+      keepView({ ...page(), view: [around, raised, zoom, pan(across + dx * step), pan(upward - dy * step), toward] });
     } else return;
     e.preventDefault();
   };
