@@ -1,7 +1,7 @@
 // Prompt Maker front end. Plain ES module, no dependencies, talks only to the local server.
 import { forgetPages } from './page-keeper.js';
 import { workflowGuide } from './workflow-help.js';
-import { usesPlaceAndPerson } from './picture-roles.js';
+import { usesPlaceAndPerson, picturesFor } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
@@ -256,6 +256,11 @@ function toast(msg, bad = false, action = null) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-act', textContent: action.label });
     b.addEventListener('click', () => { clearTimeout(toastTimer); t.hidden = true; action.run(); });
     t.append(b);
+    if (action.also) { // a second thing to do next (Undo comes first)
+      const c = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-act', textContent: action.also.label });
+      c.addEventListener('click', () => { clearTimeout(toastTimer); t.hidden = true; action.also.run(); });
+      t.append(c);
+    }
   }
   t.classList.toggle('bad', bad);
   t.classList.toggle('has-act', Boolean(action));
@@ -1641,6 +1646,13 @@ async function startLmStudio(btn) {
   }
 }
 
+// Folders made, renamed or deleted in another window: this one shows them when you come back to it.
+let foldersSeen = 0;
+window.addEventListener('focus', () => {
+  if (Date.now() - foldersSeen < 2000) return;
+  foldersSeen = Date.now();
+  libraryFolders.load().then(() => renderReel(), () => {});
+});
 let lastFocusRefresh = 0;
 window.addEventListener('focus', () => {
   if (Date.now() - lastFocusRefresh < 5000 || state.busy) return;
@@ -4610,7 +4622,7 @@ async function pollRenders() {
   for (const j of rendersNow) if (!sessionCache.has(j.historyId) && state.entry?.id !== j.historyId) moved.add(j.historyId);
   // One made again from a picture in a folder joined that folder (the server put it there): the folders, fresh,
   // so it stays where its live card was.
-  if (before.some(j => j.folder && !rendersNow.some(n => n.runId === j.runId && n.finished === j.finished))) await libraryFolders.load().catch(() => {});
+  if (before.some(j => (j.folder || libraryFolders.into()) && !rendersNow.some(n => n.runId === j.runId && n.finished === j.finished))) await libraryFolders.load().catch(() => {});
   renderReel();
   await Promise.all([...moved].map(refreshSessionEntry));
   pollRenders.timer = setTimeout(pollRenders, rendersNow.length ? (open ? 1000 : 2000) : 5000);
@@ -4773,10 +4785,11 @@ const reelHome = { parent: $('#reel').parentElement, next: $('#reel').nextSiblin
 // Folders in the Library and 📁 Save to… live in files of their own. (What they are handed is read when it is
 // used, so it may be defined further down.)
 const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, confirmClick, friendly, saved,
-  inGallery: () => inGallery(),
   redraw: () => { reelShown = REEL_PAGE; renderReel(); },
   picked: () => reelPickedRenders(),
-  clearPicked: () => clearReelPicked() });
+  cover: file => mediaTag(file),
+  // (After a move the selection has done its work: left on, the next Delete would take all of it.)
+  clearPicked: () => { if (reelSelecting) $('#reelSelect').click(); else clearReelPicked(); } });
 // The Library folder new work goes into: the one that is open. For a step of the assistant or of a job: the one that
 // was open when the assistant was asked, or the job was made, whatever is opened in the Library meanwhile. (Each step
 // reads it as it starts, before it waits for anything.)
@@ -4990,12 +5003,12 @@ function renderReel() {
   $('#reelGrip').hidden = !open || none || full || inGallery();
   if (!open) return reelFullScreen(false);
   renderReelFilters(all);
-  libraryFolders.draw(all);
+  libraryFolders.draw(inGallery() ? all : all.filter(it => Boolean(it.render.hidden) === reelFilter.hidden)); // (Create leaves out what you hid from it)
   $('#reelHidden').hidden = !hiddenCount;
   $('#reelHidden').textContent = `Hidden (${hiddenCount})`;
   $('#reelHidden').setAttribute('aria-pressed', reelFilter.hidden);
   box.classList.toggle('showing-hidden', reelFilter.hidden);
-  $('#reelFilters').hidden = none;
+  $('#reelFilters').classList.toggle('none-yet', none); // (no pictures yet: only the folders show)
   const empty = $('#reelEmpty');
   empty.hidden = Boolean(items.length || jobs.length || reelFails.size);
   const folderNote = none ? '' : libraryFolders.emptyNote(); // an open folder with nothing to show says so itself
@@ -5108,7 +5121,7 @@ function reelJobTile(j) {
     t.innerHTML = '<div class="rt-shimmer"></div><div class="rt-live"><span class="rt-pct">…</span><span class="rt-stage"></span><span class="rt-flow"></span></div><div class="rt-bar"></div><button type="button" class="rt-cancel" data-act="cancel" aria-label="Cancel render" title="Cancel this render">✕ Cancel</button>';
     reelJobs.set(j.runId, t);
   }
-  $('.rt-flow', t).textContent = j.workflowName || '';
+  $('.rt-flow', t).textContent = libraryFolders.elsewhere(j) || j.workflowName || '';
   t.classList.toggle('in-line', Boolean(j.line)); // waits for the render before it
   t.style.setProperty('--m', modelColor(modelById(j.modelId) || { id: j.modelId }));
   const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(j.aspectRatio || '');
@@ -5404,7 +5417,7 @@ function scrollReelWhileDragging(d) {
   if (by) {
     body.scrollTop += Math.max(-24, Math.min(24, by / 2));
     dragReel(d);
-  }
+  } else if (libraryFolders.slide(d.x, d.y)) dragReel(d);
   d.frame = requestAnimationFrame(() => scrollReelWhileDragging(d));
 }
 
@@ -6677,7 +6690,7 @@ async function takeOrder(coming, folder) {
   };
 }
 
-const orderKey = o => JSON.stringify([o.folder, o.body, o.batches, o.render, o.test?.items.map(x => [x.label, x.body, x.render])]);
+const orderKey = o => JSON.stringify([o.folder, o.body, o.batches, o.render, o.test?.items.map(x => [x.label, x.body, { ...x.render, seed: null }])]); // (a test draws its seed at the click)
 
 // Resolves once this order has run (or left the line).
 function enqueue(order) {
@@ -6775,7 +6788,7 @@ function dropOrder(id) {
 }
 
 function orderLine(o) {
-  if (o.test) return [`🧪 ${o.test.name}`, `${o.test.items.length} ${o.test.word}${o.test.items.length === 1 ? '' : 's'}`, o.body.aspectRatio, o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
+  if (o.test) return [`🧪 ${o.test.name}`, o.test.size, o.body.aspectRatio, o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
   const what = o.batches.length ? `🎞 ${o.batches.map(b => b.name).join(', ')}` : o.body.fixed ? `🔒 ${o.model.name}` : o.body.manual ? '✍️ your own prompt' : `${o.body.variations} take${o.body.variations > 1 ? 's' : ''}`;
   const brain = o.body.llmModel && llmById(o.body.llmModel);
   return [o.model.name, o.body.aspectRatio, what, brain ? `🧠 ${brainDisplayName(brain)}` : '', o.render ? `🎨 ${o.render.flowName}` : 'no render', o.render && libraryFolders.name(o.folder) ? `📁 ${libraryFolders.name(o.folder)}` : '', o.body.imageFile || o.body.image ? '🖼 image' : ''].filter(Boolean).join(' · ');
@@ -6820,7 +6833,8 @@ $('#queueClear').addEventListener('click', e => confirmClick(e.currentTarget, 'S
 // exact: true reads it as your own prompt, word for word, whatever the switch says (a model test sends your words
 // to every model as they are). anyBrain: the Brain in the top bar isn't the one that writes (a Brain test names its own).
 // coming: a picture is still on its way into the form (see picturesIn); the request takes it once it's there.
-async function formRequest({ exact = false, anyBrain = false, coming = null } = {}) {
+// write: Brains write it for other models, so what this one allows (a prompt of its own) doesn't matter.
+async function formRequest({ exact = false, write = false, anyBrain = false, coming = null } = {}) {
   const m = currentModel();
   const theme = $('#theme').value.trim();
   const manual = exact || state.manual;
@@ -6828,7 +6842,7 @@ async function formRequest({ exact = false, anyBrain = false, coming = null } = 
   if (!m) return showError('Pick a target model first. No models? Add one in the Models tab.');
   const motion = m.motionVideo ? videoForRequest() : null;
   if (m.motionVideo && state.video && !motion) return showError('Hold on, the motion video is still loading.');
-  if (m.fixedPrompt && !exact) { // its one prompt goes as it is: no Brain, so LM Studio can be off
+  if (m.fixedPrompt && !exact && !write) { // its one prompt goes as it is: no Brain, so LM Studio can be off
     if (!state.image && !coming) return showError(`Add a picture in your inputs: ${m.name} makes its video from it.`);
     return formRead({ ...formBody(m, theme, null), manual: true, fixed: true, variations: 1 }, m, coming);
   }
@@ -12204,7 +12218,9 @@ const TESTS = {
 };
 const isTestPick = v => typeof v === 'string' && v.startsWith('test:') && Object.hasOwn(TESTS, v.slice(5));
 const testKind = () => (isTestPick(state.batchPick) && batchAvailable() ? state.batchPick.slice(5) : null);
-const testPrefs = () => ({ brainsOff: [], models: [], flows: {}, pickedFlows: {}, ...(state.settings?.tests || {}) });
+const testPrefs = () => ({ brainsOff: [], models: [], flows: {}, pickedFlows: {}, writers: {}, ...(state.settings?.tests || {}) });
+// Who writes the prompt in a model test: null = nobody, your words go as they are; else the ids of the Brains ticked.
+const testWriters = kind => { const w = testPrefs().writers?.[kind]; return kind !== 'brains' && w?.on ? w.brains || [] : null; };
 // The workflows a model runs with in a model test: the ones ticked under it on that test's card, else the one picked
 // on Create. [] = every one unticked: the model sits the test out.
 const testFlowsKey = kind => (kind === 'picked' ? 'pickedFlows' : 'flows');
@@ -12244,7 +12260,7 @@ function renderBatch() {
   const on = picked.length > 0;
   const test = testKind();
   $('#batchBox').hidden = !batchAvailable();
-  $('#manualTestHint').hidden = state.manual || !test || test === 'brains';
+  $('#manualTestHint').hidden = state.manual || !test || test === 'brains' || Boolean(testWriters(test));
   $('#wfpAutoRow').hidden = chainOn() || on || Boolean(test) || state.manual; // a batch, a test (and your own prompt) always renders
   // How many renders each take gets: on Auto-render and as each take's Render bar starts, or step 1 of a chain.
   // A batch counts its own, and with your own prompt (a model test sends it so) Takes is the count.
@@ -12254,7 +12270,7 @@ function renderBatch() {
   pick.innerHTML = '<option value="">No batch: use the takes above</option>'
     + list.map(b => `<option value="${esc(b.id)}">🎞 ${esc(b.name)} · ${esc(batchLine(b))}</option>`).join('')
     + (list.length > 1 ? `<option value="*">🎞 All ${list.length} batches, one after another</option>` : '')
-    + `<optgroup label="Ready-made tests"><option value="test:brains">🧪 Every Brain writes this idea</option><option value="test:models">🧪 Every ${media} model, my exact prompt</option><option value="test:picked">🧪 The ${media} models I chose, my exact prompt</option></optgroup>`;
+    + `<optgroup label="Ready-made tests"><option value="test:brains">🧪 Every Brain writes this idea</option><option value="test:models">🧪 Every ${media} model, ${testWriters('models') ? 'written by Brains' : 'my exact prompt'}</option><option value="test:picked">🧪 The ${media} models I chose, ${testWriters('picked') ? 'written by Brains' : 'my exact prompt'}</option></optgroup>`;
   pick.value = state.batchPick;
   renderBatchRows(new Set(picked.map(b => b.id)));
   renderTests();
@@ -12525,15 +12541,22 @@ async function renderBatchTakes(b, run, setup, entry) {
 //   brains: every Brain writes the idea, and each prompt is rendered (same workflow, settings and seed).
 //   models: your words, exactly as typed, rendered by every image model (or video model) that is set up.
 //   picked: the same, for the models you ticked on the Batches page.
+// In both model tests Brains can write instead: every Brain ticked on the card writes your idea for every model.
 // One seed for the whole test (unless the workflow's seed is fixed already), so results differ by Brain or model, not by luck.
 // Why a model can't take part with what's on Create ('' when it can).
 function testModelNeed(x, flow) {
   if (!flow) return 'no workflow yet';
   if (x.fixedPrompt) return 'uses its own prompt';
   if (flowTrouble(flow.id)) return 'its workflow needs setting up';
-  const slots = !x.noImage && !x.motionVideo ? flow.imageSlots || [] : [];
-  const shown = pictureSlots().length > 1 ? state.extras : []; // (the other pictures on the form: the picked workflow's slots)
-  return renderInputNeed(flow, { imageFile: state.image && !x.noImage ? 'here' : null, video: x.motionVideo && state.video?.file ? { file: state.video.file } : null, images: slots.slice(1).map((sl, i) => shown[i] || null) });
+  const [first, ...rest] = x.noImage ? [] : picturesFor(x, x.motionVideo ? [] : flow.imageSlots, formPictures());
+  return renderInputNeed(flow, { imageFile: first ? 'here' : null, video: x.motionVideo && state.video?.file ? { file: state.video.file } : null, images: rest });
+}
+// The pictures on the form, each with what its place there is for (also one that Create's own model has no use for).
+function formPictures() {
+  const slots = pictureSlots();
+  const own = p => p && { file: p.file || null, dataUrl: p.dataUrl || null, source: p.source || null };
+  return [state.image, ...(slots.length > 1 ? slots.slice(1).map((sl, i) => state.extras[i] || null) : [])]
+    .map((p, i) => own(p) && { ...own(p), label: slots[i]?.label || '' });
 }
 // What a test would run right now: rows (everything it could, each on or off, with why it can't) and items (what runs).
 function testPlan(kind = testKind()) {
@@ -12541,12 +12564,15 @@ function testPlan(kind = testKind()) {
   if (!kind || !m) return null;
   const prefs = testPrefs();
   const t = TESTS[kind];
+  const writers = testWriters(kind);
+  const brainRows = on => state.llms.filter(b => !b.hiddenInPicker || (writers && on(b))).map(b => ({
+    id: b.id, label: brainDisplayName(b), on: on(b), blind: b.vision === false,
+    why: b.cloud && !cloudTrusted(b) ? 'a cloud Brain: pick it once in the top bar and allow it always' : '',
+  }));
+  const gone = (writers || []).filter(id => !llmById(id)).map(id => ({ id, label: id.split('/').at(-1), on: true, why: 'not available right now' }));
+  const blindTo = (b, x) => (state.image && !x.noImage && b.blind ? 'can\'t see your picture' : '');
   if (kind === 'brains') {
-    const sees = Boolean(state.image && !m.noImage);
-    const rows = state.llms.filter(b => !b.hiddenInPicker).map(b => ({
-      id: b.id, label: brainDisplayName(b), on: !prefs.brainsOff.includes(b.id),
-      why: sees && b.vision === false ? 'can\'t see your picture' : b.cloud && !cloudTrusted(b) ? 'a cloud Brain: pick it once in the top bar and allow it always' : '',
-    }));
+    const rows = brainRows(b => !prefs.brainsOff.includes(b.id)).map(r => ({ ...r, why: blindTo(r, m) || r.why }));
     return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
   }
   // One row per workflow in the test, so a model with several ticked runs once with each.
@@ -12560,14 +12586,38 @@ function testPlan(kind = testKind()) {
       return { id: flow ? `${x.id}/${flow.id}` : x.id, label: named ? `${x.name} · ${flowShort(flow, x)}` : x.name, model: x, flow, on, why: testModelNeed(x, flow) };
     });
   });
-  const items = rows.filter(r => r.on && !r.why);
-  const models = new Set(items.map(r => r.model.id)).size;
-  return { kind, ...t, word: models < items.length ? 'workflow' : t.word, models, rows, items };
+  const run = rows.filter(r => r.on && !r.why);
+  const models = new Set(run.map(r => r.model.id)).size;
+  const plan = { kind, ...t, word: models < run.length ? 'workflow' : t.word, models, rows, runs: run, items: run, brains: null };
+  if (!writers) return plan;
+  // Every model with every ticked Brain, a model's side by side. A Brain that can't see sits out the models your picture goes to.
+  const brains = [...brainRows(b => writers.includes(b.id)), ...gone];
+  const ready = brains.filter(b => b.on && !b.why);
+  const items = run.flatMap(r => ready.filter(b => !blindTo(b, r.model)).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, label: ready.length > 1 ? `${r.label} · ${b.label}` : r.label })));
+  const blind = ready.filter(b => run.some(r => blindTo(b, r.model)));
+  // (a model none of the Brains can write for isn't in the test)
+  const runs = run.filter(r => items.some(i => i.model === r.model && i.flow === r.flow));
+  return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${b.label} (${b.why})`), ...blind.map(b => `${b.label} (can't see your picture)`)], writing: ready.filter(b => items.some(i => i.brain === b.id)), blind, runs, models: new Set(runs.map(r => r.model.id)).size, items };
+}
+// "3 models", "2 Brains".
+const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// What a test runs, for the main button, the line and the end: "3 models", "3 models × 2 Brains", or, when not every
+// Brain can write for every model, "5 prompts".
+function testSize(plan) {
+  if (plan.writing?.length > 1) return plan.items.length === plan.runs.length * plan.writing.length ? `${countOf(plan.runs.length, plan.word)} × ${countOf(plan.writing.length, 'Brain')}` : countOf(plan.items.length, 'prompt');
+  return countOf((plan.runs || plan.items).length, plan.word);
+}
+// How many prompts each writes and how often each is rendered: what the form shows (with your own prompt on, or on a
+// model with a prompt of its own, it shows one number: how many pictures).
+function testCounts(plan) {
+  const one = wordForWord();
+  if (plan.kind === 'brains' || plan.brains) return one ? { takes: state.manualRenders, each: 1 } : { takes: state.variations, each: state.chain.renders };
+  return { takes: 1, each: one ? state.manualRenders : state.variations };
 }
 // How many pictures or videos a test makes in all.
 function testTotal(plan) {
-  if (plan.kind === 'brains') return plan.items.length * state.variations * state.chain.renders;
-  return plan.items.length * (state.manual ? state.manualRenders : state.variations);
+  const { takes, each } = testCounts(plan);
+  return plan.items.length * takes * each;
 }
 function testHint(plan) {
   const n = plan.items.length;
@@ -12580,7 +12630,16 @@ function testHint(plan) {
     if (!n) return `No Brain to test.${left || ' Tick the Brains to test on the Batches page.'}`;
     return `${n} Brain${n === 1 ? '' : 's'} each write${n === 1 ? 's' : ''} your idea, then ${total} ${media} ${total === 1 ? 'is' : 'are'} made with the same settings and seed.${left}`;
   }
-  if (!n) return plan.kind === 'picked' && !plan.rows.some(r => r.on) ? 'No model ticked yet. Tick the models to test on the Batches page.' : `No model to test.${left}`;
+  if (plan.kind === 'picked' && !plan.rows.some(r => r.on)) return 'No model ticked yet. Tick the models to test on the Batches page.';
+  if (plan.brains) {
+    if (state.manual) return 'Brains write the prompts in this test: switch off ✍️ Use my own prompt first, or choose My exact words on the Batches page.';
+    if (!plan.brains.some(b => b.on)) return 'No Brain ticked yet. Tick who writes the prompt on the Batches page.';
+    const outBrains = plan.cant.length ? ` Left out: ${plan.cant.join(', ')}.` : '';
+    if (!n) return `Nothing to test.${left}${outBrains}`;
+    const who = plan.writing.length === 1 ? `${plan.writing[0].label} writes` : `${plan.writing.length} Brains each write`;
+    return `${who} your idea for ${countOf(plan.runs.length, plan.word)}, then ${total} ${media} ${total === 1 ? 'is' : 'are'} made with the same seed.${left}${outBrains}`;
+  }
+  if (!n) return `No model to test.${left}`;
   return `Your exact words go to ${plan.models} model${plan.models === 1 ? '' : 's'}, ${plan.models < n ? `with ${n} workflows between them` : 'each with its own workflow'}: ${total} ${media} in all.${left}`;
 }
 
@@ -12601,7 +12660,7 @@ function renderTests() {
   const can = batchAvailable();
   const kindWord = m?.kind === 'video' ? 'video' : 'image';
   const open = new Set($$('details[open]', box).map(d => d.closest('li').dataset.test));
-  const focus = box.contains(document.activeElement) ? { test: document.activeElement.closest('li')?.dataset.test, id: document.activeElement.dataset.id, use: document.activeElement.matches('.t-use') } : null;
+  const focus = box.contains(document.activeElement) ? { test: document.activeElement.closest('li')?.dataset.test, id: document.activeElement.dataset.id, kind: document.activeElement.dataset.kind, use: document.activeElement.matches('.t-use') } : null;
   const card = (kind, title, words, body) => {
     const on = state.batchPick === `test:${kind}`;
     return `<li data-test="${kind}" class="${on ? 'on' : ''}">
@@ -12613,7 +12672,21 @@ function renderTests() {
   const brains = m ? testPlan('brains') : null;
   const models = m ? testPlan('models') : null;
   const picked = m ? testPlan('picked') : null;
-  const runs = plan => (plan.items.length ? `Runs on ${plan.items.length}: ${plan.items.map(r => esc(r.label)).join(', ')}.` : 'Nothing to run it on yet.');
+  const runs = plan => {
+    const list = plan.runs || plan.items;
+    if (plan.brains && !plan.brains.some(b => b.on)) return 'Tick at least one Brain to write the prompts.';
+    const cant = plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : '';
+    if (!list.length) return plan.brains && plan.rows.some(r => r.on && !r.why) ? `No Brain can write for these models right now.${cant}` : `Nothing to run it on yet.${cant}`;
+    const by = plan.brains ? ` Written by ${plan.writing.map(b => esc(b.label)).join(', ')}: ${countOf(plan.items.length, 'prompt')}${testCounts(plan).takes > 1 ? ' a take' : ''}.` : '';
+    return `Runs on ${list.length}: ${list.map(r => esc(r.label)).join(', ')}.${by}${cant}`;
+  };
+  // Who writes the prompt: your own words as they are, or the Brains you tick (one, or several to compare).
+  const writer = plan => {
+    const by = Boolean(plan?.brains);
+    const way = (on, value, words) => `<label class="check-row"><input type="radio" name="writer-${plan.kind}" data-kind="writer" data-id="${value}" ${on ? 'checked' : ''}><span>${words}</span></label>`;
+    return !plan ? '' : `<div class="t-writer" role="radiogroup" aria-label="Who writes the prompt?"><b>Who writes the prompt?</b>${way(!by, 'me', '✍️ My exact words')}${way(by, 'brains', '🧠 Brains, from my idea')}</div>
+      ${by ? `<div class="t-checks t-brains">${checks(plan.brains, 'writer-brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div>` : ''}`;
+  };
   // Left out, said once per reason: "no workflow yet: A, B, C".
   const out = plan => {
     const why = new Map();
@@ -12639,15 +12712,16 @@ function renderTests() {
   box.innerHTML = !m ? '' : [
     card('brains', '🧠 Every Brain, one idea', 'Each Brain writes a prompt from your idea, and every prompt is rendered with the same workflow, settings and seed. See which Brain writes best for this model.',
       `<details class="t-pick"><summary>Brains in the test · ${brains.rows.filter(r => r.on).length} of ${brains.rows.length}</summary><div class="t-checks">${checks(brains.rows, 'brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div></details>`),
-    card('models', `🎨 Every ${kindWord} model, your exact prompt`, `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape, size and seed on Create. It makes no difference whether Use my own prompt is on.`,
-      `<details class="t-pick"><summary>Choose models and workflows · ${models?.items.length ?? 0} in the test</summary><div class="t-checks">${everyTicks || '<p class="hint">No model has a workflow yet. Add one in Models &amp; workflows.</p>'}</div></details><p class="t-runs">${runs(models)}${out(models)}</p>`),
-    card('picked', `☑ The models you choose, your exact prompt`, 'The same test, for the models you tick here. A model with several workflows lists them under its name: tick each one to compare.',
-      `<div class="t-checks">${group('image')}${group('video')}</div><p class="t-runs">${picked.rows.some(r => r.on) ? `${runs(picked)}${out(picked)}` : `Tick the ${kindWord} models to test.`}</p>`),
+    card('models', `🎨 Every ${kindWord} model`, models?.brains ? `Each Brain you tick writes your idea for every ${kindWord} model, the way that model likes it. Each model uses its own workflow, at the shape and size on Create, all on one seed.`
+      : `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape and size on Create, all on one seed. It makes no difference whether Use my own prompt is on.`,
+      `${writer(models)}<details class="t-pick"><summary>Choose models and workflows · ${models?.runs.length ?? 0} in the test</summary><div class="t-checks">${everyTicks || '<p class="hint">No model has a workflow yet. Add one in Models &amp; workflows.</p>'}</div></details><p class="t-runs">${runs(models)}${out(models)}</p>`),
+    card('picked', '☑ The models you choose', 'The same test, for the models you tick here. A model with several workflows lists them under its name: tick each one to compare.',
+      `${writer(picked)}<div class="t-checks">${group('image')}${group('video')}</div><p class="t-runs">${picked.rows.some(r => r.on) ? `${runs(picked)}${out(picked)}` : `Tick the ${kindWord} models to test.`}</p>`),
   ].join('');
   $('#testsNote').textContent = !m ? '' : can ? `Create is on ${m.name}. A test uses what Create shows when you start it.` : chainOn() ? 'A chain is set up on Create, and a chain runs by itself. Clear it in Chains to use a test.' : `${m.name} has no workflow yet, so nothing can be rendered. Add one in Models & workflows.`;
   for (const kind of open) { const d = $(`li[data-test="${kind}"] details`, box); if (d) d.open = true; }
   $$('input[data-some]', box).forEach(i => { i.indeterminate = true; }); // some of its workflows, not all
-  if (focus?.test) (focus.use ? $(`li[data-test="${focus.test}"] .t-use`, box) : $(`li[data-test="${focus.test}"] input[data-id="${CSS.escape(focus.id || '')}"]`, box))?.focus();
+  if (focus?.test) (focus.use ? $(`li[data-test="${focus.test}"] .t-use`, box) : $(`li[data-test="${focus.test}"] input[data-id="${CSS.escape(focus.id || '')}"][data-kind="${focus.kind}"]`, box))?.focus();
 }
 $('#testList').addEventListener('click', e => {
   const use = e.target.closest('.t-use');
@@ -12658,11 +12732,19 @@ $('#testList').addEventListener('click', e => {
   toast(on ? 'No test picked: the main button on Create is back to normal' : `🧪 Picked. On Create, the main button now runs this test`, false, on ? null : { label: 'Go to Create', run: () => showView('create') });
 });
 $('#testList').addEventListener('change', e => {
-  const box = e.target.closest('input[type="checkbox"][data-id]');
+  const box = e.target.closest('input[data-id]');
   if (!box) return;
   const prefs = testPrefs();
   const id = box.dataset.id;
-  if (box.dataset.kind === 'flow' || box.dataset.kind === 'every') {
+  if (box.dataset.kind === 'writer' || box.dataset.kind === 'writer-brain') {
+    const test = box.closest('li').dataset.test;
+    const was = prefs.writers?.[test] || {};
+    let brains = was.brains || [];
+    // The first time, the Brain in the top bar is ticked: one click and it runs.
+    if (box.dataset.kind === 'writer' && id === 'brains' && !brains.some(b => llmById(b))) brains = [brainForOrder(Boolean(state.image))].filter(Boolean);
+    if (box.dataset.kind === 'writer-brain') brains = box.checked ? [...new Set([...brains, id])] : brains.filter(b => b !== id);
+    saveTestPrefs({ writers: { ...prefs.writers, [test]: { on: box.dataset.kind === 'writer' ? id === 'brains' : true, brains } } });
+  } else if (box.dataset.kind === 'flow' || box.dataset.kind === 'every') {
     const test = box.closest('li').dataset.test;
     const modelId = box.dataset.model || id;
     const all = workflowsFor(modelId).map(f => f.id);
@@ -12676,13 +12758,15 @@ $('#testList').addEventListener('change', e => {
 
 // One model's request in a model test, from the request read off the form (for Create's model): the same words,
 // picture and shape; the size nearest the one on Create that this model offers; its own workflow's picture slots.
-function testBody(x, flow, base, name) {
+// brain: the Brain that writes it (null = your words as they are), takes: how many prompts it writes.
+// pics: the pictures on the form (formPictures), video: the motion video on it.
+function testBody(x, flow, base, name, { brain = null, takes = 1, pics = [], video = null } = {}) {
   const aspectRatio = x.aspectRatios.includes(base.aspectRatio) || !x.aspectRatios.length ? base.aspectRatio : ownAspect(x, ratioOf(base.aspectRatio)) ? base.aspectRatio : closestAspect(x, ratioOf(base.aspectRatio) || 1) || x.defaults.aspectRatio;
   const choices = sizeChoices(x, aspectRatio);
   const resolution = x.id === base.modelId || choices.includes(base.resolution) ? base.resolution
     : (isSize(base.resolution) && resolutionFor({ ...x, resolutions: choices }, aspectRatio, base.resolution)) || resolutionFor({ ...x, resolutions: choices }, aspectRatio, x.defaults.resolution) || (choices.includes(x.defaults.resolution) ? x.defaults.resolution : choices[0]) || x.defaults.resolution;
   const slots = !x.noImage && !x.motionVideo ? flow.imageSlots || [] : [];
-  const picture = !x.noImage && (base.imageFile || base.image);
+  const [picture, ...others] = x.noImage ? [] : picturesFor(x, slots, pics);
   return {
     modelId: x.id,
     theme: base.theme,
@@ -12692,13 +12776,12 @@ function testBody(x, flow, base, name) {
     duration: x.kind === 'video' && x.durations.length ? base.duration || x.defaults.duration : '',
     length: base.length,
     temperature: base.temperature,
-    variations: 1,
-    manual: true,
+    ...(brain ? { variations: takes, llmModel: brain, kept: structuredClone(writingNow(brain)), ...(base.look ? { look: base.look } : {}), ...(x.characterSheet && picture && state.sheet.trim() ? { characterSheet: state.sheet } : {}) } : { variations: 1, manual: true }),
     batch: name,
-    ...(picture ? (base.imageFile ? { imageFile: base.imageFile } : { image: base.image }) : {}),
-    ...(picture && base.source ? { source: base.source } : {}),
-    ...(slots.length > 1 ? { images: slots.slice(1).map((sl, i) => base.images?.[i] || null), imageSlots: slots.map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
-    ...(x.motionVideo && base.video ? { video: base.video } : {}),
+    ...(picture ? (picture.file ? { imageFile: picture.file } : { image: picture.dataUrl }) : {}),
+    ...(picture?.source ? { source: picture.source } : {}),
+    ...(slots.length > 1 ? { images: others.map(p => p?.file || null), imageSlots: slots.map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
+    ...(x.motionVideo && video ? { video } : {}),
     ...(x.kind === 'video' && base.line && flow.maps?.audio ? { line: base.line } : {}),
   };
 }
@@ -12706,28 +12789,33 @@ function testBody(x, flow, base, name) {
 // A test as one order in the line: everything it needs is read here, at the click (see takeOrder).
 async function takeTestOrder(kind, coming, folder) {
   const at = Date.now();
+  if (coming) await coming; // (which models and Brains take part depends on the picture)
   const m = currentModel();
   const plan = testPlan(kind);
   showError('');
   if (!plan || !m) return null;
   if (kind === 'brains' && wordForWord(m)) return showError(m.fixedPrompt ? `${m.name} uses its own prompt, so there is nothing for a Brain to write. Pick another model for a Brain test.` : 'A Brain test compares what each Brain writes. Switch off ✍️ Use my own prompt, word for word (under Your idea), then start it again.') || null;
-  if (!plan.items.length) return showError(testHint(plan)) || null;
+  const writes = Boolean(plan.brains);
+  if (!plan.items.length || (writes && state.manual)) return showError(testHint(plan)) || null;
   const flow = state.workflows.find(f => f.id === activeWorkflowId(m.id));
   const fixed = f => f?.seed?.mode === 'fixed';
   const seed = { mode: 'fixed', value: Math.floor(Math.random() * 2 ** 32) };
-  const takes = state.variations;
-  const perTake = state.chain.renders;
-  const perModel = state.manual ? state.manualRenders : state.variations;
-  const setups = kind === 'brains' ? null : new Map(plan.items.map(r => [r.id, renderSetup(r.flow, { count: perModel, ...(fixed(r.flow) ? {} : { seed }) })]));
+  const { takes, each: perTake } = testCounts(plan);
+  const pics = formPictures(), video = videoForRequest();
+  const setups = kind === 'brains' ? null : new Map(plan.items.map(r => [r.id, renderSetup(r.flow, { count: perTake, ...(fixed(r.flow) ? {} : { seed }) })]));
   const setup = kind === 'brains' ? renderSetup(flow, { count: perTake, ...(fixed(flow) ? {} : { seed }) }) : null;
-  const base = await formRequest({ exact: kind !== 'brains', anyBrain: true, coming });
+  const base = await formRequest({ exact: kind !== 'brains' && !writes, write: writes, anyBrain: true });
   if (!base) return null;
+  // (The request waited for pictures that were still being stored: their names now.)
+  if (pics[0] && base.imageFile) pics[0].file = base.imageFile;
+  base.images?.forEach((file, i) => { if (pics[i + 1] && file) pics[i + 1].file = file; });
+  if (kind !== 'brains' && pics.length > 1 && pics[0]?.dataUrl && !pics[0].file) pics[0].file = (await api('/api/images', { method: 'POST', body: { image: pics[0].dataUrl } })).file;
   const items = kind === 'brains'
     ? plan.items.map(r => ({ label: r.label, model: m, body: { ...base, variations: takes, llmModel: r.id, batch: plan.name }, render: setup }))
-    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name), render: setups.get(r.id) }));
+    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name, { brain: r.brain, takes, pics, video }), render: setups.get(r.id) }));
   let finish;
   const done = new Promise(r => { finish = r; });
-  return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.word, items }, folder, done, finish };
+  return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.writing?.length > 1 ? 'prompt' : plan.word, size: testSize(plan), items }, folder, done, finish };
 }
 
 // Runs a test: each Brain or model in turn, its prompt written (or kept, word for word) and rendered before the next
@@ -12761,7 +12849,7 @@ async function runTest(order) {
   const made = `${run.allDone} ${outputWord(run.allDone, test.items[0]?.model.kind)}`;
   if (run.stopped) toast(`■ Test stopped. ${made} finished, and they're kept${lineNote()}`);
   else if (ok && run.fails.length) showError(`🧪 ${test.name}: ${run.fails.length} of ${test.items.length} didn't finish. ${run.fails.join(' · ')}`);
-  else if (ok && run.allDone) toast(`🧪 ${test.name} done: ${made} from ${test.items.length} ${test.word}${test.items.length === 1 ? '' : 's'}. Compare them in Your renders`);
+  else if (ok && run.allDone) toast(`🧪 ${test.name} done: ${made} from ${test.size}. Compare them in Your renders`);
   return ok && !run.fails.length;
 }
 async function renderTestTakes(run, setup, entry) {
@@ -13777,7 +13865,7 @@ function updateGenerateLabel() {
   $('#outcomeHint').classList.toggle('live', cooking);
   if (cooking) $('#outcomeHint').innerHTML = `<span class="live-spark" aria-hidden="true">✦</span> ${esc(status)}`;
   $('#genLabel').textContent = cooking ? 'Line up another' : status
-    || (chained ? 'Run all steps' : plan ? `Test ${plan.items.length} ${plan.word}${plan.items.length === 1 ? '' : 's'}` : list.length ? `Make ${list.reduce((n, b) => n + b.count, 0)} ${media}s` : action);
+    || (chained ? 'Run all steps' : plan ? `Test ${testSize(plan)}` : list.length ? `Make ${list.reduce((n, b) => n + b.count, 0)} ${media}s` : action);
   const idea = model?.fixedPrompt ? 'Model’s own prompt' : $('#theme').value.trim() || (state.image ? 'From your picture' : state.video ? 'From your video' : '');
   $('#galleryIdea').textContent = idea ? `${$('#genLabel').textContent} · ${cut(idea, 120)}` : 'Add an idea on Create';
   $('#galleryCreate').textContent = cooking ? '＋ Line up another' : '✦ Create';

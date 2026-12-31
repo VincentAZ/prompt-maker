@@ -314,7 +314,8 @@
           <div class="generate-bar">
             <div class="review-row">
               <label class="review-choice" id="reviewChoice"><input type="checkbox" id="reviewFirst" checked> Review prompt first</label>
-              <label class="into-folder" title="The folder that is open in your Library" hidden>New work goes into <select id="intoFolder" aria-label="Library folder for new pictures and videos"></select></label>
+              <label class="into-folder" title="New pictures and videos go into this Library folder" hidden>Save in <select id="intoFolder" aria-label="Library folder for new pictures and videos"></select></label>
+              <div id="intoNew" class="into-folder" role="group" aria-label="New folder" hidden><label>New folder <input id="intoName" maxlength="60" autocomplete="off" placeholder="Folder name"></label><button type="button" class="btn small primary" id="intoSave">Save</button><button type="button" class="btn small" id="intoCancel">Cancel</button></div>
               <p id="outcomeHint" class="outcome-hint"></p>
             </div>
             <div class="gen-note">

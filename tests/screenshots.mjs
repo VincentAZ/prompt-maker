@@ -404,7 +404,7 @@ const steps = {
     await open(`${DEMO}/#batches`);
     await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`);
     await sleep(800);
-    await js(`document.querySelector('#testList li[data-test="models"] details').open = true; [...document.querySelectorAll('#testList li[data-test="models"] .t-flows input:not(:checked)')].slice(0, 1).forEach(i => i.click()); document.querySelector('.tests-card').scrollIntoView({ block: 'start' }); 1`);
+    await js(`document.querySelector('#testList li[data-test="models"] details').open = true; document.querySelector('#testList li[data-test="models"] input[data-kind="writer"][data-id="brains"]').click(); [...document.querySelectorAll('#testList li[data-test="models"] .t-flows input:not(:checked)')].slice(0, 1).forEach(i => i.click()); document.querySelector('.tests-card').scrollIntoView({ block: 'start' }); 1`);
     await sleep(500);
     if (await js(`document.querySelectorAll('#testList li').length`) !== 3) throw new Error('Expected the three ready-made tests.');
     await shot('batch-tests');
@@ -527,6 +527,25 @@ const steps = {
       for (let i = 0; i < 300 && !(await js(`/pass 2 of 3/.test(document.querySelector('#wipeBarNow')?.textContent || '')`)); i++) await sleep(100);
       await shot('wipe-progress');
     } finally { await configure({ dodWipe, dodPasses }); }
+  },
+  // The Library's folders, each with its newest picture. Needs a demo with sample pictures (docs/renders), no prompts.
+  async ['library-folders']() {
+    const post = (url, body) => fetch(DEMO + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const ids = (await (await fetch(`${DEMO}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).map(r => r.id)));
+    if (ids.length < 12) throw new Error('Expected a demo with at least 12 sample pictures.');
+    const made = [];
+    for (const [name, from, to] of [['Perfume ad', 0, 5], ['Short film', 5, 9]]) {
+      const f = await post('/api/library-folders', { name }); made.push(f);
+      await post('/api/library-folders/move', { renderIds: ids.slice(from, to), folderId: f.id });
+    }
+    try {
+      await open(`${DEMO}/#gallery`);
+      await sleep(1200);
+      if (await js(`document.querySelectorAll('.folder-chip .folder-face img').length`) !== 2) throw new Error('Expected a cover on both folders.');
+      await shot('library-folders', 900);
+    } finally {
+      for (const f of made) await fetch(`${DEMO}/api/library-folders/${f.id}`, { method: 'DELETE' });
+    }
   },
   // The bottom of Create, with a folder chosen for new pictures.
   async ['into-folder']() {

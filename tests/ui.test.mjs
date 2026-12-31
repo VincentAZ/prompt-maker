@@ -4135,7 +4135,7 @@ esac
     await click('#againBody .rb-go');
     await waitFor(`(async () => Object.values((await (await fetch('/api/library-folders')).json()).items).filter(f => f === ${q(folder.id)}).length === 2)()`, 'the new render is in the folder too', 20000);
     // ...and on the page as well, without a reload: its folder counts two, and holds both.
-    await waitFor(`document.querySelector('#reelFolders [data-folder="${folder.id}"]')?.textContent.includes('(2)')`, 'the folder shows both at once');
+    await waitFor(`document.querySelector('#reelFolders [data-folder="${folder.id}"]')?.textContent.includes('2 items')`, 'the folder shows both at once');
     await click(`#reelFolders [data-folder="${folder.id}"]`);
     await waitFor('document.querySelectorAll("#reelGrid .reel-cell").length === 2', 'both in the open folder');
     await click('#reelFolders [data-folder="all"]');
@@ -5941,6 +5941,56 @@ esac
     await genDone();
     eq(comfy.prompts.length - before, 2, 'one picture per workflow');
     eq((await history()).slice(0, 2).map(e => e.variations[0].renders?.[0]?.workflowId).sort().join('|'), [...second.slice(0, 2)].sort().join('|'), 'each with its own workflow');
+    // The same models, written by a Brain, then by two.
+    await click('.tabs [data-view="batches"]');
+    const by = '#testList li[data-test="picked"] input[data-kind="writer"]';
+    assert(await js(`document.querySelector('${by}[data-id="me"]').checked`), 'your exact words, unless you choose otherwise');
+    await click(`${by}[data-id="brains"]`);
+    const writes = id => `#testList li[data-test="picked"] input[data-kind="writer-brain"][data-id="${id}"]`;
+    await waitFor(`document.querySelector('${writes('mock/vision-8b')}')?.checked`, 'the Brain in the top bar is ticked to start with');
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('Written by')`, 'the card says who writes');
+    const theme = 'a green kite over the harbor';
+    await click('.tabs [data-view="create"]');
+    await type('#theme', theme);
+    eq(await text('#genLabel'), 'Test 2 workflows', 'one Brain: the button counts what it writes for');
+    assert(!(await visible('#manualTestHint')), 'nothing about sending your exact words');
+    before = comfy.prompts.length;
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    sent = comfy.prompts.slice(before);
+    eq(sent.length, 2, 'one picture for each');
+    assert(sent.every(p => p.prompt['6'].inputs.text !== theme && p.prompt['6'].inputs.text), 'with the prompt the Brain wrote');
+    eq(new Set(sent.map(p => p.prompt['3'].inputs.seed)).size, 1, 'on one seed');
+    made = (await history()).slice(0, 2);
+    eq(made.map(e => `${e.theme}|${e.llmModel}|${Boolean(e.manual)}|${e.batch}`).join(), Array(2).fill(`${theme}|mock/vision-8b|false|Model test`).join(), 'from your idea, by that Brain');
+    await click('.tabs [data-view="batches"]');
+    await click(writes('mock/text-only'));
+    await waitFor(`document.querySelector('#testList li[data-test="picked"] .t-runs').textContent.includes('4 prompts')`, 'two Brains, two workflows');
+    await shot('ready-made-tests-written-by-brains');
+    await click('.tabs [data-view="create"]');
+    eq(await text('#genLabel'), 'Test 2 workflows × 2 Brains', 'the button says both');
+    before = comfy.prompts.length;
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    sent = comfy.prompts.slice(before);
+    eq(sent.length, 4, 'every Brain for every workflow');
+    eq(new Set(sent.map(p => p.prompt['3'].inputs.seed)).size, 1, 'still one seed');
+    eq((await history()).slice(0, 4).map(e => `${e.llmModel} ${e.variations[0].renders?.[0]?.workflowId}`).sort().join('|'),
+      ['mock/text-only', 'mock/vision-8b'].flatMap(b => second.slice(0, 2).map(w => `${b} ${w}`)).sort().join('|'), 'each pair once');
+    // Your own prompt on: it says what to do, and sends nothing.
+    before = comfy.prompts.length;
+    await click('.manual-row .switch');
+    await click('#generateBtn');
+    assert((await text('#stageError')).includes('switch off'), 'your own prompt and Brains writing don\'t go together');
+    eq(comfy.prompts.length, before, 'nothing was sent');
+    await click('.manual-row .switch');
+    await reloadPage();
+    await click('.tabs [data-view="batches"]');
+    assert(await js(`document.querySelector('${writes('mock/text-only')}').checked`), 'the choice is remembered');
+    await click(`${by}[data-id="me"]`);
+    await waitFor(`!document.querySelector('${writes('mock/text-only')}')`, 'back to your exact words');
     // The card for every model has the same ticks, with one for the whole model.
     await click('.tabs [data-view="batches"]');
     await click('#testList li[data-test="models"] summary');
@@ -9911,9 +9961,13 @@ esac
     await click('[data-folder="all"]'); await click('#reelSelect');
     await click(`#reelGrid [data-file="${names[1]}.png"] .rtile`); await click(`#reelGrid [data-file="${names[2]}.png"] .rtile`);
     await drag(names[1], chip); await waitFor(`${inFolder(names[1])} && ${inFolder(names[2])}`, 'picked pictures dragged');
+    assert(await js('!document.querySelector("#reelGrid .picked")') && (await text('#toast')).includes('Open folder'), 'nothing stays selected, and the folder is one click away');
+    await click('#reelSelect');
+    await click(`#reelGrid [data-file="${names[1]}.png"] .rtile`); await click(`#reelGrid [data-file="${names[2]}.png"] .rtile`);
     await js(`(() => { const m=document.querySelector('#reelSelMove'); m.value='none'; m.dispatchEvent(new Event('change')); })()`);
     await waitFor(`(async () => !(await (await fetch('/api/library-folders')).json()).items[${q(names[1])}])()`, 'move menu');
     await click('#toast .toast-act'); await waitFor(inFolder(names[1]), 'move undone');
+    await click('#reelSelect'); await click(`#reelGrid [data-file="${names[1]}.png"] .rtile`);
     // Every button of the selection bar is inside the bar, in the window (the Move menu once took a row of its own
     // and pushed the rest under the window's edge).
     assert(await js(`(() => { const bar = document.querySelector('#reelSel').getBoundingClientRect(); return [...document.querySelectorAll('#reelSel > :not([hidden])')].every(el => { const r = el.getBoundingClientRect(); return r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1 && r.bottom <= innerHeight; }); })()`), 'the whole selection bar is on screen');
@@ -11720,13 +11774,28 @@ esac
     for (const id of ['11', '12', '13']) delete flowFile[id];
     const ready = await send('/api/workflows/prepare', 'POST', { json: flowFile });
     const flow = await send('/api/workflows', 'POST', { modelId: 'krea2-raw', name: 'Mock folders', prompt: ready.prompt, mapping: ready.mapping });
-    const film = await send('/api/library-folders', 'POST', { name: 'Film' }), shop = await send('/api/library-folders', 'POST', { name: 'Shop' });
+    const into = id => js(`(() => { const s = document.querySelector('#intoFolder'); s.value = ${q('ID')}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`.replace('"ID"', JSON.stringify(id)));
     await cdp.send('Page.navigate', { url: 'about:blank' });
     await sleep(200);
     await goto(`${APP}/#create`);
     await waitFor('document.querySelector("#intoFolder").offsetWidth > 0', 'Create says where they go');
     eq(await value('#intoFolder'), '', 'in no folder yet');
-    const into = id => js(`(() => { const s = document.querySelector('#intoFolder'); s.value = ${q('ID')}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`.replace('"ID"', JSON.stringify(id)));
+    // A folder made right there: new work goes into it at once.
+    const asked = (await (await fetch(APP + '/api/history')).json()).length;
+    await into('new');
+    await waitFor('document.activeElement?.id === "intoName"', 'the name box is ready to type in');
+    await press('Escape');
+    assert(!(await visible('#intoNew')) && await visible('#intoFolder'), 'Esc: no folder after all');
+    await into('new');
+    await type('#intoName', 'Film');
+    await shot('new-folder-on-create');
+    await press('Enter');
+    await toastText('New work goes into Film');
+    const film = (await (await fetch(APP + '/api/library-folders')).json()).folders.find(f => f.name === 'Film');
+    eq(await value('#intoFolder'), film.id, 'it is the one chosen');
+    eq((await (await fetch(APP + '/api/history')).json()).length, asked, 'Enter saved the name and started nothing');
+    const shop = await send('/api/library-folders', 'POST', { name: 'Shop' });
+    await reloadPage();
     await into(film.id);
     await click('.model-card[data-id="krea2-raw"]');
     await js(`(() => { const s = document.querySelector('#wfpSelect'); s.value = ${q(flow.id)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);

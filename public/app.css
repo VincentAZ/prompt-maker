@@ -2071,6 +2071,7 @@ b + small .ld-link, small .ld-link { color: var(--ice); }
 /* 📁 Move to… is a menu among the buttons: as wide as its words, not a row of its own. */
 .pick-bar .pick-move { width: auto; max-width: 190px; flex: 0 0 auto; padding: 4px 28px 4px 10px; border-radius: 999px; font-size: 12.5px; }
 .reel-grid.selecting .reel-cell::before { content: ''; pointer-events: none; position: absolute; z-index: 2; top: 8px; left: 8px; width: 22px; height: 22px; border: 2px solid var(--on-media); background: color-mix(in srgb, var(--black) 60%, transparent); border-radius: 5px; }
+.reel-grid.selecting .reel-cell.picked::after { display: none; } /* (the box below has the tick) */
 .reel-grid.selecting .reel-cell.picked::before { content: '✓'; background: var(--hot); color: var(--ink); display: grid; place-items: center; font-weight: 800; }
 .reel-grid.selecting .rate-slot, .reel-grid.selecting .rt-hide { display: none; }
 .reel-grid.selecting .rtile { cursor: pointer; }

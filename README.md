@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.118.0 — Folders you can see, and Brains in the model tests.** A **folder** now shows its newest picture, its name and how much is in it, in the **Library** and beside your renders on **Create**. Drag pictures onto it, then click **📁 Open folder** to see them there; or make one from **Save in** on Create. [See the folders](docs/screenshots/library-folders.jpg). In **Batches → Ready-made tests**, choose **who writes the prompt**: your exact words, one Brain for all the models you tick, or several Brains to compare on every one of them. [How the tests work](docs/guide.md#ready-made-tests).
+
 **1.117.0 — Your sketches, poses, 3D scenes and films don't get lost.** Deleted one, or liked it better an hour ago? **🕘 Earlier versions** brings it back, for 30 days. **Undo** goes on after a reload, a change that couldn't be saved is still there the next time, and two open windows keep each other's work. The **Video editor** now keeps the films you are working on, and **✂ Edit this film** in the Library opens a finished one again with its clips and trims. Restart Prompt Maker once after updating. [How it works](docs/guide.md#bring-back-a-sketch-pose-scene-or-film).
 
 **1.116.0 — A folder is now a project.** Open a folder in your Library and everything you make from then on goes into it. Create shows which one, above the button, and you can change it there. Restart Prompt Maker once after updating. [How it works](docs/guide.md#5-your-renders-and-the-library).
