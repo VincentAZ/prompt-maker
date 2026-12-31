@@ -2688,6 +2688,8 @@ async function route(req, res) {
     const file = store.videoPath(match[1]);
     return sendJson(res, 200, { exists: Boolean(file) && (await fs.access(file).then(() => true, () => false)) });
   }
+  if (p === '/api/sketches' && m === 'GET') return sendJson(res, 200, await store.getSketches());
+  if (p === '/api/sketches' && m === 'PUT') return sendJson(res, 200, await store.saveSketches(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);
     return sendJson(res, 200, { file: await store.saveImage(body.image) });

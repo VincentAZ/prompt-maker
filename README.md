@@ -47,6 +47,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 ## What you get
 
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
+- **[Sketch](docs/guide.md#sketch) the layout.** Draw, drag shapes onto the paper and label them to show what goes where. Use the sketch as a reference on Create or download it as a PNG.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.

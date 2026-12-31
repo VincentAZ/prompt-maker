@@ -9848,6 +9848,152 @@ esac
     await choose('#llmSelect', 'mock/vision-8b');
   });
 
+  await test('Sketch tab draws, saves and sends the same bounded PNG to Create and another picture slot', async () => {
+    const before = problems.length;
+    const post = (url, body) => fetch(APP + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const prep = await post('/api/workflows/prepare', { json: JSON.parse(await fs.readFile(twoPicFile, 'utf8')), name: 'Sketch inputs' });
+    const flow = await post('/api/workflows', { ...prep, modelId: 'krea2-raw' });
+    assert(flow.id, 'two picture slots ready');
+    await goto(`${APP}/#create`);
+    await click('.model-card[data-id="krea2-raw"]');
+    await waitFor(`document.querySelector('#wfpSelect option[value="${flow.id}"]')`, 'workflow loaded');
+    await choose('#wfpSelect', flow.id);
+    await waitFor('document.querySelector("#extraSlots .xslot")', 'extra slot ready');
+    const open = async () => {
+      await click('.tabs [data-view="sketch"]');
+      await waitFor('document.querySelector("#skCanvas").offsetWidth', 'paper ready');
+    };
+    const saved = async () => {
+      await waitFor('document.querySelector("#skStatus").textContent === "Saved"', 'sketch saved');
+      const book = await fetch(APP + '/api/sketches').then(r => r.json());
+      return book.pages[book.current].items;
+    };
+    const paper = (x, y) => js(`(() => {
+      const c = document.querySelector('#skCanvas'), r = c.getBoundingClientRect();
+      return { x: r.left + r.width * ${x} / c.width, y: r.top + r.height * ${y} / c.height };
+    })()`);
+    const drag = async (from, to) => {
+      for (const [type, pos] of [['mousePressed', from], ['mouseMoved', to], ['mouseReleased', to]]) {
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+      }
+      await sleep(50);
+    };
+    await open();
+    await choose('#skFrame', 'landscape');
+    await click('#view-sketch [data-fill="true"]');
+    const start = await locate('#view-sketch [data-tool="rectangle"]');
+    await drag(start, await paper(300, 240));
+    let marks = await saved();
+    eq(marks.length, 1, 'drag makes just one rectangle');
+    eq(marks[0].kind, 'rectangle', 'shape dropped');
+    await drag(await paper(300, 240), await paper(400, 300));
+    await drag(await paper(520, 382), await paper(610, 440));
+    marks = await saved();
+    assert(marks[0].w > 315 && marks[0].x > 270, 'moved and stretched the rectangle');
+    await click('#skEdit');
+    await type('#skWords', 'Window');
+    await click('#skOK');
+    eq((await saved())[0].label, 'Window', 'label attached');
+    await click('#view-sketch [data-tool="pen"]');
+    await drag(await paper(220, 610), await paper(810, 610));
+    await click('#view-sketch [data-tool="text"]');
+    await drag(await paper(780, 145), await paper(780, 145));
+    await type('#skWords', 'Sky');
+    await press('Enter');
+    eq((await saved()).map(m => m.kind).join(), 'rectangle,pen,text', 'freehand and text');
+    await click('#view-sketch [data-tool="arrow"]');
+    await press('ArrowUp');
+    assert((await saved()).at(-1).y < 384, 'click to place and keyboard to move');
+    await press('Delete');
+    eq((await saved()).length, 3, 'keyboard delete');
+    await click('#skUndo');
+    eq((await saved()).length, 4, 'undo');
+    await click('#skRedo');
+    await click('#skCopy');
+    await click('#skClear');
+    await click('#skCancel');
+    eq((await saved()).length, 3, 'cancel keeps the drawing');
+    await click('#skClear');
+    await click('#skOK');
+    eq((await saved()).length, 0, 'clear the copy');
+    await click('#skRemove');
+    await click('#skOK');
+    eq((await saved()).length, 3, 'original intact');
+    await restartApp();
+    await goto(`${APP}/#sketch`);
+    await waitFor('document.querySelector("#skCanvas").offsetWidth', 'drawing restored');
+    eq(await value('#skFrame'), 'landscape', 'frame survived restart');
+    assert(await visible('#skSlot'), 'slots follow the workflow loaded after Sketch');
+    eq(await value('#skSlot'), '0', 'first picture by default');
+    const downloads = path.join(tmp, 'sketch-download');
+    await fs.mkdir(downloads);
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    try {
+      await click('#skDownload');
+      for (let i = 0; i < 60 && !(await fileExists(path.join(downloads, 'sketch-1.png'))); i++) await sleep(50);
+    } finally { await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }); }
+    await click('#skUse');
+    await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth === 1024', 'Create has the sketch');
+    assert(await visible('#imagePreview'), 'picture is visible on Create');
+    const src = await js('document.querySelector("#imagePreview").src');
+    assert(src.endsWith('.png'), 'stored as PNG');
+    const downloaded = await fs.readFile(path.join(downloads, 'sketch-1.png'));
+    assert(downloaded.equals(Buffer.from(await (await fetch(src)).arrayBuffer())), 'Download and Create have identical bytes');
+    const png = await js(`(async () => {
+      const bitmap = await createImageBitmap(await (await fetch(${q(src)})).blob());
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].join();
+      return [bitmap.width, bitmap.height, pixel(0, 0), pixel(315, 260), pixel(440, 610)];
+    })()`);
+    eq(png.join(), '1024,768,255,255,255,255,32,39,49,255,32,39,49,255', 'PNG size, white corner, filled rectangle and pen stroke');
+    await choose('#wfpSelect', flow.id);
+    await open();
+    assert(await visible('#skSlot'), 'slot chooser for multiple inputs');
+    await choose('#skSlot', '1');
+    await click('#view-sketch [data-tool="ellipse"]');
+    await click('#skUse');
+    await waitFor('document.querySelector("#view-create.active #extraSlots img")?.naturalWidth === 1024', 'extra slot received the sketch');
+    eq(await js('document.querySelector("#imagePreview").src'), src, 'first picture kept');
+    assert(await js('document.querySelector("#extraSlots img").src !== document.querySelector("#imagePreview").src'), 'second picture is different');
+    await viewport(390, 844, true);
+    await open();
+    assert(await js('document.documentElement.scrollWidth <= innerWidth && document.querySelector("#skCanvas").offsetWidth >= 240'), 'paper fits a phone');
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await click('#skNew');
+      await choose('#skFrame', 'portrait');
+      await locate('#skCanvas');
+      const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', await paper(100, 200));
+      await touch('touchMove', await paper(400, 500));
+      await touch('touchEnd');
+      await waitFor('!document.querySelector("#skUse").disabled', 'finger stroke');
+      eq((await saved())[0].kind, 'pen', 'touch draws on the paper');
+      await click('#view-sketch [data-tool="select"]');
+      await press(']');
+      await press('Delete');
+      eq((await saved()).length, 0, 'a stroke can be selected and deleted');
+      await js('document.querySelector("#skCanvas").scrollIntoView({ block: "start" })');
+      const triangle = await js(`(() => {
+        const r = document.querySelector('#view-sketch [data-tool="triangle"]').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      await touch('touchStart', triangle);
+      await touch('touchMove', await paper(30, 700));
+      await touch('touchEnd');
+      await waitFor('!document.querySelector("#skUse").disabled', 'touch drop');
+      const [mark] = await saved();
+      assert(mark.kind === 'triangle' && mark.x < 0, 'touch can place a shape across the paper edge');
+      await click('#skPages button:first-child');
+      eq((await saved()).length, 4, 'open the earlier drawing from its thumbnail');
+    } finally {
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await viewport(1440, 900);
+    }
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
+
   await test('no console errors', async () => {
     assert(!problems.length, `console problems:\n      ${problems.join('\n      ')}`);
   });
