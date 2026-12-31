@@ -468,6 +468,24 @@ Scenes are saved automatically: choose one from **Scene**, change its name in th
 
 **What to expect.** The 3D scene picture is a rough guide, like a sketch. In test renders of **Café table**, MOSS Image Pose on **MOSS SFT 8-bit** kept both people, the table and the room, and made them real; **MOSS Base** with a low **CFG** left one of them with a mannequin's head. The same two people sent with **Only the poses** came out sharper on MOSS SFT, MOSS Base and Dirty-Moss V2, and the mannequin's head was gone. The room is then not copied, so describe it in **Your idea**.
 
+
+### Change the pose, sketch or scene of a finished picture
+
+<img src="screenshots/change-pose.png" alt="Pose, opened from a finished picture: a small copy of that picture, Back to the picture, and Make the new picture" width="900">
+
+You like a picture, but the arm should be up. A picture made from **Pose**, **Sketch** or **3D scene** remembers the page it was drawn from, so you can change just that:
+
+1. Open the picture in your **Library** and choose **Change the pose** (or **Change the sketch**, **Change the scene**). If it was made from several pictures, the buttons say which one.
+2. The page opens with a copy, exactly as it was in that picture. Your own poses, sketches and scenes stay as they are.
+3. Change what you like, then choose **Make the new picture**. It uses the same words, model settings, size and seed, so what differs is what you changed. (If you gave the page another shape, the picture gets that shape too.)
+4. When it is ready, the old and the new picture show side by side. The old one stays, and the new one joins the same Library folder.
+
+**The words.** What the old pose added to your words is replaced by the words of the new one (untick **Add these words to Your idea** under the picture in Pose to leave them out). If a Brain rewrote them, open **The words** and change what no longer fits; in Pose, **＋ Add what the new pose looks like** writes the new pose there for you. No Brain is asked. **← Back to the picture** leaves without making anything, and so does going to another page: what you changed stays in Pose, Sketch or 3D scene.
+
+**On Create** the same buttons are on the pictures in **Add an image**. There the page opens as usual, and **Use on Create** puts the changed one in its place.
+
+Pictures made before version 1.115.0 don't have the button: what they were drawn from wasn't kept with them. Nor does a picture whose workflow takes words only: it would come out the same. A picture keeps its own copy of the page, with the photos in the sketch and the 3D models in the scene, so deleting a pose, sketch or scene does not take it away from pictures made with it. Delete those pictures too to remove it completely.
+
 ### Voices
 
 <img src="screenshots/voices.png" alt="The Voices page: describe a voice, hear it, and type a line in a large text box; saved voice storage paths are explained" width="900">
@@ -770,6 +788,7 @@ Click any result to open the **lightbox**, where you can:
 - watch a video with sound: it plays at the volume you left the last one at (or muted, if you muted it), so you set it once. In ⇆ Compare only the one on the right is heard,
 - **⇆ Compare** it with another: it stays on the left while **← →** browse the others on the right, each with its own stars. **Pin on the left** moves the one on the right to the left, so you can work through a set and end with the best. **✕ Stop comparing** goes back to one at a time,
 - **download** the file,
+- **change the pose, sketch or scene** it was made from, and make it again with the same words and settings (see [Change the pose, sketch or scene of a finished picture](#change-the-pose-sketch-or-scene-of-a-finished-picture)),
 - **render again** with a new seed. For a picture whose take isn't open on Create, **🎨 Render again…** opens the box described above for that one picture, so you can change its settings first,
 - **🎬 Animate this** (see below), or **🖼️ use it as the input image** for your next prompt,
 - or delete it.
@@ -1278,10 +1297,11 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── settings.json   # your settings, including your master instructions
 ├── history.json    # every generation, its versions and its renders (each .json keeps a .bak copy from before its last save)
 ├── sketches.json   # editable sketches, their labels and the last sketch you opened
-├── sketch-pictures/  # pictures you brought into a sketch (removed when no sketch uses them)
-├── scene-models/  # 3D models you brought into a 3D scene (removed when no scene uses them)
+├── sketch-pictures/  # pictures you brought into a sketch (removed when no sketch, and no picture made from one, uses them)
+├── scene-models/  # 3D models you brought into a 3D scene (removed when no scene, and no picture made from one, uses them)
 ├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video
+├── image-sources/  # the pose, sketch or 3D scene behind a picture you sent to Create (goes when the picture goes)
 ├── videos/         # motion videos for character animation (deduplicated), and browser previews of H.265 ones
 ├── renders/        # images and videos rendered with ComfyUI (move one out and it leaves the app; put it back and it returns)
 ├── workflows/      # ComfyUI workflows you've attached, with their setup
@@ -1309,8 +1329,8 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 
 - **The app folder is read-only to the app.** The only playbooks in it are the built-ins in `playbooks/`.
 - **Back up the data folder** to keep everything.
-- **Pose** keeps up to 100 poses. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`. **Delete everything** clears the poses and those PNGs.
-- **Sketch** keeps up to 100 drawings with up to 2,000 marks each, within the shared storage limit of about 4 MB. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`. **Delete everything** clears the drawings and those PNGs. Files you downloaded outside the data folder stay where you put them.
+- **Pose** keeps up to 100 poses. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`, and a copy of the pose in `image-sources/`. **Delete everything** clears all of it.
+- **Sketch** keeps up to 100 drawings with up to 2,000 marks each, within the shared storage limit of about 4 MB. Each save replaces the previous copy. **Use on Create** saves a separate PNG in `images/`, and a copy of the sketch in `image-sources/`. **Delete everything** clears all of it. Files you downloaded outside the data folder stay where you put them.
 - **A damaged file doesn't stop the app.** If a file can't be read (a power cut at the wrong moment, a full disk), Prompt Maker uses the copy from before its last save (`.bak`), so at most your last change is lost. The damaged file is kept next to it as `….damaged-…`, and nothing is tidied away while a damaged Saved prompts is set aside.
 - **Upgrading from an older version?** Older versions kept data in `./data` inside the app folder. It moves to the data folder automatically the first time you start the new version; if the data folder already has a Saved prompts, the old one is added to it.
 

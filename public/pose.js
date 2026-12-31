@@ -3,6 +3,7 @@
 // drawn on a second canvas on top, and is never sent.
 import { FRAMES, FRAME_NAMES, HANDS, MOST_PEOPLE, PARTS, PAN, PART_ORDER, PLACE, PRESETS, SEAT, ZOOM, addPerson, anyoneShown, camera, cutOff, depthAt, drag, fitted, gripOf, held, inRoom, inWords, limbsSeen, lookFrom, marksOf, mirrored, moved, moves, newPose, onPicture, pageFromPhoto, paint, PINS, pinned, pivotOf, putter, ringsOf, setSlider, sliderValue, solve, startFrom, swing, swings, towards, turnedBy, unputter, upgraded, withPerson, zoomOf, zoomedAt, zoomedTo } from './pose-figure.js';
 import { leftBehind, prepared, readPhoto, takesPhotos } from './from-photo.js';
+import { changeLine, openedIn } from './change-page.js';
 import { answer, inspector } from './inspector.js';
 import { zoomBar } from './zoom-bar.js';
 
@@ -115,6 +116,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   const canvas = $('#poCanvas');
   const status = $('#poStatus');
   const useButton = $('#poUse');
+  const changing = changeLine(root, useButton, () => inWords(page()));
   let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
   let who = 0, picked = null, sliding = false, hover = null, gesture = null, shown = null, oldServer = false;
   const undo = [], redo = [];
@@ -586,7 +588,12 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (empty()) return;
     sending = useButton.disabled = true;
     draw(page());
-    try { await use(canvas.toDataURL(), canvas.width / canvas.height, $('#poSay').checked ? inWords(page()) : ''); }
+    const words = $('#poSay').checked ? inWords(page()) : '';
+    const source = { kind: 'pose', page: page(), ...(words && { words }) };
+    try {
+      if (changing.make) await changing.make(canvas.toDataURL(), source, canvas.width / canvas.height);
+      else await use(canvas.toDataURL(), canvas.width / canvas.height, source);
+    }
     catch (err) { toast(err.message, true); }
     finally { sending = false; if (pages) refresh(); }
   };
@@ -773,7 +780,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (dialog.open || !pages) return;
     const key = e.key.toLowerCase();
     if (gesture) { if (key === 'escape') { e.preventDefault(); giveUp(); } return; } // a drag is taken back
-    if (e.target.matches('input:not([type=range], [type=checkbox])')) return; // typing: Ctrl+Z is the box's own
+    if (e.target.matches('textarea, input:not([type=range], [type=checkbox])')) return; // typing: Ctrl+Z is the box's own
     if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y')) {
       e.preventDefault();
       if (key === 'y' || e.shiftKey) history(redo, undo);
@@ -803,5 +810,15 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     } else return;
     e.preventDefault();
   };
-  return { open };
+  // A copy of the pose behind a picture, to change it.
+  async function openPage(made, { change = null, still = () => true } = {}) {
+    await open();
+    for (let i = 0; loading && i < 200; i++) await new Promise(r => setTimeout(r, 50));
+    if (!pages) throw new Error('Couldn’t open your poses. Open Pose and try again.');
+    if (!still()) return;
+    const index = openedIn(pages, upgraded(made), 100, 'poses');
+    if (index !== current) switchPage(index);
+    changing.start(change);
+  }
+  return { open, openPage, leave: changing.end };
 }

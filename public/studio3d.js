@@ -1,4 +1,5 @@
 import { sceneModels, readModel } from './studio3d-import.js';
+import { changeLine, openedIn, whenSaved } from './change-page.js';
 import { leftBehind, prepared, readPhoto, takesPhotos } from './from-photo.js';
 import { sceneFromPhoto } from './studio3d-photo.js';
 import { inspector, answer } from './inspector.js';
@@ -178,6 +179,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   const chosen = () => leaves().map(id => tree.rows.get(id).item);
   const picked = () => chosen()[0];
   const first = () => hierarchy(page().items).roots.filter(r => r.available.length).slice(0, 1).map(r => r.item.id);
+  const changing = changeLine(root, $('#scUse'));
   const usable = row => row && !row.hidden && !row.locked;
   function toggle(id) {
     if (selected.includes(id)) return selected.filter(k => k !== id);
@@ -1099,10 +1101,30 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     sending = true;
     ready();
     const kind = $('#scKindOut').value;
-    try { await use(view.picture(kind), canvas.width / canvas.height, kind); }
+    const which = book.current, make = changing.make; // (what was on screen when the button was pressed)
+    await whenSaved(() => saving || cameraTimer);
+    if (book.current !== which) { sending = false; ready(); return toast('The scene changed before the picture was ready. Try again.', true); }
+    const source = { kind: 'scene', page: structuredClone(page()), as: kind === 'pose' ? 'pose' : 'picture' };
+    try {
+      if (make) await make(view.picture(kind), source, canvas.width / canvas.height);
+      else await use(view.picture(kind), canvas.width / canvas.height, kind, source);
+    }
     catch (err) { toast(err.message, true); }
     finally { sending = false; ready(); }
   };
   ready();
-  return { open, close };
+  // A copy of the scene behind a picture, to change it.
+  async function openPage(made, { change = null, as = 'picture', still = () => true } = {}) {
+    await open();
+    for (let i = 0; loading && i < 200; i++) await new Promise(r => setTimeout(r, 50));
+    if (!view || !book || busy()) throw new Error('Couldn’t open your scenes. Open 3D scene and try again.');
+    await models.load(made);
+    if (!still()) return;
+    const index = openedIn(book.pages, made, MAX_PAGES, 'scenes');
+    if (index !== book.current) switchPage(index);
+    $('#scKindOut').value = as;
+    $('#scKindOut').onchange();
+    changing.start(change);
+  }
+  return { open, close, openPage, leave: changing.end };
 }

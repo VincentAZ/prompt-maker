@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.115.0 — Love the picture, but not the pose? Change just that.** Open a picture in your Library and choose **Change the pose**, **Change the sketch** or **Change the scene**. The page it was drawn from opens as it was. Change it, choose **Make the new picture**, and the old and new one show side by side: same words, same settings, same seed. It works for pictures you make from now on. [How it works](docs/guide.md#change-the-pose-sketch-or-scene-of-a-finished-picture). Restart Prompt Maker once after this update (**Settings → Updates**).
+
 **1.114.0 — Drop in a photo and get a sketch, a pose or a 3D scene. Sketch is a real drawing tool now, and Pose moves only what you pick.**
 
 - **From a photo:** drop, paste or choose one. [Sketch](docs/guide.md#sketch) turns it into pen lines you can change, [Pose](docs/guide.md#pose) gives you everyone in it as figures in the same pose, and [3D scene](docs/guide.md#3d-scene) places the people and the furniture it recognises, seen from where the camera was. Your photo stays on your computer. Pose and 3D scene need one free download the first time (3.6 GB).

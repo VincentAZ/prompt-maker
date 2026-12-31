@@ -877,6 +877,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   const [view, sub] = String(name).split('/');
   name = view === 'library' ? 'gallery' : view === 'models' && sub === 'brains' ? 'brains' : VIEWS.includes(view) ? view : 'create';
   if (quietNav && !byUser && name === 'create' && !isView('create')) return;
+  if (Object.values(PAGE_VIEW).some(view => view !== name && isView(view))) leavePages();
   if (name !== 'create' && $('#createOptions').open) $('#createOptions').close();
   if (name === 'models' || name === 'brains') showModelsPane(name === 'brains' ? 'brains' : 'models', { push: false });
   $$('.tabs button').forEach(b => {
@@ -977,12 +978,12 @@ const sketch = createSketch($('#view-sketch'), {
   api, toast, savePicture,
   pickFromLibrary: onPick => openImagePicker('image', { onPick }),
   slots: () => pictureSlots().slice(0, 1 + $$('#extraSlots .xslot').length).map((s, i) => s.label || `Picture ${i + 1}`),
-  use: async (image, ratio, slot) => {
+  use: async (image, ratio, slot, source) => {
     const model = currentModel();
     const workflow = activeFlow()?.id;
     if (model?.noImage) throw new Error(`${model.name} takes words only. Pick a model on Create that accepts a picture.`);
     // Keep the exact PNG. The ordinary file picker converts uploads to JPEG.
-    const { file } = await api('/api/images', { method: 'POST', body: { image } });
+    const file = await savePage(image, source);
     const files = slot && await Promise.all(state.extras.map(x => x?.stored || x?.file || null));
     if (!isView('sketch') || model?.id !== currentModel()?.id || workflow !== activeFlow()?.id || (slot && !pictureSlots()[slot])) {
       throw new Error('Create changed. Check the model and try again.');
@@ -1005,7 +1006,7 @@ const sketch = createSketch($('#view-sketch'), {
     setPanel($('[data-panel="create-image"]'), false, false);
     const target = slot ? $(`#extraSlots [data-slot="${slot - 1}"]`) : $('#dropzone');
     target.scrollIntoView({ block: 'center' });
-    toast('Sketch added to Create');
+    toast(`Sketch added to Create.${pageLost}`, Boolean(pageLost));
   },
 });
 
@@ -1017,7 +1018,7 @@ const sketch = createSketch($('#view-sketch'), {
 function poseWords(words) {
   const theme = $('#theme'), now = theme.value.trim(), old = saved.get('poseWords', '');
   const there = Boolean(old) && now.includes(old);
-  const next = there ? now.replace(old, () => words).replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',')
+  const next = there ? now.replaceAll(old, () => words).replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',')
     : words ? (now ? `${now.replace(/[\s.,;]+$/, '')}, ${words}` : words) : now;
   if (next !== now) {
     theme.value = next;
@@ -1033,12 +1034,13 @@ const pose = createPose($('#view-pose'), {
     showView('sketch', { byUser: true });
     toast('Your people are in Sketch. Draw a setting around them.');
   },
-  use: async (image, ratio, words) => {
+  use: async (image, ratio, source) => {
+    const words = source.words || '';
     const follows = m => Boolean(m) && !m.noImage && rolesFor(m).includes('pose');
     const model = follows(currentModel()) ? currentModel() : state.models.find(follows);
     if (!model) throw new Error('No model here follows a pose picture. Add MOSS Image Pose in Models & workflows, then try again.');
     // Keep the exact PNG. The ordinary file picker converts uploads to JPEG.
-    const { file } = await api('/api/images', { method: 'POST', body: { image } });
+    const file = await savePage(image, source);
     if (!isView('pose')) throw new Error('Pose was closed before the picture was ready. Try again.');
     const switched = model.id !== currentModel()?.id;
     if (switched) selectModel(model.id);
@@ -1050,9 +1052,144 @@ const pose = createPose($('#view-pose'), {
     setCreateWorkspace('create');
     setPanel($('[data-panel="create-image"]'), false, false);
     $('#dropzone').scrollIntoView({ block: 'center' });
-    toast(`Pose added to Create${switched ? `, on ${model.name}` : ''}. ${words ? 'Its words are in Your idea: add who it is, what they wear and where.' : 'Describe the pose in Your idea too.'}`);
+    toast(`Pose added to Create${switched ? `, on ${model.name}` : ''}. ${words ? 'Its words are in Your idea: add who it is, what they wear and where.' : 'Describe the pose in Your idea too.'}${pageLost}`, Boolean(pageLost));
   },
 });
+
+// ---------- the page behind a picture ----------
+// A picture from Pose, Sketch or 3D scene is kept with the page it was drawn from, so it can be changed later:
+// on Create (the page opens, Use on Create puts the new one in its place), and from a finished picture in the viewer
+// ("Make the new picture": the same words, settings and seed, with only that page changed).
+let pageKinds = {}; // which pictures have one: { file: 'pose' | 'sketch' | 'scene' }
+const pageKind = file => (file && pageKinds[file]) || null;
+const PAGE_VIEW = { pose: 'pose', sketch: 'sketch', scene: 'studio3d' };
+const pageEditor = kind => ({ pose, sketch, scene: studio3d })[kind];
+let pageLost = ''; // said with the picture sent last, when its page couldn't be kept
+async function savePage(image, source) {
+  const { file, kept } = await api('/api/images', { method: 'POST', body: { image, source } });
+  if (kept) pageKinds[file] = source.kind;
+  pageLost = kept ? '' : ` It can’t be changed later: the ${source.kind} isn’t saved. Go back, wait for Saved, and send it again.`;
+  return file;
+}
+// Asked again with the Library: another window may have made some since.
+async function loadPageKinds() {
+  const now = await api('/api/image-sources').catch(() => pageKinds);
+  if (JSON.stringify(now) === JSON.stringify(pageKinds)) return;
+  pageKinds = now;
+  renderPageButtons();
+  if (!$('#lightbox').hidden) lbRender();
+}
+// "Change the pose" on step ③'s pictures.
+function renderPageButtons() {
+  const kind = pageKind(state.image?.file), button = $('#imageChange');
+  button.hidden = !kind;
+  if (kind) button.textContent = `Change the ${kind}`;
+  renderExtraSlots();
+}
+const pageError = err => toast(err.status === 404 ? 'The page this picture was made from is no longer here.' : err.message, true);
+
+// One change at a time: leaving its page, or opening another, ends it (what was drawn stays in Pose, Sketch or 3D scene).
+let pageTurn = 0;
+function leavePages() {
+  pageTurn++;
+  for (const kind of Object.keys(PAGE_VIEW)) pageEditor(kind)?.leave();
+}
+async function openPage(file, { slot = 0, change = null } = {}) {
+  leavePages();
+  const before = pageTurn, source = await api(`/api/image-sources/${encodeURIComponent(file)}`);
+  const view = PAGE_VIEW[source.kind];
+  if (source.kind === 'scene') {
+    const { createStudio3d } = await import('./studio3d.js');
+    studio3d ||= createStudio3d($('#view-studio3d'), { api, toast, savePicture, use: useScene });
+  }
+  if (before !== pageTurn) return; // something else was opened meanwhile
+  // On Create, the words this pose put in Your idea are the ones the next pose replaces.
+  if (!change && !slot && source.words && $('#theme').value.includes(source.words)) saved.set('poseWords', source.words);
+  showView(view, { byUser: true });
+  const turn = pageTurn, still = () => turn === pageTurn && isView(view);
+  await pageEditor(source.kind).openPage(source.page, { as: source.as, slot, still, change: change && { ...change(source, still), kind: source.kind, still } });
+  if (still()) toast(`This is the ${source.kind} as it was in that picture. Your own ${source.kind}s stay as they are.`);
+}
+$('#imageChange').addEventListener('click', () => openPage(state.image.file).catch(pageError));
+
+// The pictures a render was made with that can be changed: [{ slot, file, kind }]. One its workflow never got (it takes
+// words only) would give the same picture again, so it isn't offered.
+function changeable({ entry, render }) {
+  if (entry.joined) return [];
+  const maps = state.workflows.find(f => f.id === render.workflowId)?.maps;
+  return [entry.imageFile, ...(entry.images || [])].map((file, slot) => ({ slot, file, kind: pageKind(file) }))
+    .filter(x => x.kind && (!maps || (x.slot ? x.slot < maps.images : maps.image)));
+}
+async function changePage(it, { slot, file }) {
+  const t = againTarget(it), { entry, render } = it;
+  if (t.why || t.lost) return toast(t.why ? `This picture can’t be made again: ${t.why}.` : `The workflow this picture was made with (“${t.lost}”) is gone, so it can’t be made again.`, true);
+  const flow = state.workflows.find(f => f.id === t.rb.workflowId), { items, index, fromGallery, fromReel, filtered } = lb;
+  const from = $('.view.active')?.id.replace('view-', '') || 'gallery', shown = [...items], place = { fromGallery, fromReel, filtered };
+  closeLightbox();
+  await openPage(file, { change: (old, still) => {
+    const fixed = Boolean(modelById(flow.modelId)?.fixedPrompt), posed = old.kind === 'pose' || old.as === 'pose';
+    return {
+      picture: it.file.kind === 'image' ? `/renders/${encodeURIComponent(it.file.file)}` : '',
+      text: render.text, said: old.words || '', fixed,
+      doubt: posed && !fixed && (old.words ? !render.text.includes(old.words) : !entry.manual), // (a Brain that saw the pose may have described it)
+      back: () => { showView(from, { byUser: true }); openLightbox(shown, index, place); },
+      make: (image, next, more) => makeChanged({ it, t, flow, slot, old, still, from }, image, next, more),
+    };
+  } });
+}
+async function makeChanged({ it, t, flow, slot, old, still, from }, image, next, { text, posed, ratio }) {
+  if (!still()) return; // left while it was being saved
+  const { entry, render } = it;
+  if (!state.comfy?.ok) await loadComfyStatus();
+  if (!state.comfy?.ok) throw new Error(state.comfy?.error || 'ComfyUI is not reachable.');
+  // A page of another shape gives a picture of that shape, about as large as the old one.
+  let size = takeRenderSize(t);
+  const shapeOf = ({ page }) => JSON.stringify([page.frame, page.photoSize]);
+  if (!slot && shapeOf(next) !== shapeOf(old) && ratio) {
+    const aspectRatio = ownAspect(t.model, ratio) || closestAspect(t.model, ratio);
+    if (aspectRatio && aspectRatio !== size.aspectRatio) size = { ...size, aspectRatio, resolution: sizeInShape(t.model, aspectRatio, size.resolution) };
+  }
+  const fresh = await api('/api/history/changed', { method: 'POST', body: { historyId: entry.id, renderId: render.id, slot, image, page: next, text, posed, size } });
+  pageKinds[slot ? fresh.images[slot - 1] : fresh.imageFile] = next.kind;
+  const runId = crypto.randomUUID(), seed = Number.isSafeInteger(render.seed) ? { mode: 'fixed', value: render.seed } : { mode: 'random', value: 0 };
+  const body = { runId, historyId: fresh.id, index: 0, versionIndex: 0, workflowId: flow.id, count: 1, setup: { loras: takeLoras(t.rb, flow), overrides: t.rb.overrides ?? flow.overrides ?? {} }, size, seed };
+  let done = null, failed = '';
+  const ended = async () => {
+    pollRenders();
+    loadComfyStatus();
+    state.history = await api('/api/history').catch(() => state.history);
+    const now = state.history.find(e => e.id === fresh.id);
+    if (now) noteSession(now);
+    if (!done) {
+      if (failed) reelFail(it, failed);
+      return now && toast('The new picture wasn’t made. It is in Saved prompts with everything it needs, to try again.', true);
+    }
+    if (!now) return;
+    const both = [it, { entry: now, index: 0, render: done, file: done.files[0] }];
+    // Side by side, the old one on the left, unless something else is being done by now.
+    if (isView(from) && $('#lightbox').hidden && !document.querySelector('dialog[open]')) openLightbox(both, 1, { compare: true, fromReel: true });
+    else toast('The new picture is ready, in your Library.');
+  };
+  try {
+    await new Promise((resolve, reject) => {
+      let started = false;
+      watchRender(runId, ev => {
+        if (ev.type === 'render') done = ev.render;
+        else if (ev.type === 'error') failed = ev.message;
+      }, new AbortController().signal, () => api('/api/render', { method: 'POST', body }).then(r => { started = true; resolve(); return r; }, err => {
+        if (err.missing) noteRenderMissing(flow, body, err.missing);
+        reject(err);
+        throw err;
+      })).catch(err => { failed ||= friendly(err); }).finally(() => started && ended());
+    });
+  } catch (err) { // it never started: no empty take is left behind
+    await api(`/api/history/changed/${fresh.id}`, { method: 'DELETE' }).catch(() => {});
+    throw new Error(friendly(err));
+  }
+  if (still()) showView(from, { byUser: true });
+  pollRenders();
+  toast('Making the new picture. Both show side by side when it is ready.');
+}
 
 let studio3d;
 async function openStudio3d() {
@@ -1064,13 +1201,13 @@ async function openStudio3d() {
   } catch (err) { toast(`Couldn’t open 3D scene. ${err.message}`, true); }
 }
 
-async function useScene(image, ratio, kind) {
+async function useScene(image, ratio, kind, source) {
   const role = kind === 'pose' ? 'pose' : 'reference';
   const accepts = m => m && !m.noImage && rolesFor(m).includes(role);
   const original = currentModel(), workflow = activeFlow()?.id;
   const model = accepts(original) ? original : state.models.find(accepts);
   if (!model) throw new Error(role === 'pose' ? 'Add MOSS Image Pose in Models & workflows, then try again.' : 'Add a model that takes a reference picture, then try again.');
-  const { file } = await api('/api/images', { method: 'POST', body: { image } });
+  const file = await savePage(image, source);
   if (!isView('studio3d') || original?.id !== currentModel()?.id || workflow !== activeFlow()?.id) {
     throw new Error('Create changed. Check the model and try again.');
   }
@@ -1086,7 +1223,7 @@ async function useScene(image, ratio, kind) {
   setCreateWorkspace('create');
   setPanel($('[data-panel="create-image"]'), false, false);
   $('#dropzone').scrollIntoView({ block: 'center' });
-  toast(`${role === 'pose' ? 'Pose' : 'Picture'} added to Create${model !== original ? ', on ' + model.name : ''}`);
+  toast(`${role === 'pose' ? 'Pose' : 'Picture'} added to Create${model !== original ? ', on ' + model.name : ''}.${pageLost}`, Boolean(pageLost));
 }
 
 const videoEditor = createVideoEditor({
@@ -3308,6 +3445,7 @@ function setImage(img) {
   else if (img.file) saved.set('image', img.file);
   saved.set('imageSource', img?.source || null);
   syncHolds();
+  renderPageButtons();
   renderSourceBadge();
   renderRole();
   renderMotionHint(); // says when the character and the video differ in shape
@@ -3357,7 +3495,7 @@ function renderExtraSlots() {
       <span class="xslot-label">🖼️ ${esc(name)}<small>${sl.optional ? 'optional' : 'needed'}${more}</small></span>
       ${hint ? `<span class="xslot-hint">${esc(hint)}</span>` : ''}
       ${img ? `<img src="${img.dataUrl || `/images/${esc(img.file)}`}" alt="${esc(name)}">` : ''}
-      <span class="xslot-acts">${img ? `<button type="button" class="btn small" data-act="replace">Replace</button><button type="button" class="btn small" data-act="gallery">Library</button><button type="button" class="btn small danger" data-act="clear">Remove</button>` : `<button type="button" class="btn small primary" data-act="replace">＋ Add</button><button type="button" class="btn small" data-act="gallery">🖼️ Library</button>`}</span>
+      <span class="xslot-acts">${img ? `${pageKind(img.file) ? `<button type="button" class="btn small" data-act="change">Change the ${pageKind(img.file)}</button>` : ''}<button type="button" class="btn small" data-act="replace">Replace</button><button type="button" class="btn small" data-act="gallery">Library</button><button type="button" class="btn small danger" data-act="clear">Remove</button>` : `<button type="button" class="btn small primary" data-act="replace">＋ Add</button><button type="button" class="btn small" data-act="gallery">🖼️ Library</button>`}</span>
       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"${img ? '' : ' multiple'} hidden>
     </div>`;
   }).join('');
@@ -3399,6 +3537,7 @@ $('#extraSlots').addEventListener('click', e => {
   if (!b || !slot) return;
   const i = Number(slot.dataset.slot);
   if (b.dataset.act === 'replace') $('input[type="file"]', slot).click();
+  else if (b.dataset.act === 'change') openPage(state.extras[i].file, { slot: i + 1 }).catch(pageError);
   else if (b.dataset.act === 'gallery') openImagePicker('image', { slot: i + 1 });
   else if (b.dataset.act === 'clear') { removeExtra(i); renderWorkflowWarning(); }
 });
@@ -7420,7 +7559,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['theme', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
+const WORK_KEYS = ['theme', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -7551,6 +7690,7 @@ function revealCurrentCard() {
 }
 
 async function loadHistory() {
+  loadPageKinds();
   try {
     const deletes = historyDeletes;
     const list = await api('/api/history');
@@ -7856,7 +7996,7 @@ async function restoreSetup(entry) {
   const b = entry.batch && batches().find(x => x.name === entry.batch);
   setBatchPick(b ? b.id : '');
   const renders = entry.variations.flatMap(v => v.renders || []);
-  const r = renders.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+  const r = renders.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] || entry.asMade; // (asMade: a changed picture that isn't made yet)
   const flow = r && state.workflows.find(f => f.id === r.workflowId && f.modelId === entry.modelId);
   if (!flow) return;
   pickWorkflow(entry.modelId, flow.id, { syncTakes: false });
@@ -7870,7 +8010,7 @@ async function restoreSetup(entry) {
   });
   renderSharedBar(entry, false);
   // The seed the run started at (a ×N run gets one seed after another).
-  const take = entry.variations.find(v => (v.renders || []).includes(r)).renders;
+  const take = entry.variations.find(v => (v.renders || []).includes(r))?.renders || [r];
   const first = take.slice(-count).find(x => x.workflowId === flow.id) || r;
   if (first.seed != null && flow.seed?.inputs) await setSeed(flow, { mode: r.seedMode || flow.seed.mode, value: first.seed });
   if (flow.loras) {
@@ -14483,6 +14623,7 @@ function lbRender() {
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
       ${file.kind === 'video' && characterTarget() ? `<button type="button" class="btn small" data-lb="motion" title="Use this video's moves for a character, with ${esc(characterTarget().name)}">🕺 Use as motion video</button>` : ''}
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="use" title="Use this render as the input image for your next prompt">🖼️ Use as input image</button>' : ''}
+      ${changeable(it).map((x, i, all) => `<button type="button" class="btn small" data-lb-change="${x.slot}" title="Opens the ${x.kind} this was made from. The new picture keeps the same words and settings, and this one stays">Change the ${x.kind}${all.length > 1 ? ` in Picture ${x.slot + 1}` : ''}</button>`).join('')}
       ${render.seed != null && state.workflows.some(f => f.id === render.workflowId) ? '<button type="button" class="btn small" data-lb="seed" title="Render with this seed from now on">🔒 Use this seed</button>' : ''}
       ${onStage ? '<button type="button" class="btn small" data-lb="again">Render again</button>' : entry.joined ? '' : '<button type="button" class="btn small" data-lb="again-as-made" title="Draw it again the way it was made, with a new seed. You can change the settings first">🎨 Render again…</button>'}
       ${entry.joined ? '' : `<span class="lb-open"><button type="button" class="btn small" data-lb="open" title="Back to this prompt on Create: just this take, with this render ringed (every take, with Open all takes)">Open original prompt</button><label><input type="checkbox" data-lb="openall"${saved.get('lbOpenAll', false) ? ' checked' : ''}> Open all takes</label>${brain.model ? `<label title="Also switch the Brain (top right) back to ${esc(brain.model.name)}, which wrote this prompt. Untick to keep the Brain you have now"><input type="checkbox" data-lb="openbrain"${saved.get('lbOpenBrain', true) ? ' checked' : ''}> Use its Brain</label>` : ''}</span>`}
@@ -14592,6 +14733,7 @@ function lbRender() {
     setSeed(flow, { mode: 'fixed', value: render.seed });
     toast(`🔒 “${flow.name}” now renders with seed ${render.seed}`);
   });
+  $$('[data-lb-change]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => changePage(it, changeable(it).find(x => x.slot === Number(b.dataset.lbChange))).catch(pageError)));
   $('[data-lb="again-as-made"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); openAgain([it]); });
   $('[data-lb="again"]', $('#lbInfo'))?.addEventListener('click', () => {
     const card = state.cards.find(c => c.index === it.index);
@@ -14684,6 +14826,7 @@ $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' |
 // ---------- gallery ----------
 
 async function loadGallery() {
+  loadPageKinds();
   try {
     state.history = await api('/api/history');
     // (Copies kept from this session give way to the fresh ones: a render whose file is gone leaves.)
@@ -18395,6 +18538,7 @@ async function loadModels() {
   const historyLoad = api('/api/history').then(h => { state.history = h; sessionFromHistory(h); $('#historyBadge').textContent = h.length; $('#historyBadge').hidden = !h.length; }).catch(() => {});
   loadAutostart();
   loadProviders();
+  loadPageKinds();
   await Promise.all([loadLlms(), loadWorkflows(), refreshHiddenBuiltins(), loadRecipes()]);
   if (state.workflows.length) await loadComfyStatus();
   await resumeAfterReload();

@@ -625,6 +625,45 @@ async function saveManual(res, { model, params, imageFile, images = [], video, s
   stream.end();
 }
 
+// "Make the new picture": a new take with the finished words of one picture, and one of its input pictures swapped for
+// another version of the pose, sketch or scene it was drawn from. No Brain is asked, and the old take stays as it is.
+async function changedTake({ historyId, renderId, slot, image, page, text, posed, size }) {
+  if (typeof text === 'string' && text.length > 100000) throw store.httpError(400, 'Those words are too long. Make them shorter, then try again.');
+  if (typeof text === 'string' && !text.trim()) throw store.httpError(400, 'Write some words for the new picture first.');
+  return store.addHistoryFrom(String(historyId || ''), async (entry, { pageBehind, keep }) => {
+    const variation = entry.variations.find(v => (v.renders || []).some(r => r.id === renderId));
+    if (!variation) throw store.httpError(409, 'That picture is no longer in the Library, so it can’t be made again.');
+    const files = [entry.imageFile || null, ...(entry.images || [])], render = variation.renders.find(r => r.id === renderId);
+    const flow = await wf.getWorkflow(render.workflowId || '').catch(() => null);
+    // (A workflow that takes words only would make the same picture again.)
+    if (!Number.isInteger(slot) || !files[slot] || (flow && !(slot ? flow.mapping.images?.[slot] : flow.mapping.image))) throw store.httpError(400, 'That picture can’t be changed.');
+    // Only now, with the old one still here, is the new picture kept.
+    const file = await keep(image, page), next = file && await pageBehind(file);
+    if (!next) throw store.httpError(409, 'It isn’t saved yet. Wait until the page says Saved, then try again.');
+    const old = (await pageBehind(files[slot]))?.words;
+    // What the old pose put in the words makes way for what the new one says, where it is still there word for word.
+    const reworded = said => (old && said.includes(old) ? said.replaceAll(old, () => next.words || '').replace(/^[\s,]+|[\s,]+$/g, '').replace(/,(\s*,)+/g, ',') : said);
+    // (posed: the person had the new pose's words put in already.)
+    const written = typeof text !== 'string' ? reworded(render.text) : posed ? text.trim() : reworded(text.trim());
+    if (!written) throw store.httpError(400, 'Write some words for the new picture first.');
+    const made = variation.versions[render.versionIndex] || variation.versions.at(-1);
+    files[slot] = file;
+    const { id, createdAt, favorite, variations, chain, batch, source, imageFile, images, asMade, ...same } = entry;
+    return {
+      ...same,
+      theme: entry.manual && !entry.fixed ? written : reworded(entry.theme || ''),
+      ...(size && typeof size.aspectRatio === 'string' && typeof size.resolution === 'string' ? { aspectRatio: size.aspectRatio.slice(0, 20), resolution: size.resolution.slice(0, 40), ...(typeof size.duration === 'string' && size.duration ? { duration: size.duration.slice(0, 20) } : {}) } : {}),
+      imageFile: files[0],
+      ...(files.length > 1 ? { images: files.slice(1) } : {}),
+      ...(source && slot ? { source } : {}), // (the render picture 1 was, unless picture 1 is the one swapped)
+      changedFrom: { entryId: id, renderId },
+      // What the old picture was made with, for Saved prompts to go by until this one has a render of its own.
+      asMade: { workflowId: render.workflowId, loras: render.loras || [], ...(render.overrides ? { overrides: render.overrides } : {}), seed: render.seed ?? null, seedMode: 'fixed', count: 1, versionIndex: 0 },
+      variations: [{ versions: [{ text: written, instruction: null, createdAt: new Date().toISOString(), ...(made?.llmModel ? { llmModel: made.llmModel, llmName: made.llmName } : {}) }] }],
+    };
+  });
+}
+
 async function refine(req, res) {
   const body = await readBody(req);
   const settings = store.withKept(await store.getSettings(), body.kept);
@@ -1985,7 +2024,9 @@ async function renderTake(req, res) {
   const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true || body.seed?.mode === 'random' }); // 🎲 New each render (a take's own choice, or Render again) is new whatever the workflow's own seed is set to
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
   // 🎨 Render again (Library): the new render joins the folder of the one it was made again from.
-  const folder = fromRender ? await libraryFolders.folderOf(fromRender).catch(() => null) : null;
+  // So does one made by changing the pose, sketch or scene behind a picture.
+  const like = fromRender || entry.changedFrom?.renderId;
+  const folder = like ? await libraryFolders.folderOf(like).catch(() => null) : null;
   const stream = openRenderJob({ historyId: entry.id, index: body.index, versionIndex, count, workflowId: workflow.id, workflowName: workflow.name, theme: entry.theme || '', ...renderIdentity, aspectRatio: own.aspectRatio, folder }, body.runId);
   stream.send({ type: 'start', runId: stream.runId, count, workflowName: workflow.name });
   // A page that named the job follows it over its one connection for all renders; else this request streams it.
@@ -2824,7 +2865,14 @@ async function route(req, res) {
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);
-    return sendJson(res, 200, { file: await store.saveImage(body.image) });
+    const file = await store.saveImage(body.image, body.source);
+    return sendJson(res, 200, { file, kept: Boolean(body.source && await store.imageSource(file)) }); // kept: with its page
+  }
+  // The pose, sketch or 3D scene a picture was drawn from, to change it later.
+  if (p === '/api/image-sources' && m === 'GET') return sendJson(res, 200, await store.imageSourceKinds());
+  if ((match = p.match(/^\/api\/image-sources\/([\w.]+)$/)) && m === 'GET') {
+    const source = await store.imageSource(match[1]);
+    return source ? sendJson(res, 200, source) : sendJson(res, 404, { error: 'The page this picture was made from is no longer here.' });
   }
   if ((match = p.match(/^\/api\/images\/([\w.]+)$/)) && m === 'GET') {
     const exists = await store.readImageDataUrl(match[1]).then(() => true, () => false);
@@ -2886,6 +2934,12 @@ async function route(req, res) {
     const { closed } = await windowProfile.closeWindow(WINDOW_PROFILE);
     if (closed) scrubWindowStorage().catch(() => {});
     return sendJson(res, 200, { closed });
+  }
+  if (p === '/api/history/changed' && m === 'POST') return sendJson(res, 200, await changedTake(await readBody(req)));
+  if ((match = p.match(/^\/api\/history\/changed\/([\w-]+)$/)) && m === 'DELETE') {
+    // (An answer that got lost on the way doesn't mean the render didn't start.)
+    const started = [...renderJobs.values()].some(j => j.historyId === match[1]);
+    return sendJson(res, 200, { removed: !started && await store.dropUnmade(match[1]) });
   }
   if ((match = p.match(/^\/api\/history\/([\w-]+)$/))) {
     const id = match[1];

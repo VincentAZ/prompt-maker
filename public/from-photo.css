@@ -7,3 +7,12 @@
 .photo-setup h2 { margin: 0 0 8px; }
 .photo-setup progress { width: 100%; height: 8px; accent-color: var(--hot); }
 .photo-setup .sk-row { justify-content: flex-end; margin-top: 14px; }
+/* Changing the page behind a finished picture (change-page.js). */
+.change-line { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--hot); border-radius: 10px; background: color-mix(in srgb, var(--hot) 8%, transparent); }
+.change-line[hidden] { display: none; }
+.change-line img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+.change-line img[hidden] { display: none; }
+.change-line span { flex: 1; min-width: 200px; }
+.change-line details { margin-top: 8px; }
+.change-line summary { cursor: pointer; color: var(--muted); }
+.change-line textarea { width: 100%; margin-top: 8px; resize: vertical; }

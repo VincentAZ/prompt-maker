@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings sketch pose change-pose 3d-scene models brain-picker your-picks brains voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -234,6 +234,18 @@ const steps = {
     }
     await js(`document.activeElement.blur(); 1`);
     await sleep(400); await shot('pose');
+  },
+  // A finished picture's pose, opened to change it. DEMO holds one render whose take came from a pose, with no prompt.
+  async ['change-pose']() {
+    await open(`${DEMO}/#gallery`);
+    await sleep(800);
+    await js(`document.querySelector('#reelGrid .rtile').click(); 1`);
+    await sleep(500);
+    await js(`document.querySelector('[data-lb-change]').click(); 1`);
+    await sleep(1200);
+    if (!await js(`document.querySelector('#view-pose.active .change-line')?.hidden === false && !document.querySelector('.change-line details').open`)) throw new Error('Pose did not open with the words folded.');
+    await js(`document.activeElement.blur(); 1`);
+    await shot('change-pose');
   },
   // 3D scene: the first ready scene, saved through the app's own save, with one person picked. Nothing of anyone's.
   async ['3d-scene']() {

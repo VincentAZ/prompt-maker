@@ -87,10 +87,13 @@ export function sceneModels() {
     opened(book) { stored = modelIds(book.pages); },
     async load(page) {
       for (const id of modelIds([page])) {
-        if (cache.has(id)) continue;
+        if (cache.has(id) && stored.has(id)) continue;
         const response = await fetch(route + '/' + id, { headers, mode: 'same-origin', redirect: 'error' });
+        if (!response.ok && cache.has(id)) continue; // brought in just now: it goes with the next save
         if (!response.ok) throw new Error('Could not open a model in this scene.');
-        cache.set(id, await readModel(await response.blob()));
+        if (cache.has(id)) response.body?.cancel();
+        else cache.set(id, await readModel(await response.blob()));
+        stored.add(id); // it is there already (a finished picture may be what keeps it): no need to send it again
       }
     },
     add(id, blob, root) { cache.set(id, { blob, root }); },

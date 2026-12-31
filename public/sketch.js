@@ -12,6 +12,7 @@ import * as M from './sketch-marks.js';
 import { easel, paint, paintLayer, paintPerson, pointsOf, rubBounds, touches, vanished } from './sketch-paint.js';
 import { area, placeFor, resized, traced } from './sketch-fill.js';
 import { pictureShelf } from './sketch-pictures.js';
+import { changeLine, openedIn, whenSaved } from './change-page.js';
 import { colourPanel, layersPanel } from './sketch-panels.js';
 import { asMarks, findLines } from './sketch-photo.js';
 import { prepared, takesPhotos } from './from-photo.js';
@@ -191,6 +192,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   const typed = $('#skWords');
   const frame = $('#skFrame');
   const useButton = $('#skUse');
+  const changing = changeLine(root, useButton);
   const status = $('#skStatus');
   const cursor = $('#skCursor');
   let pages, current, revision, loading = false, dirty = false, saving = false, sending = false;
@@ -1047,6 +1049,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   // People sent from the Pose tab: a sketch of the pose picture's shape with them in it, ready to draw around.
   // An empty sketch is used as it is; otherwise a new one is added.
   async function addPage(frameId, marks) {
+    changing.end();
     await open();
     if (!pages) throw new Error('Couldn’t open your sketches. Open Sketch and try again.');
     const items = marks.map(mark => ({ kind: 'person', ink: INKS.Charcoal, weight: 9, fill: false, x: mark.x, y: mark.y, w: mark.w, h: mark.h, label: '', limbs: mark.limbs }));
@@ -1071,7 +1074,14 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   $('#skDownload').onclick = async () => { const name = `sketch-${current + 1}.png`; try { savePicture(name, await finished()); } catch (err) { toast(err.message, true); } };
   useButton.onclick = async () => {
     sending = useButton.disabled = true;
-    try { await use(await finished(), canvas.width / canvas.height, Number($('#skSlot').value)); }
+    try {
+      const drawn = page(), make = changing.make; // (what was on screen when the button was pressed)
+      await whenSaved(() => saving);
+      const image = await finished(), source = { kind: 'sketch', page: page() };
+      if (page() !== drawn) throw new Error('The sketch changed before the picture was ready. Try again.');
+      if (make) await make(image, source, canvas.width / canvas.height);
+      else await use(image, canvas.width / canvas.height, Number($('#skSlot').value), source);
+    }
     catch (err) { toast(err.message, true); }
     finally { sending = false; refresh(); }
   };
@@ -1473,7 +1483,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   // ---------- the keyboard ----------
   root.onkeyup = e => { if (e.key === ' ' && space) { space = false; if (!gesture) refresh(); } };
   root.onkeydown = e => {
-    if (dialog.open || !pages) return;
+    if (dialog.open || !pages || e.target.matches('.change-line textarea')) return;
     const key = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
     if (key === 'escape' && gesture) { e.preventDefault(); e.stopPropagation(); return abandon(); }
     if (gesture || e.target.matches('input:not([type=range]):not([type=checkbox]), select')) return;
@@ -1529,5 +1539,15 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   };
   canvas.addEventListener('blur', () => { space = false; });
   new ResizeObserver(() => { if (pages && !gesture && root.classList.contains('active')) { overlay(); grid(); } }).observe($('#skPaper'));
-  return { open, updateSlots, addPage };
+  // A copy of the sketch behind a picture, to change it.
+  async function openPage(made, { change = null, slot = 0, still = () => true } = {}) {
+    await open();
+    if (!pages) throw new Error('Couldn’t open your sketches. Open Sketch and try again.');
+    if (!still()) return;
+    const index = openedIn(pages, made, 100, 'sketches');
+    if (index !== current) switchPage(index);
+    if (!change && $('#skSlot').options[slot]) $('#skSlot').value = $('#skSlot').options[slot].value;
+    changing.start(change);
+  }
+  return { open, updateSlots, addPage, openPage, leave: changing.end };
 }

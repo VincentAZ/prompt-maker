@@ -11376,6 +11376,163 @@ esac
     assert(problems.length === before, problems.slice(before).join(' / '));
   });
 
+  await test('the pose, sketch or scene behind a finished picture opens again, and makes a new picture beside the old one', async () => {
+    const before = problems.length;
+    const post = (url, body) => fetch(APP + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const out = await r.text(); assert(r.ok, `${url}: ${out.slice(0, 200)}`); return out; });
+    const history = () => fetch(APP + '/api/history').then(r => r.json());
+    const m = await import('../public/pose-figure.js');
+    const page = m.newPose(), words = 'standing at ease, seen from the front';
+    const books = {};
+    for (const name of ['poses', 'sketches', 'scenes']) books[name] = await fetch(`${APP}/api/${name}`).then(r => r.json());
+    const sketchPage = { frame: 'square', items: [{ kind: 'rectangle', x: 200, y: 200, w: 300, h: 300, ink: '#123abc', weight: 4, fill: true, label: '' }] };
+    const dot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const { file: posed, kept } = JSON.parse(await post('/api/images', { image: dot, source: { kind: 'pose', page, words } }));
+    assert(kept, 'the page is kept with the picture');
+    const { file: drawn } = JSON.parse(await post('/api/images', { image: dot, source: { kind: 'sketch', page: sketchPage } }));
+    const flowFile = JSON.parse(await fs.readFile(twoPicFile, 'utf8'));
+    const ready = JSON.parse(await post('/api/workflows/prepare', { json: flowFile }));
+    const flow = JSON.parse(await post('/api/workflows', { modelId: 'krea2-raw', name: 'Mock change', prompt: ready.prompt, mapping: ready.mapping }));
+    await post('/api/generate', { modelId: 'krea2-raw', manual: true, theme: `a dancer in a green dress, ${words}`, imageFile: posed, images: [drawn], imageSlots: [{ label: 'Pose' }, { label: 'Room', optional: true }], variations: 1, aspectRatio: '1:1' });
+    const old = (await history())[0];
+    eq(old.imageFile, posed, 'a take with the pose');
+    await post('/api/render', { historyId: old.id, index: 0, workflowId: flow.id, count: 1, seed: { mode: 'fixed', value: 4242 } });
+    let first;
+    for (const t = Date.now(); !first && Date.now() - t < 15000; await sleep(100)) first = (await history()).find(e => e.id === old.id).variations[0].renders?.[0];
+    eq(first?.seed, 4242, 'rendered');
+    const folder = JSON.parse(await post('/api/library-folders', { name: 'Change test' }));
+    await post('/api/library-folders/move', { renderIds: [first.id], folderId: folder.id });
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#gallery`);
+    const tile = `#reelGrid .reel-cell[data-file="${first.files[0].file}"] .rtile`;
+    await waitFor(`!!document.querySelector(${q(tile)})`, 'it is in the Library');
+    await click(tile);
+    await waitFor('document.querySelectorAll("[data-lb-change]").length === 2', 'both pictures it was made from can be changed');
+    eq(await js('[...document.querySelectorAll("[data-lb-change]")].map(b => b.textContent).join("|")'), 'Change the pose in Picture 1|Change the sketch in Picture 2', 'named');
+    // There and back.
+    await click('[data-lb-change="0"]');
+    await waitFor('document.querySelector("#view-pose.active .change-line")?.hidden === false', 'Pose opens, ready to change it');
+    await click('#view-pose .change-line button');
+    await waitFor('!document.querySelector("#lightbox").hidden', 'Back to the picture');
+    eq(await text('#poUse'), 'Use on Create →', 'Pose is itself again');
+    await click('[data-lb-change="0"]');
+    await waitFor('document.querySelector("#view-pose.active .change-line")?.hidden === false', 'open once more');
+    eq(await text('#poUse'), 'Make the new picture →', 'its button says what it does');
+    // Leaving the page ends it: coming back, Pose is for a new pose again.
+    await click('.tabs [data-view="create"]');
+    await click('.tabs [data-view="pose"]');
+    eq(await text('#poUse'), 'Use on Create →', 'left, so no change is going on');
+    await click('.tabs [data-view="gallery"]');
+    await click(tile);
+    await click('[data-lb-change="0"]');
+    await waitFor('document.querySelector("#view-pose.active .change-line")?.hidden === false', 'and begun again');
+    // A render that can't start says so, and leaves no empty take behind.
+    const takes = (await history()).length;
+    await js(`window.realFetch = fetch; window.fetch = (url, o) => (url === '/api/render' ? Promise.resolve(new Response('{"error":"ComfyUI said no"}', { status: 400 })) : realFetch(url, o)); 1`);
+    await click('#poUse');
+    await toastText('ComfyUI said no');
+    await js('window.fetch = realFetch; 1');
+    eq((await history()).length, takes, 'nothing is left of it');
+    eq(await text('#poUse'), 'Make the new picture →', 'and it can be tried again');
+    await shot('change-pose');
+    const book = () => fetch(APP + '/api/poses').then(r => r.json());
+    const now = await book();
+    eq(JSON.stringify(now.pages[now.current]), JSON.stringify(page), 'the very pose of that picture');
+    await click('#view-pose [data-preset="waving"]');
+    await js(`(() => { const s = document.querySelector('#poFrame'); s.value = 'landscape'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await waitFor(`fetch('/api/poses').then(r => r.json()).then(b => JSON.stringify(b.pages[b.current]) !== ${q(JSON.stringify(page))})`, 'posed another way');
+    if (!(await js('document.querySelector("#poSay").checked'))) await click('#poSay');
+    const uploads = comfy.uploads.length;
+    await click('#poUse');
+    await waitFor('document.querySelector("#view-gallery.active") && !document.querySelector("#lightbox").hidden', 'the new one comes up', 30000);
+    const all = await history(), fresh = all[0], after = all.find(e => e.id === old.id), made = fresh.variations[0].renders[0];
+    assert(fresh.id !== old.id && fresh.changedFrom.renderId === first.id, 'a take of its own');
+    eq(JSON.stringify(after.variations), JSON.stringify(old.variations.map(v => ({ ...v, renders: [first] }))), 'the old one is as it was');
+    eq(after.imageFile, posed, 'with its own pose');
+    assert(fresh.imageFile !== posed && fresh.images[0] === drawn, 'only the pose is swapped');
+    eq(made.seed, 4242, 'the same seed');
+    const [wide, high] = made.asked.resolution.split(/[×x]/).map(Number);
+    assert(wide > high && fresh.resolution === made.asked.resolution, `the pose is landscape now, and so is the picture (${made.asked.resolution})`);
+    assert(made.text.startsWith('a dancer in a green dress') && !made.text.includes(words) && made.text.includes('arm raised'), `the old pose words made way for the new ones (${made.text})`);
+    eq(comfy.uploads[uploads], `prompt-maker_${fresh.imageFile}`, 'ComfyUI got the new pose');
+    assert(await js(`document.querySelectorAll('#lbStage img').length === 2`), 'side by side');
+    await shot('change-side-by-side');
+    const items = (await fetch(APP + '/api/library-folders').then(r => r.json())).items;
+    eq(items[made.id], folder.id, 'in the same folder');
+    eq(JSON.stringify((await fetch(`${APP}/api/image-sources/${posed}`).then(r => r.json())).page), JSON.stringify(page), 'the old pose is still behind the old picture');
+    // The sketch of the new one, in the second slot.
+    await click('[data-lb-change="1"]');
+    await waitFor('document.querySelector("#view-sketch.active .change-line")?.hidden === false', 'Sketch opens');
+    eq(await text('#skUse'), 'Make the new picture →', 'ready to make it');
+    // Typing in the words is typing: it draws nothing and deletes nothing.
+    await js('document.querySelector("#skCanvas").focus(); 1');
+    await press('a', { ctrl: true });
+    await js(`document.querySelector('#view-sketch .change-line details').open = true; document.querySelector('#view-sketch .change-line textarea').focus(); 1`);
+    await press('Backspace');
+    await press('z', { ctrl: true });
+    await sleep(300);
+    eq(await js(`fetch('/api/sketches').then(r => r.json()).then(b => b.pages[b.current].items.length)`), 1, 'the drawing is whole');
+    await click('#skUse');
+    await waitFor(`fetch('/api/history').then(r => r.json()).then(h => h[0].changedFrom?.renderId === ${q(made.id)} && h[0].variations[0].renders?.length === 1)`, 'made with the sketch', 30000);
+    const third = (await history())[0];
+    eq(third.imageFile, fresh.imageFile, 'the pose stays');
+    assert((await fetch(`${APP}/api/image-sources/${third.images[0]}`).then(r => r.json())).kind === 'sketch', 'with a sketch of its own');
+    // A 3D scene, sent as only its people's poses: it opens as that very scene, and goes out the same way.
+    const { STARTERS } = await import('../public/studio3d-starters.js');
+    const scene = STARTERS.find(x => x.page.items.some(i => i.kind === 'person')).page;
+    const { file: staged, kept: keptScene } = JSON.parse(await post('/api/images', { image: dot, source: { kind: 'scene', page: scene, as: 'pose' } }));
+    assert(keptScene, 'a scene is kept with its picture');
+    await post('/api/generate', { modelId: 'krea2-raw', manual: true, theme: 'a quiet room', imageFile: staged, variations: 1, aspectRatio: '1:1' });
+    const [roomTake] = await history();
+    await post('/api/render', { historyId: roomTake.id, index: 0, workflowId: flow.id, count: 1, seed: { mode: 'fixed', value: 7 } });
+    let roomRender;
+    for (const t = Date.now(); !roomRender && Date.now() - t < 15000; await sleep(100)) roomRender = (await history()).find(e => e.id === roomTake.id).variations[0].renders?.[0];
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    await goto(`${APP}/#gallery`);
+    await waitFor(`!!document.querySelector('#reelGrid .reel-cell[data-file="${roomRender.files[0].file}"] .rtile')`, 'the room is in the Library');
+    await click(`#reelGrid .reel-cell[data-file="${roomRender.files[0].file}"] .rtile`);
+    await waitFor('document.querySelectorAll("[data-lb-change]").length === 1', 'one button');
+    eq(await text('[data-lb-change]'), 'Change the scene', 'for the scene');
+    await click('[data-lb-change]');
+    await waitFor('document.querySelector("#view-studio3d.active .change-line")?.hidden === false', '3D scene opens', 20000);
+    const scenes = () => fetch(APP + '/api/scenes').then(r => r.json());
+    await waitFor(`fetch('/api/scenes').then(r => r.json()).then(b => JSON.stringify(b.pages[b.current]) === ${q(JSON.stringify(scene))})`, 'the very scene');
+    eq(await value('#scKindOut'), 'pose', 'sent the way it was');
+    await shot('change-scene');
+    await click('#scUse');
+    await waitFor(`fetch('/api/history').then(r => r.json()).then(h => h[0].changedFrom?.renderId === ${q(roomRender.id)} && h[0].variations[0].renders?.length === 1)`, 'made with the scene', 30000);
+    eq((await fetch(`${APP}/api/image-sources/${(await history())[0].imageFile}`).then(r => r.json())).as, 'pose', 'and remembers it for the next change');
+    assert((await scenes()).pages.length <= 3, 'no pile of copies');
+    await waitFor('!document.querySelector("#lightbox").hidden', 'shown', 30000);
+    await click('#lbClose');
+    await waitFor(`!!document.querySelector('#reelGrid .reel-cell[data-file="${third.variations[0].renders[0].files[0].file}"] .rtile')`, 'back in the Library');
+    await click(`#reelGrid .reel-cell[data-file="${third.variations[0].renders[0].files[0].file}"] .rtile`);
+    // On Create: opening the take offers the pose there too, and Use on Create is as always.
+    await waitFor('!document.querySelector("#lightbox").hidden', 'shown', 30000);
+    await click('#lbInfo [data-lb="open"]');
+    await waitFor('document.querySelector("#view-create.active") && !document.querySelector("#imageChange").hidden', 'Create offers it');
+    eq(await text('#imageChange'), 'Change the pose', 'by name');
+    eq(await text('#extraSlots [data-act="change"]'), 'Change the sketch', 'and the sketch');
+    await js('document.querySelector("#imageChange").click()');
+    await waitFor('Boolean(document.querySelector("#view-pose.active"))', 'Pose opens');
+    eq(await text('#poUse'), 'Use on Create →', 'as always');
+    // The poses, sketches and scenes as they were, for the tests after this one.
+    await waitFor('document.querySelector("#poStatus").textContent.startsWith("Save")', 'saved');
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await sleep(200);
+    for (const [name, { pages, current }] of Object.entries(books)) {
+      const { revision } = await fetch(`${APP}/api/${name}`).then(r => r.json());
+      const r = await fetch(`${APP}/api/${name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pages, current, revision }) });
+      assert(r.ok, `${name} are back: ${r.status}`);
+    }
+    await goto(`${APP}/#create`);
+    // Deleting a take takes its page along.
+    await js(`fetch('/api/history/${old.id}', { method: 'DELETE' }).then(r => r.json())`);
+    await fetch(`${APP}/api/library-folders/${folder.id}`, { method: 'DELETE' });
+    await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE' });
+    assert(problems.length === before, problems.slice(before).join(' / '));
+  });
   await test('a photo dropped on Pose becomes a pose of the people in it', async () => {
     const before = problems.length;
     // Someone with an arm out to the side, as the photo model writes it.
