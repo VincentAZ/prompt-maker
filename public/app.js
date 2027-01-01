@@ -5,6 +5,7 @@ import { usesPlaceAndPerson, picturesFor } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
+import { setupPoseCollections } from './pose-collections.js';
 import { createVideoEditor } from './video-editor.js';
 import { createFinish } from './finish.js';
 import { createStory } from './story.js';
@@ -14,7 +15,7 @@ import { recentlyDeleted } from './recently-deleted.js';
 import { justified } from './justify.js';
 import { createSaveTo } from './save-to.js';
 import { createSound } from './sound.js';
-import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS } from './batches.js';
+import { normalizeSweep, sweepRows, sweepSetup, MAX_SECONDS, poseSelection, setPoseOverride, modelTestOptions } from './batches.js';
 import { createHelp } from './help.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -977,6 +978,7 @@ function showView(name, { push = true, byUser = false } = {}) {
     drawJobs();
   }
   if (name === 'settings' && !state.settingsDirty) renderSettings();
+  if (name !== 'settings') closeAppearanceOptions();
   if (name === 'settings') { showSettingsSection(); showOutputDir(); }
   if (name === 'settings') { loadServices(); loadAutostart(); $('#deleteWarnOff').hidden = !saved.get('deleteWarned', false); }
   if (name === 'settings') loadProviders();
@@ -1089,6 +1091,7 @@ function poseWords(words) {
   }
   saved.set('poseWords', words);
 }
+setupPoseCollections($('#sAdultPoses'), toast);
 const pose = createPose($('#view-pose'), {
   api, toast, savePicture,
   // The people go to Sketch as simple bodies, to draw a room or a place around them.
@@ -8037,7 +8040,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'who', 'manual', 'chain', 'finishDraft'];
+const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'who', 'manual', 'chain', 'finishDraft', 'adultPoses'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -9378,6 +9381,7 @@ let settingsSection = saved.get('settingsSection', 'services');
 function showSettingsSection(section = settingsSection) {
   const button = $(`[data-settings-tab="${CSS.escape(section)}"]`);
   settingsSection = button ? section : 'services';
+  if (settingsSection !== 'appearance') closeAppearanceOptions();
   saved.set('settingsSection', settingsSection);
   $$('[data-settings-tab]').forEach(b => {
     const active = b.dataset.settingsTab === settingsSection;
@@ -9393,6 +9397,9 @@ function showSettingsSection(section = settingsSection) {
 }
 $$('[data-settings-tab]').forEach(b => b.addEventListener('click', () => showSettingsSection(b.dataset.settingsTab)));
 
+function closeAppearanceOptions() {
+  $$('#appearanceCard details[open]').forEach(fold => fold.open = false);
+}
 
 function setSettingsDirty(d) {
   state.settingsDirty = d;
@@ -11131,7 +11138,7 @@ function renderSettings() {
 }
 
 // The Start-up switch saves on its own, so it never makes the form unsaved.
-const marksSettingsDirty = e => { if (!['sAutostart', 'sDesktopShortcut', 'sComfyAutostart', 'sSecondAutostart', 'downloadAsk', 'sDodWipe'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
+const marksSettingsDirty = e => { if (!['sAdultPoses', 'sAutostart', 'sDesktopShortcut', 'sComfyAutostart', 'sSecondAutostart', 'downloadAsk', 'sDodWipe'].includes(e.target.id) && !e.target.closest('#cloudCard')) setSettingsDirty(true); };
 $('#settingsForm').addEventListener('input', marksSettingsDirty);
 // Where ComfyUI's output folder is, as a hint in the field (it's usually found on its own).
 function showOutputDir() {
@@ -12224,10 +12231,6 @@ $('#wfpLoras').addEventListener('keydown', e => {
 // ---------- create: Fine-tune → Rendering, the model for MOSS Image Pose ----------
 
 const poseSaves = new Map();
-function poseSelection(flow) {
-  const picker = flow?.posePicker;
-  return picker && (picker.choices.find(c => c.file === flow.overrides?.[picker.key]) || picker.choices[0]);
-}
 
 function renderPosePicker() {
   const flow = activeFlow();
@@ -12261,12 +12264,6 @@ function renderPosePicker() {
     ? 'SFT is recommended for matching the pose. 8-bit uses less graphics memory than Full.'
     : `Best with MOSS SFT: the pose guide was made for it. ${selected.family} can miss the pose or leave faces unfinished.`;
   if ($('#poseModelHint').textContent !== hint) $('#poseModelHint').textContent = hint;
-}
-
-function setPoseOverride(flow, value) {
-  const key = flow.posePicker.key;
-  flow.overrides = { ...flow.overrides };
-  if (value) flow.overrides[key] = value; else delete flow.overrides[key];
 }
 
 $('#poseModels').addEventListener('change', e => {
@@ -12425,6 +12422,7 @@ function checkWorkflowModels(id, { fresh = false } = {}) {
       if (checkedModels.get(id) !== at || !r.checked) return;
       if (r.poseMissing) state.poseMissing.set(id, new Set(r.poseMissing));
       noteMissingModels(id, r.missing, r.nodes);
+      if (r.poseMissing && showingModelTests()) renderBatch();
     })
     .catch(() => { if (checkedModels.get(id) === at) checkedModels.delete(id); });
 }
@@ -12700,12 +12698,14 @@ const writesOnce = kind => Boolean(testWriters(kind) && testPrefs().writers[kind
 // The workflows a model runs with in a model test: the ones ticked under it on that test's card, else the one picked
 // on Create. [] = every one unticked: the model sits the test out.
 const testFlowsKey = kind => (kind === 'picked' ? 'pickedFlows' : 'flows');
-function testFlowIds(kind, modelId) {
-  const have = workflowsFor(modelId).map(f => f.id);
-  const ticked = testPrefs()[testFlowsKey(kind)]?.[modelId];
-  const kept = Array.isArray(ticked) ? have.filter(id => ticked.includes(id)) : [];
-  if (Array.isArray(ticked) && (kept.length || !ticked.length)) return kept; // (ticked ones that are all deleted: back to the usual)
-  return [activeWorkflowId(modelId)].filter(Boolean);
+function testFlowOptions(kind, modelId) {
+  return modelTestOptions(workflowsFor(modelId), activeWorkflowId(modelId), testPrefs()[testFlowsKey(kind)]?.[modelId]);
+}
+function testFlowName(option, model) {
+  const { flow, pose } = option;
+  if (!pose) return flowShort(flow, model);
+  const prefix = workflowsFor(model.id).length > 1 ? flowShort(flow, model) + ' · ' : '';
+  return prefix + pose.family + ' ' + pose.size;
 }
 // A workflow's name under its model's: "V3 8-bit", without the model's name in front.
 const flowShort = (f, model) => flowTag(f.name, model.name) || (f.name.toLowerCase().startsWith(model.name.toLowerCase()) ? f.name.slice(model.name.length).replace(/^[\s·:–-]+/, '') : '') || f.name;
@@ -12727,7 +12727,12 @@ function batchOn() {
   return pickedBatches().length > 0;
 }
 
+const showingModelTests = () => isView('batches') || ['models', 'picked'].includes(testKind());
+function checkTestPoseModels() {
+  if (showingModelTests()) for (const flow of state.workflows) if (flow.posePicker) checkWorkflowModels(flow.id);
+}
 function renderBatch() {
+  checkTestPoseModels();
   const list = batches();
   $('#batchesEmpty').hidden = list.length > 0;
   if (state.batchPick === '*' && list.length < 2) state.batchPick = list[0]?.id || '';
@@ -13020,10 +13025,22 @@ async function renderBatchTakes(b, run, setup, entry) {
 // In both model tests Brains can write instead: every Brain ticked on the card writes your idea for every model.
 // One seed for the whole test (unless the workflow's seed is fixed already), so results differ by Brain or model, not by luck.
 // Why a model can't take part with what's on Create ('' when it can).
-function testModelNeed(x, flow) {
-  if (!flow) return 'no workflow yet';
+function testWorkflowNeed({ flow, pose, current }) {
+  const setup = 'its workflow needs setting up';
+  if (!pose) return flowTrouble(flow.id) ? setup : '';
+  // ComfyUI's general check covers the version on Create. Only missing
+  // nodes, the shared VAE and LoRAs affect every version of this graph.
+  const missing = state.wfMissing.get(flow.id) || [];
+  if (state.wfNodes.get(flow.id)?.length || missing.some(m => !['diffusion_models', 'text_encoders'].includes(m.folder))) return setup;
+  const pairs = state.poseMissing.get(flow.id);
+  return (pairs ? pairs.has(pose.file) : current && missing.length) ? 'needs a download' : '';
+}
+function testModelNeed(x, option) {
+  if (!option) return 'no workflow yet';
   if (x.fixedPrompt) return 'uses its own prompt';
-  if (flowTrouble(flow.id)) return 'its workflow needs setting up';
+  const why = testWorkflowNeed(option);
+  if (why) return why;
+  const { flow } = option;
   const [first, ...rest] = x.noImage ? [] : picturesFor(x, x.motionVideo ? [] : flow.imageSlots, formPictures());
   return renderInputNeed(flow, { imageFile: first ? 'here' : null, video: x.motionVideo && state.video?.file ? { file: state.video.file } : null, images: rest });
 }
@@ -13059,13 +13076,15 @@ function testPlan(kind = testKind()) {
   // One row per workflow in the test, so a model with several ticked runs once with each.
   const rows = state.models.filter(x => x.kind === m.kind).flatMap(x => {
     const on = kind === 'models' || prefs.models.includes(x.id);
-    const ids = testFlowIds(kind, x.id);
-    if (!ids.length && workflowsFor(x.id).length) return [{ id: x.id, label: x.name, model: x, flow: null, on: kind === 'picked' && on, why: 'no workflow ticked' }];
-    const named = ids.length > 1 || (ids[0] && ids[0] !== activeWorkflowId(x.id));
-    return (ids.length ? ids : [null]).map(id => {
-      const flow = state.workflows.find(f => f.id === id) || null;
-      return { id: flow ? `${x.id}/${flow.id}` : x.id, label: named ? `${x.name} · ${flowShort(flow, x)}` : x.name, model: x, flow, on, why: testModelNeed(x, flow) };
-    });
+    const options = testFlowOptions(kind, x.id);
+    const chosen = options.filter(o => o.checked);
+    if (!chosen.length && options.length) return [{ id: x.id, label: x.name, model: x, flow: null, on: kind === 'picked' && on, why: 'no workflow ticked' }];
+    const named = chosen.length > 1 || (chosen.length && chosen[0].flow.id !== activeWorkflowId(x.id));
+    return (chosen.length ? chosen : [null]).map(option => ({
+      id: option ? `${x.id}/${option.id}` : x.id,
+      label: named || option?.pose ? `${x.name} · ${testFlowName(option, x)}` : x.name,
+      model: x, flow: option?.flow || null, on, why: testModelNeed(x, option),
+    }));
   });
   const once = writesOnce(kind);
   const able = rows.filter(r => r.on && !r.why);
@@ -13192,19 +13211,25 @@ function renderTests() {
   // Every model, images first, so the ticks can be set for both kinds whatever Create is on.
   const prefs = testPrefs();
   // A model and, under it, its workflows to tick (when it has more than one to choose from).
-  const flowTicks = (test, x) => {
-    const flows = workflowsFor(x.id);
-    const on = testFlowIds(test, x.id);
-    return flows.length < 2 ? '' : `<div class="t-flows" role="group" aria-label="Workflows of ${esc(x.name)}">${flows.map(f => `<label class="check-row"><input type="checkbox" data-kind="flow" data-id="${esc(f.id)}" data-model="${esc(x.id)}" ${on.includes(f.id) ? 'checked' : ''}><span title="${esc([f.name, f.note].filter(Boolean).join('\n'))}">${flowFace(f)}${esc(flowShort(f, x))}</span></label>`).join('')}</div>`;
+  const flowTicks = (x, options) => {
+    if (options.length < 2) return '';
+    const ticks = options.map(option => {
+      const { flow, id, pose, checked } = option;
+      const why = pose ? testWorkflowNeed(option) : '';
+      const title = [flow.name, flow.note, pose?.file].filter(Boolean).join('\n');
+      return `<label class="check-row${why ? ' off' : ''}"><input type="checkbox" data-kind="flow" data-id="${esc(id)}" data-model="${esc(x.id)}" ${checked ? 'checked' : ''}><span title="${esc(title)}">${flowFace(flow)}${esc(testFlowName(option, x))}${why ? ` <small>${esc(why)}</small>` : ''}</span></label>`;
+    });
+    return `<div class="t-flows" role="group" aria-label="Workflows of ${esc(x.name)}">${ticks.join('')}</div>`;
   };
   const every = m ? state.models.filter(x => x.kind === m.kind && workflowsFor(x.id).length) : [];
   const everyTicks = every.map(x => {
-    const flows = workflowsFor(x.id);
-    const on = testFlowIds('models', x.id);
-    const why = x.fixedPrompt ? 'uses its own prompt' : models.rows.find(r => r.model === x && r.flow)?.why || '';
-    return `<div class="t-model"><label class="check-row${why ? ' off' : ''}"><input type="checkbox" data-kind="every" data-id="${esc(x.id)}" ${on.length === flows.length ? 'checked' : on.length ? 'data-some' : ''}><span>${esc(x.name)}${why ? ` <small>${esc(why)}</small>` : ''}</span></label>${flowTicks('models', x)}</div>`;
+    const options = testFlowOptions('models', x.id);
+    const on = options.filter(o => o.checked);
+    const rows = models.rows.filter(r => r.model === x && r.flow);
+    const why = x.fixedPrompt ? 'uses its own prompt' : rows.length && rows.every(r => r.why === rows[0].why) ? rows[0].why : '';
+    return `<div class="t-model"><label class="check-row${why ? ' off' : ''}"><input type="checkbox" data-kind="every" data-id="${esc(x.id)}" ${on.length === options.length ? 'checked' : on.length ? 'data-some' : ''}><span>${esc(x.name)}${why ? ` <small>${esc(why)}</small>` : ''}</span></label>${flowTicks(x, options)}</div>`;
   }).join('');
-  const group = kind => { const list = state.models.filter(x => x.kind === kind); return list.length ? `<p class="t-group">${kind === 'video' ? 'Video models' : 'Image models'}</p>${list.map(x => `<div class="t-model">${checks([{ id: x.id, label: x.name, on: prefs.models.includes(x.id), why: workflowsFor(x.id).length ? (x.fixedPrompt ? 'uses its own prompt' : '') : 'no workflow yet' }], 'model')}${prefs.models.includes(x.id) ? flowTicks('picked', x) : ''}</div>`).join('')}` : ''; };
+  const group = kind => { const list = state.models.filter(x => x.kind === kind); return list.length ? `<p class="t-group">${kind === 'video' ? 'Video models' : 'Image models'}</p>${list.map(x => `<div class="t-model">${checks([{ id: x.id, label: x.name, on: prefs.models.includes(x.id), why: workflowsFor(x.id).length ? (x.fixedPrompt ? 'uses its own prompt' : '') : 'no workflow yet' }], 'model')}${prefs.models.includes(x.id) ? flowTicks(x, testFlowOptions('picked', x.id)) : ''}</div>`).join('')}` : ''; };
   box.innerHTML = !m ? '' : [
     card('brains', '🧠 Every Brain, one idea', 'Each Brain writes a prompt from your idea, and every prompt is rendered with the same workflow, settings and seed. See which Brain writes best for this model.',
       `<details class="t-pick"><summary>Brains in the test · ${brains.rows.filter(r => r.on).length} of ${brains.rows.length}</summary><div class="t-checks">${checks(brains.rows, 'brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div></details>`),
@@ -13212,7 +13237,7 @@ function renderTests() {
       : models?.brains ? `Each Brain you tick writes your idea for every ${kindWord} model, the way that model likes it. Each model uses its own workflow, at the shape and size on Create, all on one seed.`
       : `What you type in Your idea goes to every ${kindWord} model word for word, with no Brain. Each model uses its own workflow, at the shape and size on Create, all on one seed. It makes no difference whether Use my own prompt is on.`,
       `${writer(models)}<details class="t-pick"><summary>Choose models and workflows · ${models?.runs.length ?? 0} in the test</summary><div class="t-checks">${everyTicks || '<p class="hint">No model has a workflow yet. Add one in Models &amp; workflows.</p>'}</div></details><p class="t-runs">${runs(models)}${out(models)}</p>`),
-    card('picked', '☑ The models you choose', 'The same test, for the models you tick here. A model with several workflows lists them under its name: tick each one to compare.',
+    card('picked', '☑ The models you choose', 'The same test, for the models you tick here. Tick the workflows or model versions under each name to compare them.',
       `${writer(picked)}<div class="t-checks">${group('image')}${group('video')}</div><p class="t-runs">${picked.rows.some(r => r.on) ? `${runs(picked)}${out(picked)}` : `Tick the ${kindWord} models to test.`}</p>`),
   ].join('');
   $('#testsNote').textContent = !m ? '' : can ? `Create is on ${m.name}. A test uses what Create shows when you start it.` : chainOn() ? 'A chain is set up on Create, and a chain runs by itself. Clear it in Chains to use a test.' : `${m.name} has no workflow yet, so nothing can be rendered. Add one in Models & workflows.`;
@@ -13244,9 +13269,8 @@ $('#testList').addEventListener('change', e => {
   } else if (box.dataset.kind === 'flow' || box.dataset.kind === 'every') {
     const test = box.closest('li').dataset.test;
     const modelId = box.dataset.model || id;
-    const all = workflowsFor(modelId).map(f => f.id);
-    const now = testFlowIds(test, modelId);
-    const list = box.dataset.kind === 'every' ? (box.checked ? all : []) : all.filter(f => (f === id ? box.checked : now.includes(f)));
+    const options = testFlowOptions(test, modelId);
+    const list = options.filter(o => box.dataset.kind === 'every' || o.id === id ? box.checked : o.checked).map(o => o.id);
     const key = testFlowsKey(test);
     saveTestPrefs({ [key]: { ...prefs[key], [modelId]: list } });
   } else if (box.dataset.kind === 'brain') saveTestPrefs({ brainsOff: box.checked ? prefs.brainsOff.filter(x => x !== id) : [...new Set([...prefs.brainsOff, id])] });
@@ -13400,6 +13424,7 @@ function loadComfyStatus() {
         checkWorkflowUpdates();
         const m = currentModel();
         if (m && workflowsFor(m.id).length) checkWorkflowModels(activeWorkflowId(m.id));
+        checkTestPoseModels();
         if (state.workflows.length) loadHealth(); // the server's check over every workflow (cached; fresh when ComfyUI just came back)
       } else renderComfyHealth();
       return st;

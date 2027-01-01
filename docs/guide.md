@@ -409,7 +409,7 @@ To arrange posed people with objects in a room or street and choose your view, t
 <img src="screenshots/moss-pose.png" alt="Ten image model choices in Rendering, with MOSS SFT 8-bit selected and arrows on choices that need a download" width="760">
 
 - **↓** means the model or the file that reads your words needs a download. Pick that option to see the missing files. Prompt Maker pairs the files for you and reuses anything ComfyUI already has. Dirty-Moss downloads need a free Civitai account, which you can connect in **Model files**.
-- To compare models, use **Keep it** beside the last seed, then change just the image model. Your pose, sampler and LoRAs stay in place. A queued render keeps the model you chose when you started it. **Render again** in the Library uses the model that made the picture by default.
+- To compare several models in one run, use [Ready-made tests](#ready-made-tests). To compare them one at a time, use **Keep it** beside the last seed, then change just the image model. Your pose, sampler and LoRAs stay in place. A queued render keeps the model you chose when you started it. **Render again** in the Library uses the model that made the picture by default.
 
 <img src="screenshots/pose.png" alt="Pose: one figure sitting and one standing on a black picture, colored rings around the picked arm, a small side view, and the arm's exact numbers under Properties on the right" width="900">
 
@@ -440,14 +440,18 @@ Open **Workspace → 3D scene** to arrange people and objects in a room or a str
 
 <img src="screenshots/3d-scene.png" alt="3D scene: two people at a café table in a room, objects to add on the left and the picked person's properties on the right" width="900">
 
-1. **Start from** a ready scene: **Café table**, **Living room** or **Street**. Each opens as a new scene you can change.
-2. **Add to your scene.** Search for a person or object, or choose a kind. Click one to add it, or drag it onto the picture: it lands where you drop it, on the floor or on a table, and a **Picture on the wall** dropped on a wall hangs there. There are 100 objects: **Furniture** (Dining chair, Sofa), **Home** (Floor lamp, Rug), **Kitchen** (Mug, Kettle), **Rooms and buildings** (Wall, Wall with window), **Outside** (Street lamp, Traffic light), **Vehicles** (Car, Bicycle), **Work and school** (Desk, Laptop), **Music** (Guitar, Piano), **Play and sport** (Soccer ball, Skateboard) and **Everyday** (Suitcase, Umbrella).
+Choose **Browse scenes** for previews of all 103 places. The 50 new interiors and 50 new exteriors include homes, concert stages, city squares, beaches and mountain trails. Narrow the list with **Interiors** or **Exteriors**, choose a collection, or search for a place or an object such as a piano. The three original scenes also have shortcuts beside **Start from**.
+
+<img src="screenshots/ready-scenes.png" alt="Preview rooms and outdoor settings, filter by collection and look for a particular object" width="900">
+
+1. **Choose a scene.** Open a preview or use **Café table**, **Living room** or **Street**. Each opens a separate, editable copy with the people, surroundings, light and camera already in place. Use the **Scene** menu to return to your previous work. Large ground surfaces start locked so you can move the people without moving the floor. Use the lock beside a surface to change it.
+2. **Add to your scene.** Search for a person or object, or choose a kind. Click one to add it or drag it onto the floor or a table in the picture. To hang a **Picture on the wall**, drop it on a wall. The 108 objects include platforms, curtains, awnings, fountains, pergolas and mountains. The ten kinds are **Furniture** (Dining chair, Sofa), **Home** (Floor lamp, Rug), **Kitchen** (Mug, Kettle), **Rooms and buildings** (Wall, Wall with window), **Outside** (Street lamp, Traffic light), **Vehicles** (Car, Bicycle), **Work and school** (Desk, Laptop), **Music** (Guitar, Piano), **Play and sport** (Soccer ball, Skateboard) and **Everyday** (Suitcase, Umbrella).
 3. **Arrange things.** Click a person or object in the picture or under **Things in your scene** to pick it. Drag it to move it. Choose **Turn** and drag it left or right to turn it in place; the green ring does the same, and the red and blue rings tilt it. Hold Shift for steps of 15°. For a quarter turn, use **Left 90°** or **Right 90°** beside **Facing** in Properties. **Move** and **Size** show handles to drag. Turn on **🧲 Snap** to move in steps of 25 cm and turn in steps of 15° (hold Ctrl to switch it for a moment). **World axes** moves along the room; **Own axes** moves along the way the thing itself faces. **Frame it** brings your choice into view; **Place on floor** puts it on the floor. Use **Make a copy** or **Delete** on the picked thing, and **Undo** or **Redo** to step through changes.
 4. **Work with several things at once.** Hold Shift or Ctrl and click them, or choose **Select** and drag a box around them. They then move, turn and change size together. Under **Things in your scene**, **Group** keeps them together and **Ungroup** lets them go; **👁** hides a thing, **🔒** protects it from being moved, **Rename** (or F2) changes its name, and dragging a row changes the order or puts it into a group.
 5. **Properties** lets you change the picked thing's **Name** and **Colour**, and set exact numbers for **Position**, **Turn** and **Size**. Click a number and type, or drag its colored letter sideways. Sums work: `2+0.5`, or `+=1` to add 1 to what is there. The small arrow puts a row back to normal, and **Copy** and **Paste** carry the numbers over to another thing.
 6. **Pose a person.** Choose a pose from **Starting poses** or **Your poses** from the Pose tab, and the shape of each hand. Choose **Pose this person** to change it yourself: pick a body part, then drag it, or drag its colored rings to turn it. It works as in [Pose](#pose), with **Keep in place** for a hand or a foot too. While posing, a drag that misses the person turns your view.
 7. **Choose your view.** Choose **Turn view** and drag anywhere in the picture, even over a person or a wall, to turn the whole scene. Choose it again to go back to moving things. You can also drag the background, or drag with the right mouse button anywhere. Scroll to move closer to what you point at, or farther away: you can go right up to a face or a hand, and it stops just short of it. **To choose exactly which part is in the picture**, use the zoom bar above it, from 25 to 1200%: drag the slider, use **−** and **＋**, or type a percentage. It zooms the lens and leaves the camera where it is. **Slide** lets you drag anywhere to slide the picture without moving anything in the scene (or hold Shift and drag the background). **Fit** shows the whole scene at 100%, and **Frame it** goes to what you picked. The camera can go down near the floor and look up. Under **Camera**, **Lens** offers **Wide**, **Normal** and **Close-up**.
-8. **Light** offers **Morning**, **Noon**, **Evening** and **Night**. Open **Adjust the light** to change **Direction**, **Height of the sun** and **Brightness**.
+8. **Light** offers **Morning**, **Noon**, **Evening** and **Night**. At night, up to three street lamps and campfires cast warm light. Move one to light a different part of your scene. Open **Adjust the light** to change **Direction**, **Height of the sun** and **Brightness**.
 9. Choose the picture's shape above it: **Square**, **Portrait**, **Tall**, **Landscape** or **Wide**.
 
 **Start from a photo.** Drop a photo on 3D scene, paste one, or choose **From a photo**. It becomes a new scene: the people (up to 20) posed and placed where they stood, chairs, tables, cups, cars and other things it recognises as the nearest object from the list, and your view where the camera was. The photo shows faintly on top so you can compare, until you change the view; **Show photo** turns it on and off. It is never in the picture that is sent. A message says what was left out.
@@ -990,6 +994,12 @@ Under your batches, the **Batches** page has three tests that come with the app.
 - **🎨 Every image model** (every video model, when Create is on one). With **My exact words**, what you typed in **Your idea** goes to each model word for word, with no Brain. You don't need **✍️ Use my own prompt, word for word** for this: the test sends your exact words whether it's on or off. **Choose models and workflows** lists every model with a workflow. A model with several (Dirty-Moss has one for each version, full and 8-bit) lists them under its name: tick the ones to compare, and each renders your prompt. It starts with the workflow picked on Create; the tick on the model itself takes all of its workflows or leaves the model out. Everything renders in the shape on Create and the size nearest the one on Create that it offers. **Takes** is how many each workflow makes (with ✍️ on, **Renders**). The card lists the models it runs on and the ones left out, with why: no workflow yet, a workflow that still needs files, a picture the model needs and you didn't add, or a model that only uses its own prompt.
 - **☑ The models you choose.** The same test, for the models you tick on the card, with their workflows to tick under them. The ticks are kept, apart from those of the other test.
 
+**Compare several versions of MOSS Image Pose.** Send your pose to Create, then open **Batches → The models you choose** and tick **MOSS Image Pose**. Tick **8-bit**, **Full** or both for **MOSS SFT**, **MOSS Base** or **Dirty-Moss V3**, **V2** and **V1**. These ten choices also appear under **Every image model → Choose models and workflows**. Each test starts with the version on Create and remembers your own ticks separately.
+
+For the same words on every version, choose **My exact words** or **A Brain: one prompt, used on every model**. Click **Use on Create**, then start the test on Create. Each version uses the same pose and seed. Prompt Maker skips versions marked **needs a download**. To get a missing file, pick that version in [Fine-tune → Rendering → Image model](#pose) on Create.
+
+<img src="screenshots/batch-pose.png" alt="Three of the ten MOSS Image Pose versions selected for a single prompt, with unavailable versions marked" width="900">
+
 **One seed for the whole test**, so the results differ by Brain or by model and not by luck (a workflow whose seed you fixed keeps its own). Each Brain or model is its own Saved prompts entry, tagged 🎞 **Brain test** or **Model test** (search Saved prompts by it), and is written and rendered before the next one starts. The line above the main button counts along (*Brain 2/6*). If one can't finish (a Brain that runs out of room, a model whose render fails), the test carries on with the rest and says at the end which ones didn't finish and why. **■ Stop** (or `Esc`) ends the test and keeps what finished. A test can wait in line like anything else. Your ticks and the test you picked are remembered.
 
 #### Your rating and note on a workflow
@@ -1461,6 +1471,19 @@ Use **Choose UI theme** (the half-circle icon in the header) or **Settings → A
 The colors change immediately; controls, drafts, selection and layout stay where they are. Your choice is remembered in this browser without clicking **Save settings**. If browser storage is blocked, switching still works for the current page; the next visit starts in Sage. Everything loads locally. The picker also works in the app’s saved offline copy.
 
 <img src="screenshots/themes.png" alt="The theme picker in Midnight, with previews of Sage, Sand, Ocean, Midnight, and Follow system" width="900">
+
+<details>
+<summary><b>Optional collections</b></summary>
+
+Under **Settings → Appearance**, expand **More options**, then **Optional collections**. Adults can check **I’m 18 or older. Show adult poses**. It starts off, applies immediately in this browser and is separate from the choices for looks and LoRAs.
+
+**Adult poses** opens a gallery of 40 mannequin poses. Filter by **Intimate**, **Erotic** or **Sex**, or search by name. In **Pose**, choosing one opens a new pose and keeps the previous one. A pair comes with both people in place. Pick either person to adjust them.
+
+In **3D scene**, pick a person first to replace their pose and add a partner for a pair. Without a person picked, a choice adds everyone in the pose. You can move the pair together, pick one person in the list, or use **Undo** to take back the whole choice.
+
+Turn the setting off to hide the gallery, poses you saved from it, and their figures in sketches and 3D scenes. Enabling it again brings them back. The rest of your drawings and scenes, pictures sent to Create, renders and downloads stay visible.
+
+</details>
 
 ### Loaded models
 

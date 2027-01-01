@@ -53,7 +53,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **Pictures and videos from a few words, or from your own photo.** Choose a task from the icon row—make or edit a picture, keep the same person, animate a picture, copy movement, or make a video—then describe your idea. Hover or focus an icon for its full name. The app picks a suitable model and remembers your choices; its model menu stays folded unless you want to change that choice. Write up to four prompt variations, or make images and videos directly. Every detail you typed stays in the prompt: each take is checked against your idea, and what the Brain changed is put back.
 - **[Pose](docs/guide.md#pose) one person or several.** Drag hands, feet, knees and hips, turn your view, zoom in for a close-up, and send what you see to Create. Try the same pose with MOSS SFT, MOSS Base or three versions of Dirty-Moss.
 - **[Sketch](docs/guide.md#sketch) the layout.** Draw with pens and brushes on layers, drag shapes and people onto the paper, or turn a photo into lines. Use the sketch as a reference on Create or download it as a PNG.
-- **[3D scene](docs/guide.md#3d-scene).** Arrange people and objects in a room or street, choose your view, and use the picture on Create as a reference or send just the people’s poses.
+- **[3D scene](docs/guide.md#3d-scene).** Start with any of 103 ready scenes, arrange people and objects, and choose your view. Send the picture to Create as a reference or send just the people’s poses.
 - **The same person in every shot.** Keep someone once, with one photo and a name, and pick their face whenever you make a picture or a clip: new places, new light, new scenes, and they speak in their own voice. [How it works](docs/guide.md#people).
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **From a script to a film.** Paste a script or an idea and **Story** makes scenes of it that you can play right away. Then it says the lines in your voices, draws a picture for every scene, brings them to life and puts them in the Video editor. Change one scene and the rest stays. [How it works](docs/guide.md#story).
@@ -74,6 +74,19 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.128.0 — 100 new places to set a scene.** In [3D scene](docs/guide.md#3d-scene), choose **Browse scenes** to explore 50 new interiors and 50 new exteriors. Preview a fireside reading room, a marina, a jazz café or a castle gate. Search by place or by an object you want in the shot. Each choice opens a new copy with people, props, lighting and a camera you can change. The three original shortcuts are still there. Kneeling figures now keep their feet above the floor. At night, street lamps and campfires cast warm light on nearby people and objects.
+
+<img src="docs/screenshots/ready-scenes.png" alt="Ready scenes gallery with interiors and exteriors, collection filters and search" width="900">
+
+**Compare Pose models in one run.** In [Batches → Ready-made tests](docs/guide.md#ready-made-tests), tick **MOSS Image Pose** under **The models you choose**. Pick any of the ten versions to compare them with the same pose and seed. The same choices are under **Every image model**. Each test remembers its own picks and leaves your choice on Create alone.
+
+<details>
+<summary>Optional pose collection</summary>
+
+There are also 40 optional adult poses, off by default. Adults can opt in under **Settings → Appearance → More options → Optional collections**. The choice stays in this browser. [How the collection works](docs/guide.md#appearance)
+
+</details>
 
 **1.127.0 — Story: a script becomes a film.** Paste a script, or write an idea in a few sentences, and the new [Story](docs/guide.md#story) page splits it into scenes: what you see, who is there, what is said, word for word. Press ▶ to see how it runs before anything is drawn. Then one button takes you from step to step: voices, places, a picture for every scene, clips, and a film in the Video editor. Draw more of a picture you don't like, take one from your Library, split a scene, or change the script and read it again: only what you changed is made anew. **Storyboard on paper** prints it for your client. Restart Prompt Maker once after updating.
 

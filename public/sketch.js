@@ -7,6 +7,7 @@
 //   sketch-panels.js   Colour and Layers
 //   sketch-photo.js    a photo turned into pen lines
 import { PRESETS, figuresOf, markOf, startingBody, upgraded } from './pose-figure.js';
+import { poseAllowed, onPoseAccessChange, visiblePage } from './pose-collections.js';
 import { zoomBar } from './zoom-bar.js';
 import * as M from './sketch-marks.js';
 import { easel, paint, paintLayer, paintPerson, pointsOf, rubBounds, touches, vanished } from './sketch-paint.js';
@@ -262,7 +263,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
   let people = [];
   function showPeople(saved = []) {
     people = [...Object.entries(PRESETS).map(([id, [name]]) => ({ name, mark: markOf(startingBody(id)) })),
-      ...saved.flatMap((pose, index) => figuresOf(pose).map((mark, i, all) => ({ name: `Your pose ${index + 1}${all.length > 1 ? `, person ${i + 1}` : ''}`, mark })))].filter(p => p.mark);
+      ...saved.flatMap((pose, index) => poseAllowed(pose) ? figuresOf(pose).map((mark, i, all) => ({ name: `Your pose ${index + 1}${all.length > 1 ? `, person ${i + 1}` : ''}`, mark })) : [])].filter(p => p.mark);
     $('#skPeople').replaceChildren(...people.map((p, index) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -286,6 +287,21 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
       showPeople(poses.map(upgraded).filter(pose => Array.isArray(pose.people)));
     } catch { /* the starting poses are still there */ }
   }
+  onPoseAccessChange(() => {
+    if (people.length) {
+      showPeople();
+      loadPeople();
+    }
+    if (!pages) return;
+    clearVersions();
+    if (gesture) abandon();
+    if (clip?.items.some(o => !poseAllowed(o))) clip = null;
+    picks = picks.filter(i => poseAllowed(page().items[i]));
+    board.forget();
+    thumbnails();
+    refresh();
+    layerList.thumbs();
+  });
   function updateSlots() {
     const choices = slots();
     const slot = $('#skSlot');
@@ -605,7 +621,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     const kept = layersOf(page()), one = pick();
     if (!kept.some(l => l.id === layer)) layer = kept.at(-1).id;
     draw();
-    const empty = !page().items.length;
+    const empty = !page().items.some(poseAllowed);
     $('#skPaper').style.setProperty('--ratio', canvas.width / canvas.height);
     $('#skCanvas').ariaBusy = null;
     if (one?.kind !== 'person') reposing = false;
@@ -623,7 +639,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     $('#skRedo').disabled = !redo.length;
     $('#skDownload').disabled = $('#skCopy').disabled = empty;
     $('#skClear').disabled = !page().items.some(M.reachable(page()));
-    $('#skRemove').disabled = empty && pages.length === 1;
+    $('#skRemove').disabled = empty && (pages.length === 1 || !!page().items.length);
     useButton.disabled = empty || sending;
     canvas.style.cursor = SHAPES.includes(tool) || BRUSHES.includes(tool) || ['eraser', 'pour', 'dropper'].includes(tool) ? 'crosshair' : tool === 'text' ? 'text' : tool === 'slide' ? 'grab' : 'default';
     const locked = !free(true) && !['select', 'slide', 'dropper'].includes(tool);
@@ -795,7 +811,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     let h = paperH * .56 * widest(people[0].mark) / widest(mark), w = h * mark.w / mark.h;
     const fit = Math.min(1, paperW * .94 / w, paperH * .94 / h);
     [w, h] = [Math.round(w * fit), Math.round(h * fit)];
-    return { kind: 'person', ...styled(), x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, label: '', limbs: mark.limbs };
+    return { kind: 'person', ...styled(), ...mark, x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, label: '' };
   }
   // The pose of the selected person is swapped for another: they keep their feet, their size and their look.
   function repose(mark) {
@@ -804,6 +820,8 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     const item = pick(), fit = Math.min(1, MOST.person / tall(item), MOST.person / wide(item)), h = Math.round(tall(item) * fit), w = Math.round(wide(item) * fit);
     reposing = false;
     const next = { ...item, x: Math.round(item.x + (item.w - w) / 2), y: item.y + item.h - h, w, h, limbs: mark.limbs };
+    if (mark.adult) next.adult = true;
+    else delete next.adult;
     delete next.rubs; // (what was rubbed out of the old pose means nothing on another)
     commit(withItems(page().items.with(picks[0], M.moved(next, ...within([next], 0, 0, [item])))));
   }
@@ -1094,7 +1112,8 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     changing.end();
     await open();
     if (!pages) throw new Error('Couldn’t open your sketches. Open Sketch and try again.');
-    const items = marks.map(mark => ({ kind: 'person', ink: INKS.Charcoal, weight: 9, fill: false, x: mark.x, y: mark.y, w: mark.w, h: mark.h, label: '', limbs: mark.limbs }));
+    if (!marks.every(poseAllowed)) throw new Error('This pose is hidden in this browser.');
+    const items = marks.map(mark => ({ kind: 'person', ink: INKS.Charcoal, weight: 9, fill: false, label: '', ...mark }));
     const made = { frame: frameId, items };
     if (page().items.length) {
       if (pages.length >= 100) throw new Error('Delete a sketch first to make room for another.');
@@ -1103,7 +1122,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     } else pages[current] = made;
     switchPage(current);
   }
-  earlierVersions({
+  const clearVersions = earlierVersions({
     button: $('#skEarlier'), kind: 'sketch', one: 'sketch', api, toast, pages: () => pages, page,
     async paint(el, p) { await shelf.ready(p); paint(el, p, 1 / 6, shelf.get); },
     back(p, deleted) {
@@ -1129,7 +1148,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     try {
       const drawn = page(), make = changing.make; // (what was on screen when the button was pressed)
       await whenSaved(() => saving);
-      const image = await finished(), source = { kind: 'sketch', page: page() };
+      const image = await finished(), source = { kind: 'sketch', page: visiblePage(page()) };
       if (page() !== drawn) throw new Error('The sketch changed before the picture was ready. Try again.');
       if (make) await make(image, source, canvas.width / canvas.height);
       else await use(image, canvas.width / canvas.height, Number($('#skSlot').value), source);
@@ -1288,7 +1307,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     const [next, id] = M.withRub(page(), { size, soft, ...box, path }), reach = { x: box.x - size / 2 - 1, y: box.y - size / 2 - 1, w: box.w + size + 2, h: box.h + size + 2 };
     let hits = 0;
     const items = next.items.map(o => {
-      if (layerOf(o) !== layer) return o;
+      if (layerOf(o) !== layer || !poseAllowed(o)) return o;
       const ink = M.inkBounds(o);
       if (!M.meet(ink, reach) || !M.crosses(points, size, ink)) return o;
       hits++;
@@ -1369,7 +1388,7 @@ export function createSketch(root, { api, toast, slots, use, savePicture, pickFr
     gesture = { id: e.pointerId, action, kind, mark, x, y, touch, at: Date.now(), from: seen(), start: [e.clientX, e.clientY], ...more };
     if (action === 'line') startLine(e);
     if (action === 'rub') startRub(e);
-    if (action === 'whole') { gesture.gone = new Set(); gesture.items = page().items.filter(o => layerOf(o) === layer); takeWhole(e); }
+    if (action === 'whole') { gesture.gone = new Set(); gesture.items = page().items.filter(o => layerOf(o) === layer && poseAllowed(o)); takeWhole(e); }
     if (action === 'dropper') takeColour(e);
     if (action === 'slide') canvas.style.cursor = 'grabbing';
     if (action === 'move' || action === 'box') refresh();

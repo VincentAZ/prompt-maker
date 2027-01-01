@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { normalizeSweep, sweepRows, sweepSetup } from '../public/batches.js';
+import { modelTestOptions, normalizeSweep, sweepRows, sweepSetup } from '../public/batches.js';
 
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-updates-unit-'));
 process.env.PROMPT_MAKER_DATA = scratch;
@@ -299,6 +299,34 @@ test('MOSS Image Pose sends the guide to both encoders, sizes from it and saves 
   assert.deepEqual(prompt['11'].inputs, { samples: ['10', 0], vae: ['3', 0] });
   const outputs = Object.values(prompt).filter(n => /Save|Preview/.test(n.class_type));
   assert.deepEqual(outputs.map(n => [n.class_type, n.inputs.images]), [['SaveImage', ['11', 0]]]);
+});
+
+test('model tests can mix Pose versions with other workflows and keep Create independent', async () => {
+  const { posePicker } = await import('../lib/moss-pose.js');
+  const { key, choices } = posePicker;
+  const pose = { id: 'starter', posePicker, overrides: { [key]: choices[7].file, '10|steps': 18 } };
+  const upload = { id: 'upload', overrides: {} };
+  const flows = [pose, upload];
+  const before = structuredClone(flows);
+  const options = modelTestOptions(flows, pose.id);
+  const checked = (ids, active = pose.id) => modelTestOptions(flows, active, ids).filter(o => o.checked).map(o => o.id);
+  const ids = options.map(o => o.id);
+  assert.equal(new Set(ids).size, 11);
+  assert.deepEqual(checked(), [ids[7]]);
+  assert.deepEqual(checked([pose.id]), [ids[7]], 'the old tick selects one version');
+  assert.deepEqual(checked([], upload.id), []);
+  assert.deepEqual(checked(['gone'], upload.id), [upload.id]);
+  assert.deepEqual(checked([ids[4], upload.id, ids[0], 'gone']), [ids[0], ids[4], upload.id]);
+  assert.equal(options.at(-1).flow, upload);
+  for (const [i, c] of choices.entries()) {
+    const { flow } = options[i];
+    assert.equal(flow.id, pose.id);
+    assert.deepEqual(flow.overrides, { '10|steps': 18, ...(i ? { [key]: c.file } : {}) });
+  }
+  assert.deepEqual(flows, before);
+  pose.overrides[key] = choices[2].file;
+  assert.deepEqual(checked([ids[7]]), [ids[7]], 'explicit ticks stay fixed when Create changes');
+  assert.equal(options[7].flow.overrides[key], choices[7].file, 'the queued version is independent as well');
 });
 
 test('queued Pose runs use their original pair of files and keep the guide, including old runs with no model override', async () => {

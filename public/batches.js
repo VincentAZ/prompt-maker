@@ -65,3 +65,36 @@ export function sweepSetup(base, row, size) {
   }
   return next;
 }
+
+// Create and the ready-made tests use the same model picker. The first choice
+// is the starter's own model, represented by leaving its override out.
+export function poseSelection(flow) {
+  const picker = flow?.posePicker;
+  return picker && (picker.choices.find(c => c.file === flow.overrides?.[picker.key]) || picker.choices[0]);
+}
+
+export function setPoseOverride(flow, file) {
+  const { key, choices } = flow.posePicker;
+  flow.overrides = { ...flow.overrides };
+  if (file && file !== choices[0].file) flow.overrides[key] = file;
+  else delete flow.overrides[key];
+}
+
+// One checkbox per workflow, or per model version for the Pose starter. The
+// checkbox id distinguishes runs of one graph. The render keeps its real id.
+// A bare workflow id from older settings follows the choice on Create.
+export function modelTestOptions(flows, activeId, ticked) {
+  const options = flows.flatMap(flow => {
+    const selected = poseSelection(flow);
+    if (!selected) return [{ id: flow.id, flow, current: true }];
+    return flow.posePicker.choices.map(pose => {
+      const copy = { ...flow };
+      setPoseOverride(copy, pose.file);
+      return { id: `${flow.id}|${pose.file}`, flow: copy, pose, current: pose === selected };
+    });
+  });
+  const matches = (option, ids) => ids.includes(option.id) || (option.current && ids.includes(option.flow.id));
+  // An empty list is deliberate. Only fall back if every saved choice is gone.
+  const ids = Array.isArray(ticked) && (!ticked.length || options.some(o => matches(o, ticked))) ? ticked : [activeId];
+  return options.map(option => ({ ...option, checked: matches(option, ids) }));
+}

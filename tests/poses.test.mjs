@@ -21,6 +21,12 @@ const body = page => page.people[0].body;
 const withBody = (page, next) => withPerson(page, 0, { ...page.people[0], body: next });
 const found = page => drawn(body(page), camera(page), putter(page.people[0].place));
 
+test('the browser’s opt-in cannot move to another browser or survive clearing all work', async () => {
+  await store.keepWindowPrefs({ 'pm.adultPoses': 'true', 'pm.uiTheme': 'sage' });
+  assert.deepEqual((await store.getWindowPrefs()).prefs, { 'pm.uiTheme': 'sage' });
+  await store.dropWindowPrefs();
+});
+
 test('the posebook starts with one standing figure, takes real poses and refuses broken ones', async () => {
   const book = await store.getPoses();
   assert.deepEqual(book.pages, [newPose()]);
@@ -73,7 +79,7 @@ test('every starting pose is a sound pose with its feet on or above the floor, a
     assert.deepEqual(seen.outside, [], `${id}: all of it fits in the picture`);
     assert(!cutOff(page), id);
     assert.equal(seen.body.filter(Boolean).length, 18, id);
-    for (const { a, b, r } of limbsOf(body(page))) assert([...a, ...b, r].every(Number.isFinite) && Math.min(a[1], b[1]) - r > (id === 'kneeling' ? -.2 : -.03), `${id}: the mannequin stays on the floor (a kneeling foot points down)`);
+    for (const { a, b, r } of limbsOf(body(page))) assert([...a, ...b, r].every(Number.isFinite) && Math.min(a[1], b[1]) - r > -.03, `${id}: the mannequin stays on the floor`);
   }
 });
 

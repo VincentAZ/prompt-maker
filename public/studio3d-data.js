@@ -1,5 +1,5 @@
 // Shared by the scene editor and its store. Sizes are multiples of the original, positions in metres.
-import { startingBody as preset } from './pose-figure.js';
+import { camera, putter, startingBody as preset } from './pose-figure.js';
 
 // The shared rig owns optional hand/foot pins. Carry them with a pose
 // without inventing targets or including Pose-only seats and placement.
@@ -20,6 +20,43 @@ export const newScene = () => ({
   light: { azimuth: 35, elevation: 50, intensity: 2 },
   items: [freshItem('p1', 'Person 1')],
 });
+
+// Place a complete pose as a unit, at the selected person or at an open spot. Keep the view of an
+// existing set. With just one person in the scene we can match the pose's original framing too.
+export function placePose(scene, pose, anchor, spot, makeId) {
+  const at = anchor?.position || spot, size = anchor?.scale[0] || 1;
+  const frame = anchor && scene.items.length === 1;
+  const [x, , z] = scene.camera.from;
+  const turn = frame ? 0 : Math.atan2(x - at[0], z - at[2]) * 180 / Math.PI - pose.view[0];
+  const put = putter({ at, turn, size });
+  const added = [], names = new Set(scene.items.map(i => i.name));
+  let n = 1;
+  for (const { body, place } of pose.people) {
+    const replace = !added.length && anchor;
+    while (names.has('Person ' + n)) n++;
+    const item = replace ? { ...anchor } : freshItem(makeId(), 'Person ' + n++);
+    if (added.length) item.colour = '#99644b';
+    if (anchor?.parent) item.parent = anchor.parent;
+    if (pose.adult) item.adult = true;
+    item.body = sceneBody(body);
+    item.position = put(place.at).map(v => Math.max(-1000, Math.min(1000, v)));
+    item.rotation = [0, turn + place.turn, 0];
+    item.scale = Array(3).fill(size * place.size);
+    added.push(item);
+  }
+  if (anchor) scene.items.splice(scene.items.indexOf(anchor), 1, ...added);
+  else scene.items.push(...added);
+  if (frame) {
+    const { from, forward, reach, H, focal } = camera(pose);
+    scene.frame = pose.frame;
+    delete scene.photoSize;
+    scene.camera = {
+      from: put(from), target: put(from.map((v, i) => v + forward[i] * reach)),
+      fov: Number((360 / Math.PI * Math.atan(H / (2 * focal))).toFixed(3)),
+    };
+  }
+  return added.map(i => i.id);
+}
 
 // The list owns the order. Parents are references, never transforms: moving a
 // row into or out of a group leaves the picture exactly where it was.

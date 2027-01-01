@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> SYSTEMCTL_BIN=/bin/false PROMPT_MAKER_ELEVENLABS=<address of tests/mock-elevenlabs.mjs> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests batch-pose loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene ready-scenes earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -288,6 +288,26 @@ const steps = {
     await js(`document.activeElement?.blur(); 1`);
     await sleep(600); await shot('3d-scene');
   },
+  // A clean browser shows only ready scenes. Wait for all the tiles in view, including a partial last row.
+  async ['ready-scenes']() {
+    await open(`${DEMO}/#studio3d`);
+    await js("document.querySelector('#scBrowse').click(); 1");
+    for (let i = 0; i < 150; i++) {
+      if (await js(`(() => {
+        const grid = document.querySelector('#scGallery[open] .starter-grid');
+        if (!grid || grid.children.length !== 103) return false;
+        const bottom = grid.getBoundingClientRect().bottom;
+        const shown = [...grid.querySelectorAll('canvas')].filter(c => c.getBoundingClientRect().top < bottom);
+        return shown.length >= 8 && shown.every(c => c.hasAttribute('data-ready') && !c.hidden);
+      })()`)) {
+        await js('document.activeElement?.blur(); 1');
+        await shot('ready-scenes');
+        return;
+      }
+      await sleep(150);
+    }
+    throw new Error('The ready scene previews did not finish.');
+  },
   // Earlier versions: three ready scenes, one of them changed and two deleted, through the app's own save.
   async ['earlier-versions']() {
     await open(`${DEMO}/#studio3d`);
@@ -515,6 +535,28 @@ const steps = {
     await sleep(500);
     if (await js(`document.querySelectorAll('#testList li').length`) !== 3) throw new Error('Expected the three ready-made tests.');
     await shot('batch-tests');
+  },
+  async ['batch-pose']() {
+    await open(`${DEMO}/#pose`);
+    await js(`document.querySelector('#poSay').checked = false; document.querySelector('#poUse').click(); 1`);
+    await sleep(1500);
+    await js(`document.querySelector('.tabs [data-view="batches"]').click(); 1`);
+    await sleep(500);
+    const card = '#testList li[data-test="picked"]';
+    const picks = await js(`(() => {
+      const one = selector => document.querySelector('${card} ' + selector);
+      one('input[data-kind="writer"][data-id="once"]').click();
+      const model = one('input[data-kind="model"][data-id="moss-image-pose"]');
+      if (!model.checked) model.click();
+      const options = () => [...document.querySelectorAll('${card} input[data-kind="flow"][data-model="moss-image-pose"]')];
+      if (options().length !== 10) throw new Error('Expected ten Pose models');
+      for (const i of [1, 7]) if (!options()[i].checked) options()[i].click();
+      document.querySelector('${card}').scrollIntoView({ block: 'start' });
+      return options().filter(box => box.checked).length;
+    })()`);
+    await sleep(600);
+    if (picks !== 3 || !(await js(`document.querySelector('${card} .t-runs').innerText.includes('Runs on 3:')`))) throw new Error('Expected three Pose models ready to compare.');
+    await shot('batch-pose');
   },
   async ['workflow-help']() {
     await open(`${CLEAN}/#create`);

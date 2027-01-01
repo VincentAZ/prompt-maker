@@ -1,10 +1,14 @@
 // The 3D scene's objects and ready scenes: every record is complete, stands on the floor and has a sensible size.
 // Run: node --test tests/studio3d-props.test.mjs
 import test from 'node:test';
+import { buildItem, release } from '../public/studio3d-models.js';
+import { PerspectiveCamera, Raycaster, Vector3 } from '../public/vendor/three/three.module.min.js';
+import { cameraFrom } from '../public/studio3d-people.js';
+import { validScenes } from '../lib/scenes.js';
 import assert from 'node:assert/strict';
 import { KINDS, PROPS, partsOf, boundsOf } from '../public/studio3d-props.js';
-import { STARTERS } from '../public/studio3d-starters.js';
-import { FRAMES, HANDS, SEAT, TURNS } from '../public/pose-figure.js';
+import { GALLERY, STARTERS, QUICK_STARTS } from '../public/studio3d-starters.js';
+import { FRAMES, HANDS, PARTS, SEAT, TURNS, solve, onPicture, putter, limbsOf } from '../public/pose-figure.js';
 
 const number = n => typeof n === 'number' && Number.isFinite(n);
 const between = (n, lo, hi) => number(n) && n >= lo && n <= hi;
@@ -29,10 +33,10 @@ const SOLIDS = {
 const OPTIONAL = ['round', 'top', 'half', 'arc'];
 const LOOKS = ['matte', 'metal', 'glass', 'glow'];
 
-test('a hundred objects of ten kinds, each with its own id and name', () => {
-  assert.equal(PROPS.length, 100);
-  assert.equal(new Set(PROPS.map(p => p.id)).size, 100);
-  assert.equal(new Set(PROPS.map(p => p.name)).size, 100);
+test('108 objects of ten kinds, each with its own id and name', () => {
+  assert.equal(PROPS.length, 108);
+  assert.equal(new Set(PROPS.map(p => p.id)).size, 108);
+  assert.equal(new Set(PROPS.map(p => p.name)).size, 108);
   assert.equal(KINDS.length, 10);
   assert.equal(new Set(KINDS).size, 10);
   assert.deepEqual(new Set(PROPS.map(p => p.kind)), new Set(KINDS));
@@ -49,7 +53,7 @@ test('every record is complete and says nothing the renderer does not know', () 
       assert.match(colour, /^#[0-9a-f]{6}$/, `${prop.id}: ${name}`);
       assert.ok(prop.parts.some(p => (p.colour || 'main') === name), `${prop.id}: nothing is ${name}`);
     }
-    assert.ok(between(prop.parts.length, 3, 12), `${prop.id}: ${prop.parts.length} parts`);
+    assert.ok(between(prop.parts.length, prop.id === 'platform' ? 1 : 3, 12), `${prop.id}: ${prop.parts.length} parts`);
     prop.parts.forEach((part, i) => {
       const where = `${prop.id}, part ${i + 1} (${part.solid})`, measures = SOLIDS[part.solid];
       assert.ok(measures, where);
@@ -114,6 +118,7 @@ test('every object stands on the floor, over its own middle', () => {
 
 // How big the real thing is, in metres: its height, then its longer side on the floor.
 const REAL = {
+  platform: [.2, 3], counter: [1, 2], curtains: [2.45, 2.5], awning: [.68, 2.4], planter: [.7, 1.16], fountain: [1.6, 2.7], pergola: [2.9, 4.2], mountains: [7, 18],
   'dining-chair': [.9, .5], armchair: [.9, .85], sofa: [.85, 2], stool: [.45, .4], 'bar-stool': [.95, .42], bed: [1.1, 2.1], 'dining-table': [.75, 1.6], 'cafe-table': [.74, .7], 'coffee-table': [.42, 1.1], bookshelf: [1.8, .9], wardrobe: [2, 1.2],
   'floor-lamp': [1.6, .45], 'table-lamp': [.5, .32], 'ceiling-lamp': [.9, .45], mirror: [1.7, .7], rug: [.02, 2.1], cushion: [.43, .45], 'picture-frame': [.6, .8], 'wall-clock': [.32, .32], vase: [.45, .25], 'house-plant': [1.1, .9], tv: [1.3, 1.5], fireplace: [1.15, 1.6],
   fridge: [1.85, .7], cooker: [1, .6], 'kitchen-counter': [1.2, 1.85], mug: [.095, .11], 'cup-and-saucer': [.065, .15], plate: [.025, .37], 'fruit-bowl': [.18, .29], bottle: [.3, .076], 'wine-glass': [.2, .08], 'frying-pan': [.08, .48], 'cooking-pot': [.23, .32], kettle: [.22, .26], cake: [.33, .33],
@@ -146,8 +151,11 @@ test('things made for each other fit', () => {
 });
 
 test('the ready scenes are pages the scene book can keep', () => {
-  assert.equal(STARTERS.length, 3);
-  assert.equal(new Set(STARTERS.map(s => s.id)).size, 3);
+  assert.deepEqual(QUICK_STARTS.map(s => s.id), ['cafe', 'living-room', 'street']);
+  assert.equal(STARTERS.length, 103);
+  assert.deepEqual(new Set(GALLERY), new Set(STARTERS));
+  assert(validScenes({ current: 0, pages: STARTERS.map(s => s.page) }));
+  for (const key of ['id', 'name']) assert.equal(new Set(STARTERS.map(s => s[key])).size, 103);
   for (const { id, name, page } of STARTERS) {
     assert.ok(id && name && page.name === name, id);
     assert.deepEqual(Object.keys(page).sort(), ['camera', 'frame', 'items', 'light', 'name', 'version']);
@@ -161,8 +169,8 @@ test('the ready scenes are pages the scene book can keep', () => {
     assert.ok(between(page.items.filter(i => i.kind === 'person').length, 1, 2));
     for (const item of page.items) {
       const own = item.kind === 'person' ? 'body' : 'prop';
-      assert.deepEqual(Object.keys(item).sort(), ['colour', 'id', 'kind', 'name', own, 'position', 'rotation', 'scale'].sort(), item.name);
-      assert.ok(item.name && triple(item.position, -20, 20) && triple(item.rotation, -360, 360) && triple(item.scale, .1, 10), item.name);
+      assert.deepEqual(Object.keys(item).sort(), ['colour', 'id', 'kind', 'name', own, 'position', 'rotation', 'scale', ...(item.locked ? ['locked'] : [])].sort(), item.name);
+      assert.ok(item.name && triple(item.position, -30, 30) && triple(item.rotation, -360, 360) && triple(item.scale, .01, 20), item.name);
       assert.match(item.colour, /^#[0-9a-f]{6}$/);
       if (item.kind === 'prop') { assert.ok(PROPS.some(p => p.id === item.prop), item.prop); continue; }
       assert.equal(item.kind, 'person');
@@ -171,15 +179,15 @@ test('the ready scenes are pages the scene book can keep', () => {
       assert.deepEqual(Object.keys(item.body.turn).sort(), [...TURNS].sort());
       for (const turn of Object.values(item.body.turn)) assert.ok(triple(turn, -360, 360));
       assert.ok(item.body.hands.length === 2 && item.body.hands.every(h => h in HANDS));
-      if (item.body.at[1] < .7) assert.ok(page.items.some(seat => /chair|sofa|bench/.test(seat.prop) && Math.hypot(seat.position[0] - item.position[0], seat.position[2] - item.position[2]) < .8), `${item.name} sits on nothing`);
+      if (item.body.at[1] < .7 && item.body.turn.lHip[0] < -65) assert.ok(page.items.some(seat => /chair|sofa|bench|stool/.test(seat.prop) && Math.hypot(seat.position[0] - item.position[0], seat.position[2] - item.position[2]) < .8), `${item.name} sits on nothing`);
     }
     assert.deepEqual(JSON.parse(JSON.stringify(page)), page); // nothing is lost when it is saved
   }
 });
 
-test('in the ready scenes, things stand on the floor, on a table or on the wall', () => {
+test('in the three quick starts, things stand on the floor, on a table or on the wall', () => {
   const box = item => { const b = boundsOf(PROPS.find(p => p.id === item.prop)); return { min: b.min.map((n, k) => n * item.scale[k]), max: b.max.map((n, k) => n * item.scale[k]) }; };
-  for (const { page } of STARTERS) for (const item of page.items) {
+  for (const { page } of QUICK_STARTS) for (const item of page.items) {
     if (!item.position[1]) continue;
     const under = page.items.filter(i => /table|desk/.test(i.prop) && Math.hypot(i.position[0] - item.position[0], i.position[2] - item.position[2]) < .5);
     if (under.length) near(item.position[1], box(under[0]).max[1], .003);
@@ -187,5 +195,65 @@ test('in the ready scenes, things stand on the floor, on a table or on the wall'
       const wall = page.items.find(i => i.prop === 'wall' && Math.abs(i.position[0] - item.position[0]) < 1.5);
       near(item.position[2] + box(item).min[2], wall.position[2] + .06, .01);
     }
+  }
+});
+
+test('50 interiors and 50 exteriors, each a different furnished set with its people in frame', () => {
+  const added = STARTERS.filter(s => !QUICK_STARTS.includes(s));
+  const plans = new Set();
+  for (const kind of ['Interior', 'Exterior']) {
+    const scenes = added.filter(s => s.kind === kind);
+    assert.equal(scenes.length, 50);
+    assert.equal(new Set(scenes.map(s => s.group)).size, 5);
+    for (const { id, page } of scenes) {
+      const objects = page.items.filter(i => i.kind === 'prop');
+      assert.ok(objects.length >= 10 && new Set(objects.map(o => o.prop)).size >= 5, id);
+      assert.ok(objects.some(o => o.locked && o.prop === 'platform'), id);
+      if (kind === 'Interior') assert.ok(objects.filter(o => o.prop.startsWith('wall')).length >= 4, id);
+      plans.add(JSON.stringify(objects.map(o => [o.prop, o.position]).sort()));
+      const [w, h] = FRAMES[page.frame];
+      const lens = new PerspectiveCamera(page.camera.fov, w / h);
+      lens.position.fromArray(page.camera.from);
+      lens.lookAt(new Vector3(...page.camera.target));
+      const cam = cameraFrom(lens, w, h);
+      for (const { position, rotation, scale, body } of page.items.filter(i => i.body)) {
+        const put = putter({ at: position, turn: rotation[1], size: scale[0] });
+        for (const [joint, spot] of Object.entries(solve(body).at)) {
+          const [x, y] = onPicture(cam, put(spot)) || [];
+          assert.ok(between(x, 0, w) && between(y, 0, h), `${id} ${joint} outside the picture at ${x},${y}`);
+        }
+      }
+    }
+  }
+  assert.equal(plans.size, 100);
+});
+
+test('people in the new scenes have clear faces and rest on the floor or a raised surface', () => {
+  const down = new Vector3(0, -1, 0);
+  for (const { id, page } of STARTERS.filter(s => !QUICK_STARTS.includes(s))) {
+    const models = page.items.map(buildItem);
+    const from = new Vector3(...page.camera.from);
+    try {
+      for (const [index, person] of page.items.entries()) {
+        if (!person.body) continue;
+        const others = models.filter((_, i) => i !== index);
+        const { position, rotation, scale, body } = person;
+        const put = putter({ at: position, turn: rotation[1], size: scale[0] });
+        const face = new Vector3(...put(PARTS.head.at(solve(body))));
+        const sight = new Raycaster(from, face.clone().sub(from).normalize(), 0, from.distanceTo(face) - .03);
+        assert.equal(sight.intersectObjects(others).length, 0, `${id}: ${person.name} obscured`);
+
+        // Test the bottoms of the lowest capsules against the actual surfaces,
+        // including stages and steps. Allow a few cm for rounded shoes and knees.
+        const ends = limbsOf(body).flatMap(({ a, b, r }) => [a, b].map(p => new Vector3(...put(p)).addScaledVector(down, r * scale[0])));
+        const lowest = Math.min(...ends.map(p => p.y));
+        assert.ok(ends.some(p => {
+          if (p.y > lowest + .03) return false;
+          const ray = new Raycaster(p.clone().addScaledVector(down, -.15), down, 0, .2);
+          const [hit] = ray.intersectObjects(others);
+          return Math.abs(p.y - (hit?.point.y ?? 0)) < .04;
+        }), `${id}: ${person.name} needs support`);
+      }
+    } finally { models.forEach(release); }
   }
 });

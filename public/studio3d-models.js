@@ -90,6 +90,8 @@ export function buildProp(prop, colour = prop.colours.main) {
     const key = part.colour + part.look;
     if (!surfaces.has(key)) surfaces.set(key, material(part.colour, part.look));
     const mesh = addMesh(group, geometry(part), surfaces.get(key));
+    // A large flat platform is a closed box. Its back casts a clean shadow without striping its own top.
+    if (prop.id === 'platform') mesh.material.shadowSide = T.BackSide;
     // Antialiasing can pick a sliver of the end face where walls meet.
     // Push steep faces back in the depth buffer without changing shadows.
     if (['wall', 'wall-with-window', 'wall-with-door'].includes(prop.id)) {

@@ -3,6 +3,7 @@
 // The picture is always painted from the marks themselves, at the size asked for. On the page it is kept in pieces
 // (one canvas a layer), so a new stroke only paints itself: easel() below.
 import { FRAMES, INKS, WHOLE, FIRST, SAME, BRUSHES, layersOf, layerOf, centre, crosses, through, unturned, inkBounds, meet, isSegment, isClosed, clamp, placed, unpackForce, curveThrough, curvePoints, trail, rgbOf } from './sketch-marks.js';
+import { poseAllowed } from './pose-collections.js';
 
 function surface(w, h) {
   const canvas = document.createElement('canvas');
@@ -406,7 +407,11 @@ function sheet(canvas, env) {
 }
 const shownLayers = page => {
   const byLayer = new Map();
-  for (const o of page.items) { const id = layerOf(o); if (byLayer.has(id)) byLayer.get(id).push(o); else byLayer.set(id, [o]); }
+  for (const o of page.items) {
+    if (!poseAllowed(o)) continue;
+    const id = layerOf(o);
+    if (byLayer.has(id)) byLayer.get(id).push(o); else byLayer.set(id, [o]);
+  }
   return layersOf(page).filter(l => !l.hidden).map(l => ({ ...l, opacity: l.opacity ?? 1, items: byLayer.get(l.id) || [] }));
 };
 // The whole picture in one go, at any size: small pictures, and the tests. The lowest layer goes straight onto the
@@ -427,7 +432,7 @@ export function paint(canvas, page, scale = 1, picture) {
 export function paintLayer(canvas, page, id, scale, picture, { clear = false, from = 0 } = {}) {
   const env = setup(page, scale, picture), main = sheet(canvas, env);
   clearTo(main, env, clear ? null : env.paper);
-  drawMarks(main.ctx, all(page.items.filter(o => layerOf(o) === id).slice(from)), env, clear);
+  drawMarks(main.ctx, all(page.items.filter(o => layerOf(o) === id).slice(from).filter(poseAllowed)), env, clear);
   return canvas;
 }
 

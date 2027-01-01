@@ -6,11 +6,13 @@ import { sceneFromPhoto } from './studio3d-photo.js';
 import { inspector, answer } from './inspector.js';
 import { parts } from './studio3d-people.js';
 import { FRAME_NAMES, PRESETS, HANDS, PARTS, setSlider, sliderValue, PINS, held, pinned } from './pose-figure.js';
-import { MAX_ITEMS, MAX_PAGES, MIN_ZOOM, MAX_ZOOM, freshItem, newScene, startingBody, sceneBody, hierarchy, groupRows, ungroupRow, moveRow } from './studio3d-data.js';
+import { MAX_ITEMS, MAX_PAGES, MIN_ZOOM, MAX_ZOOM, freshItem, newScene, startingBody, sceneBody, placePose, hierarchy, groupRows, ungroupRow, moveRow } from './studio3d-data.js';
 import { zoomBar } from './zoom-bar.js';
-import { PROPS, KINDS } from './studio3d-props.js';
-import { STARTERS } from './studio3d-starters.js';
-import { createView, facingAfter } from './studio3d-view.js';
+import { PROPS, KINDS, SET_PIECES } from './studio3d-props.js';
+import { starterPicker } from './starter-picker.js';
+import { addPosePicker, onPoseAccessChange, poseAllowed, visiblePage } from './pose-collections.js';
+import { QUICK_STARTS, GALLERY } from './studio3d-starters.js';
+import { createView, facingAfter, scenePreviews } from './studio3d-view.js';
 
 const transforms = {
   position: { label: 'Position', unit: 'm', min: -1000, max: 1000, step: .01, digits: 4, reset: 0 },
@@ -68,7 +70,10 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
         <button class="btn small" id="scNew">＋ New</button>
         <button class="btn small" id="scEarlier">🕘 Earlier versions</button>
         <button class="btn small danger" id="scRemove">Delete scene</button>
-        <div class="sk-row" id="scStarters">Start from</div>
+        <div class="sk-row sc-start">
+          <div class="sk-row" id="scStarters">Start from</div>
+          <button type="button" class="btn small" id="scBrowse">Browse scenes…</button>
+        </div>
       </div>
       <div class="sc-work">
         <aside class="sc-side" aria-label="Scene">
@@ -180,7 +185,8 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   const leaves = () => branches().flatMap(r => r.available);
   const chosen = () => leaves().map(id => tree.rows.get(id).item);
   const picked = () => chosen()[0];
-  const first = () => hierarchy(page().items).roots.filter(r => r.available.length).slice(0, 1).map(r => r.item.id);
+  const visibleTree = p => hierarchy(visiblePage(p).items);
+  const first = () => visibleTree(page()).roots.filter(r => r.available.length).slice(0, 1).map(r => r.item.id);
   const changing = changeLine(root, $('#scUse'));
   const usable = row => row && !row.hidden && !row.locked;
   function toggle(id) {
@@ -283,8 +289,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       dirty = true;
       const rejected = err.status === 400 && err.message.startsWith('Check the scene.');
       const server = rejected && await api('/api/scenes').catch(() => null);
-      const oldServer = server && ((!server.pins && book.pages.some(p => p.items.some(i => i.body?.pins))) || (!server.photoSize && book.pages.some(p => p.photoSize)) || (!server.views && book.pages.some(p => p.camera.zoom)) ||
-        (!server.hierarchy && book.pages.some(p => p.items.some(i => i.parent || i.hidden || i.locked || i.kind === 'group'))));
+      const oldServer = server && !server.collections;
       status.textContent = oldServer ? 'Not saved yet. Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : `Not saved. ${err.message}`;
       $('#scRetry').hidden = false;
     } finally {
@@ -300,6 +305,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     models.keep(kept);
   }
   function close() {
+    browse?.close();
     if (!view) return;
     if (before?.camera) finishCamera();
     else if (before) finish();
@@ -471,11 +477,13 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       const { pages } = await api('/api/poses');
       bodies = [];
       savedPoses.replaceChildren();
-      pages.forEach(({ people }, i) => {
+      pages.forEach((pose, i) => {
+        if (!poseAllowed(pose)) return;
+        const { people } = pose;
         people.forEach(({ body }, j) => {
           const name = 'Pose ' + (i + 1) + (people.length > 1 ? ' · Person ' + (j + 1) : '');
           savedPoses.append(new Option(name, 'saved-' + bodies.length));
-          bodies.push(sceneBody(body));
+          bodies.push({ body: sceneBody(body), adult: pose.adult });
         });
       });
     } catch {
@@ -485,9 +493,32 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   }
   poses.onchange = () => {
     const id = poses.value;
-    if (id) edit(() => picked().body = id.startsWith('saved-') ? structuredClone(bodies[Number(id.slice(6))]) : startingBody(id));
+    if (id) edit(() => {
+      const item = picked(), saved = id.startsWith('saved-') && bodies[Number(id.slice(6))];
+      if (saved && !poseAllowed(saved)) return;
+      item.body = saved ? structuredClone(saved.body) : startingBody(id);
+      if (saved?.adult) item.adult = true;
+      else delete item.adult;
+    });
     poses.value = '';
   };
+  const poseAnchor = () => selected.length === 1 && branches()[0].item.body ? picked() : null;
+  addPosePicker({
+    after: $('#scImport'), id: 'scAdult', toast,
+    hint: () => poseAnchor() ? 'Starts at the picked person, replacing their pose and adding a partner for pairs. You can undo this.'
+      : 'Adds the people together in your scene. You can move each one separately.',
+    use(pose) {
+      if (!view || busy()) return;
+      if (!book.collections) return toast('Restart Prompt Maker in Settings → Services to use these poses.', true);
+      const anchor = poseAnchor();
+      if (page().items.length + pose.people.length - (anchor ? 1 : 0) > MAX_ITEMS) return toast('Make room for the people first. A scene holds 100 things.', true);
+      showPoses(false);
+      edit(() => {
+        mode = '';
+        selected = placePose(page(), pose, anchor, anchor ? null : view.vacantPlace(), makeId);
+      });
+    },
+  });
   const pins = [...root.querySelectorAll('[data-sc-pin]')];
   for (const pin of pins) pin.onchange = () => edit(() => {
     const item = picked();
@@ -698,6 +729,9 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     edit(() => {
       const remove = new Set(branches().flatMap(r => r.branch.map(child => child.item)));
       page().items = page().items.filter(i => !remove.has(i));
+      // A group may also have people hidden by a browser preference. Keep them when it goes.
+      const removed = new Set([...remove].map(i => i.id));
+      for (const item of page().items) if (removed.has(item.parent)) delete item.parent;
       selected = [];
     });
     // Properties just disappeared. Keep keyboard shortcuts inside the editor.
@@ -942,7 +976,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     $('#scFrame').value = page().frame;
     $('#scUndo').disabled = !undo.length;
     $('#scRedo').disabled = !redo.length;
-    tree = hierarchy(page().items);
+    tree = visibleTree(page());
     view.show(page(), tree);
     zoom.show(page().camera.zoom ?? 1);
     $('#scSize').textContent = `${canvas.width} × ${canvas.height}`;
@@ -951,6 +985,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     ready();
   }
   function add(prop, spot) {
+    if (!book.collections && SET_PIECES.includes(prop)) return toast('Restart Prompt Maker in Settings → Services to use this object.', true);
     showPoses(false);
     const items = page().items;
     if (items.length >= MAX_ITEMS) return toast('This scene has 100 things. Delete one to make room.', true);
@@ -1095,12 +1130,12 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     e.target.value = e.target.value.trim() || page().name;
     edit(() => page().name = e.target.value);
   };
-  earlierVersions({
+  const clearVersions = earlierVersions({
     button: $('#scEarlier'), kind: 'scene', one: 'scene', api, toast, pages: () => book.pages, page, say: p => p.name,
     async paint(el, p) {
       await models.load(p);
       if (before || !view) return;
-      try { view.look(p, hierarchy(p.items), el); } finally { refresh(); }
+      try { view.look(p, visibleTree(p), el); } finally { refresh(); }
     },
     async back(p, deleted) {
       if (busy()) return;
@@ -1110,14 +1145,44 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
       edit(() => { book.pages[book.current] = p; selected = first(); });
     },
   });
+  onPoseAccessChange(() => {
+    clearVersions();
+    savedPoses.replaceChildren();
+    bodies = [];
+    if (!view) return;
+    loadPoses();
+    if (before?.camera) finishCamera();
+    else if (before) finish();
+    refresh();
+  });
   $('#scNew').onclick = () => create(newScene());
   $('#scRemove').onclick = () => { if (busy()) return; $('#scDialog').returnValue = ''; $('#scDialog').showModal(); };
   $('#scDialog').onclose = () => {
     if ($('#scDialog').returnValue !== 'ok' || book.pages.length <= 1) return;
     visit(book.current + 1 < book.pages.length ? book.current + 1 : book.current - 1, true);
   };
-  for (const { name, page } of STARTERS) $('#scStarters').append(button(name, () => create(structuredClone(page))));
-  $('#scStarters').hidden = !STARTERS.length;
+  function startScene(next) {
+    showPoses(false);
+    create(next);
+  }
+  for (const { name, page } of QUICK_STARTS) $('#scStarters').append(button(name, () => startScene(structuredClone(page))));
+  let browse;
+  $('#scBrowse').onclick = () => {
+    if (busy()) return;
+    if (!book.collections) return toast('Restart Prompt Maker in Settings → Services to use the new scenes.', true);
+    // A platform can be a stretch of water or a floor. Only match the name it has in this scene.
+    const aliases = new Map(PROPS.filter(p => p.id !== 'platform').map(p => [p.id, p.find]));
+    browse = starterPicker({
+      id: 'scGallery', title: 'Ready scenes', hint: 'Pick a scene to open a new copy. You can change everything in it.',
+      kinds: { Interior: 'Interiors', Exterior: 'Exteriors' }, previews: scenePreviews, use: startScene,
+      entries: GALLERY.map(entry => ({
+        ...entry,
+        find: [...new Set(entry.page.items.map(i => i.name))].join(' '),
+        aliases: [...new Set(entry.page.items.map(i => aliases.get(i.prop)))].join(' '),
+      })),
+    });
+    browse.addEventListener('close', () => { browse = null; });
+  };
   const tiles = new Map();
   const visible = new IntersectionObserver(entries => {
     const queue = [];
@@ -1183,7 +1248,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
     const which = book.current, make = changing.make; // (what was on screen when the button was pressed)
     await whenSaved(() => saving || cameraTimer);
     if (book.current !== which) { sending = false; ready(); return toast('The scene changed before the picture was ready. Try again.', true); }
-    const source = { kind: 'scene', page: structuredClone(page()), as: kind === 'pose' ? 'pose' : 'picture' };
+    const source = { kind: 'scene', page: structuredClone(visiblePage(page())), as: kind === 'pose' ? 'pose' : 'picture' };
     try {
       if (make) await make(view.picture(kind), source, canvas.width / canvas.height);
       else await use(view.picture(kind), canvas.width / canvas.height, kind, source);

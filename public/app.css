@@ -2189,3 +2189,39 @@ body.setting-up { overflow: hidden; }
 .prompt-set-editor { display: grid; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--border); }
 .prompt-set-editor .btn { justify-self: start; }
 .prompt-set-choices { display: grid; gap: 8px; margin: 12px 0; overflow-wrap: anywhere; }
+
+/* Browse the ready scenes and pose collections without changing the open page. */
+dialog.modal.starter-picker { width: min(1160px, 96vw); max-height: 90dvh; padding: 22px; }
+dialog.modal.starter-picker[open] { display: flex; flex-direction: column; gap: 18px; }
+.starter-picker header, .starter-filter, .starter-filter [role=group] { display: flex; align-items: center; gap: 10px; }
+.starter-picker header { justify-content: space-between; }
+.starter-picker h2 { font-size: 23px; margin: 0; }
+.starter-picker p { font-size: 14px; color: var(--text-2); margin: 4px 0 0; }
+.starter-filter { flex-wrap: wrap; }
+.starter-filter [role=group] { gap: 5px; flex-wrap: wrap; }
+.starter-filter .chip-btn { --m: var(--hot); }
+.starter-filter input { flex: 1 1 180px; min-width: 0; }
+.starter-filter select { width: auto; max-width: 100%; }
+.starter-filter [role=status] { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.starter-grid { display: grid; grid-auto-rows: max-content; align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr)); gap: 14px; padding: 3px; overflow: auto; overscroll-behavior: contain; }
+.starter-grid button { display: flex; flex-direction: column; text-align: left; overflow: hidden; border-radius: 12px; border: 1px solid var(--line-2); color: var(--text); background: var(--panel); padding: 0 0 10px; }
+.starter-grid button:is(:hover, :focus-visible) { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot); }
+.starter-grid canvas { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: var(--panel-2); }
+.starter-grid strong { font-size: 15px; margin: 10px 12px 3px; }
+.starter-grid small { color: var(--muted); font-size: 12px; margin-inline: 12px; }
+@media (max-width: 650px), (max-height: 560px) {
+  dialog.modal.starter-picker { padding: 12px; max-height: 96dvh; }
+  dialog.modal.starter-picker[open], .starter-grid, .starter-filter { gap: 8px; }
+  .starter-picker h2 { font-size: 18px; }
+  .starter-picker p, .starter-filter .chip-btn { font-size: 12px; }
+  .starter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .starter-grid strong { font-size: 13px; margin: 6px 7px 2px; }
+  .starter-grid small { margin-inline: 7px; }
+  .starter-filter [role=group] { width: 100%; }
+  .starter-filter input, .starter-filter select { padding-block: 6px; flex: 1 1 100px; min-width: 0; font-size: 13px; }
+}
+
+.appearance-more { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+.appearance-more details { margin: 12px 0 0 18px; }
+.appearance-more summary { color: var(--text-2); font-size: 14px; cursor: pointer; }
+.appearance-more .check-row { margin-top: 14px; }

@@ -115,6 +115,114 @@ export function transformTogether(starts, items, origin, pivot, axis = 'XYZ', ba
   });
 }
 
+// Height at the light source, colour, intensity and range in metres.
+const nightLights = new Map([
+  ['street-lamp', [3.49, 0xffdf9c, 14, 6]],
+  ['campfire', [.42, 0xff8730, 3.4, 3.4]],
+]);
+
+// The catalogue and the editor see the same floor, sky, shadows and time of day.
+function surroundings(scene, shadowSize) {
+  // A pair of 10 km triangles loses depth precision under rugs and paving in software WebGL.
+  const floor = new T.Mesh(new T.PlaneGeometry(10000, 10000, 50, 50), new T.MeshStandardMaterial({ color: 0xd7cec0 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  const sun = new T.DirectionalLight(0xfff0d6), sky = new T.HemisphereLight(0xfffaff, 0xc6b9aa, 1.8);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  sun.shadow.bias = -.0002;
+  sun.shadow.normalBias = .007;
+  scene.background = new T.Color(0xdce7f0);
+  scene.add(floor, sky, sun, sun.target);
+  // A little warm light on people near a lamp or fire at night. Limit the
+  // extra lights even when a long street has dozens of lamps.
+  const lights = [], source = new T.Object3D();
+  function lighting(light, target, distance, items) {
+    const { azimuth, elevation, intensity } = light;
+    const night = intensity < .7, low = elevation < 30;
+    const colour = night ? 0x414e73 : low ? (azimuth < 0 ? 0xefd6c1 : 0xf3c6aa) : 0xdce7f0;
+    scene.background.setHex(colour);
+    scene.fog ||= new T.Fog(colour);
+    scene.fog.color.copy(scene.background);
+    // Keep the back of Street’s house (24.84 m deep) clear, including its roof in the shadow map.
+    scene.fog.near = Math.max(26, distance * 2);
+    scene.fog.far = scene.fog.near * 6;
+    sun.color.setHex(night ? 0xbcd7ff : low ? 0xffcb8a : 0xfff5eb);
+    sky.color.setHex(night ? 0x8595db : 0xfffaff);
+    sky.intensity = night ? .65 : low ? 1.35 : 1.7;
+    sun.intensity = intensity;
+    let used = 0;
+    if (night) for (const item of items) {
+      const spec = nightLights.get(item.prop);
+      if (!spec) continue;
+      const [height, colour, power, range] = spec;
+      if (used === lights.length) {
+        const lamp = new T.PointLight();
+        scene.add(lamp);
+        lights.push(lamp);
+      }
+      const lamp = lights[used++];
+      lamp.visible = true;
+      lamp.color.setHex(colour);
+      lamp.intensity = power;
+      lamp.distance = range;
+      place(source, item).localToWorld(lamp.position.set(0, height, 0));
+      if (used === 3) break;
+    }
+    for (let i = used; i < lights.length; i++) lights[i].visible = false;
+    const centre = target.clone();
+    centre.y = Math.max(0, centre.y);
+    sun.target.position.copy(centre);
+    sun.position.setFromSphericalCoords(35, degToRad(90 - elevation), degToRad(azimuth)).add(centre);
+    const reach = clamp(distance * 1.5, 2, 20);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far: 75 });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+  return { floor, lighting, sun };
+}
+
+// One small drawing surface while the picker is open. Reuse geometry across previews without moving
+// the live camera, changing the selection or needing a file on disk for each scene.
+export function scenePreviews() {
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, .01, 10000);
+  const { floor, sun, lighting } = surroundings(scene, 512);
+  const models = new Map(), subject = new T.Group();
+  scene.add(subject);
+  return {
+    paint(tile, page) {
+      const [w, h] = FRAMES[page.frame];
+      tile.width = 336;
+      tile.height = Math.round(336 * h / w);
+      renderer.setSize(tile.width, tile.height, false);
+      camera.aspect = w / h;
+      camera.fov = page.camera.fov;
+      camera.updateProjectionMatrix();
+      camera.position.fromArray(page.camera.from);
+      const target = new T.Vector3(...page.camera.target);
+      camera.lookAt(target);
+      lighting(page.light, target, camera.position.distanceTo(target), page.items);
+      subject.clear();
+      for (const item of page.items) {
+        const key = JSON.stringify([item.prop, item.colour, item.body]);
+        if (!models.has(key)) models.set(key, buildItem(item));
+        subject.add(place(models.get(key).clone(), item));
+      }
+      renderer.render(scene, camera);
+      tile.getContext('2d').drawImage(renderer.domElement, 0, 0);
+    },
+    dispose() {
+      models.forEach(release);
+      release(floor);
+      sun.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}
+
 export function createView(canvas, { imports, trace, snapping, pick, begin, finish, cancel, beginCamera, finishCamera, update, choosePart, guides, hover, preview }) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!context || context.isContextLost()) throw new Error('3D is unavailable. Check that graphics acceleration is on in your browser.');
@@ -123,16 +231,8 @@ export function createView(canvas, { imports, trace, snapping, pick, begin, fini
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, .01, 10000);
   const models = new Map(), ray = new T.Raycaster();
-  const floor = new T.Mesh(new T.PlaneGeometry(10000, 10000), new T.MeshStandardMaterial({ color: 0xd7cec0 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  const sun = new T.DirectionalLight(0xfff0d6), sky = new T.HemisphereLight(0xfffaff, 0xc6b9aa, 1.8);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.bias = -.0002;
-  sun.shadow.normalBias = .007;
-  scene.background = new T.Color(0xdce7f0);
-  scene.add(floor, sky, sun, sun.target);
+  const { floor, lighting: illuminate, sun } = surroundings(scene, 1024);
+  const lighting = () => illuminate(page.light, orbit.target, orbit.getDistance(), visible);
   let page, orbit, slide, tool, restoring = false, frame = 0;
 
   const cam = () => cameraFrom(camera, canvas.width, canvas.height);
@@ -286,6 +386,7 @@ export function createView(canvas, { imports, trace, snapping, pick, begin, fini
       }
       model.userData.key = key;
     } else place(model, item);
+    if (nightLights.has(item.prop)) lighting();
     redraw();
   }
   function aboveFloor() {
@@ -339,29 +440,6 @@ export function createView(canvas, { imports, trace, snapping, pick, begin, fini
     lighting();
     redraw();
   }
-  function lighting() {
-    const { azimuth, elevation, intensity } = page.light;
-    const night = intensity < .7, low = elevation < 30;
-    const colour = night ? 0x414e73 : low ? (azimuth < 0 ? 0xefd6c1 : 0xf3c6aa) : 0xdce7f0;
-    scene.background.setHex(colour);
-    scene.fog ||= new T.Fog(colour);
-    scene.fog.color.copy(scene.background);
-    // Keep the back of Street’s house (24.84 m deep) clear, including its roof in the shadow map.
-    scene.fog.near = Math.max(26, orbit.getDistance() * 2);
-    scene.fog.far = scene.fog.near * 6;
-    sun.color.setHex(night ? 0xbcd7ff : low ? 0xffcb8a : 0xfff5eb);
-    sky.color.setHex(night ? 0x8595db : 0xfffaff);
-    sky.intensity = night ? .65 : low ? 1.35 : 1.7;
-    sun.intensity = intensity;
-    const centre = orbit.target.clone();
-    centre.y = Math.max(0, centre.y);
-    sun.target.position.copy(centre);
-    sun.position.setFromSphericalCoords(35, degToRad(90 - elevation), degToRad(azimuth)).add(centre);
-    const reach = clamp(orbit.getDistance() * 1.5, 2, 20);
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far: 75 });
-    sun.shadow.camera.updateProjectionMatrix();
-  }
-
   // OrbitControls measures zoom travel from the turning point. Move that
   // point along the sightline without changing the picture. At minimum
   // radius the camera will be one clearance short of the hit on the ray.
@@ -530,7 +608,7 @@ export function createView(canvas, { imports, trace, snapping, pick, begin, fini
       } else if (handles.mode === 'rotate') {
         item.rotation = model.rotation.toArray().slice(0, 3).map(T.MathUtils.radToDeg);
       } else item.position = bounded(model.position);
-      place(model, item);
+      sync(item);
     }
     update();
   });

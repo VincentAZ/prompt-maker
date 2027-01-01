@@ -8875,7 +8875,9 @@ esac
     await fs.writeFile(path.join(dataDir, 'workflows', 'fin-flow.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'z-image-turbo', own), 'utf8')), ...flow }));
     const file = path.join(dataDir, 'history.json'), id = 'fin-0001', png = makePng(640, 480), before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
     await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), png);
-    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry', createdAt: '2027-01-01T10:00:00.000Z', theme: 'a hand on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990001, versions: [{ text: 'A hand on a table.', createdAt: '2027-01-01T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'A hand on a table.', workflowId: flow.id, workflowName: flow.name, size: '640×480', createdAt: '2027-01-01T10:00:00.000Z', files: [{ file: `${id}.png`, kind: 'image', name: 'table.png' }] }] }] }, ...before]));
+    // These pictures must appear on the first screen even after earlier tests fill the Library.
+    const createdAt = new Date().toISOString();
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry', createdAt, theme: 'a hand on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990001, versions: [{ text: 'A hand on a table.', createdAt }], renders: [{ id, versionIndex: 0, text: 'A hand on a table.', workflowId: flow.id, workflowName: flow.name, size: '640×480', createdAt, files: [{ file: `${id}.png`, kind: 'image', name: 'table.png' }] }] }] }, ...before]));
     await reloadPage();
     await click('.tabs button[data-view="gallery"]');
     await waitFor(`document.querySelector('#reelGrid img[src*="${id}"]')`, 'the picture is in the Library');
@@ -9006,7 +9008,8 @@ esac
     const flow = { id: 'fin-edit', name: 'Edits: image to image' }, file = path.join(dataDir, 'history.json'), id = 'fin-0003', before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
     await fs.writeFile(path.join(dataDir, 'workflows', 'fin-edit.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'qwen-image-edit', 'image-edit.json'), 'utf8')), ...flow }));
     await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), makePng(640, 480));
-    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-3', createdAt: '2027-01-02T10:00:00.000Z', theme: 'a lamp on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990003, versions: [{ text: 'A lamp.', createdAt: '2027-01-02T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'A lamp.', createdAt: '2027-01-02T10:00:00.000Z', rating: 0, workflowId: 'fin-flow', files: [{ file: `${id}.png`, kind: 'image', name: 'lamp.png' }] }] }] }, ...before]));
+    const createdAt = new Date().toISOString();
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-3', createdAt, theme: 'a lamp on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990003, versions: [{ text: 'A lamp.', createdAt }], renders: [{ id, versionIndex: 0, text: 'A lamp.', createdAt, rating: 0, workflowId: 'fin-flow', files: [{ file: `${id}.png`, kind: 'image', name: 'lamp.png' }] }] }] }, ...before]));
     comfy.finishing.edits = true;
     try {
       await js('history.replaceState(null, "", "#create")');
@@ -9061,7 +9064,8 @@ esac
   await test('finish a picture: fits a phone, a tablet and the dark theme; what can’t be drawn says why', async () => {
     const file = path.join(dataDir, 'history.json'), id = 'fin-0002', before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
     await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), makePng(480, 640));
-    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-2', createdAt: '2027-01-01T10:00:00.000Z', theme: 'a tall picture', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990002, versions: [{ text: 'Tall.', createdAt: '2027-01-01T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'Tall.', workflowId: 'gone', size: '480×640', createdAt: '2027-01-01T10:00:00.000Z', files: [{ file: `${id}.png`, kind: 'image', name: 'tall.png' }] }] }] }, ...before]));
+    const createdAt = new Date().toISOString();
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-2', createdAt, theme: 'a tall picture', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990002, versions: [{ text: 'Tall.', createdAt }], renders: [{ id, versionIndex: 0, text: 'Tall.', workflowId: 'gone', size: '480×640', createdAt, files: [{ file: `${id}.png`, kind: 'image', name: 'tall.png' }] }] }] }, ...before]));
     const edits = path.join(dataDir, 'workflows', 'fin-edit.json');
     const qwen = JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'qwen-image-edit', 'image-edit.json'), 'utf8'));
     await fs.writeFile(edits, JSON.stringify({ ...qwen, id: 'fin-edit', models: qwen.models.map(m => ({ ...m, url: `http://127.0.0.1:${COMFY_PORT}/hf/${m.name}` })) }));
@@ -9369,6 +9373,7 @@ esac
     const goTo = async t => { await js(`(() => { const s = document.querySelector('#veScrub'); s.value = ${t}; s.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(250); };
     const long = () => js('Number(document.querySelector("#veScrub").max)');
     await waitFor(`document.querySelector('${add(all[1])}')`, 'the videos', 15000);
+    await waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'the films are read', 15000);
     await js('document.querySelector("#veNew").disabled || document.querySelector("#veNew").click()');
     await click(add(all[0])); await click(add(all[1]));
     // A picture is on the other shelf, and shown for as long as you say.
@@ -13456,7 +13461,7 @@ esac
         await sleep(45);
       }
     };
-    eq(await js('document.querySelectorAll("#scLibrary button").length'), 101, 'a person and 100 objects');
+    eq(await js('document.querySelectorAll("#scLibrary button").length'), 109, 'a person and 108 objects');
     eq(await js('document.querySelectorAll("#scStarters button").length'), 3, 'three ready scenes');
     const percent = '#scZoom [type=number]';
     const setZoom = async n => {
@@ -14362,6 +14367,296 @@ esac
     comfy.finishing.loras = comfy.finishing.mp4 = null;
     await fetch(`${APP}/api/comfy/health?fresh=1`);
     await click('.tabs button[data-view="create"]');
+  });
+
+  await test('Ready scenes gallery: browse by place or object, preview on a phone and edit a fresh copy', async () => {
+    await goto(APP + '/#studio3d');
+    await waitFor('document.querySelector("#scBrowse")?.offsetWidth && !document.querySelector("#scUse").disabled', 'scene ready', 15000);
+    const before = await count('#scPages option');
+    await click('#scBrowse');
+    const shown = '#scGallery [data-choice]:not([hidden])';
+    await waitFor('document.querySelector("#scGallery canvas[data-ready]")', 'previews');
+    eq(await count(shown), 103, 'three original and 100 new scenes');
+    await click('#scGallery [data-kind=Interior]');
+    eq(await count(shown), 52, '50 more interiors');
+    eq(await count('#scGallery option'), 6, 'five collections of interiors and All');
+    await type('#scGallery input', 'fireside');
+    eq(await count(shown), 1, 'one reading room');
+    await waitFor('document.querySelector("[data-choice=fireside-reading-room] canvas[data-ready]")', 'filtered preview');
+    await type('#scGallery input', 'couch');
+    assert(await visible('[data-choice=living-room]'), 'the same words as object search');
+    await type('#scGallery input', 'xyz-no-match');
+    assert(await visible('#scGallery .starter-none'), 'search gives a way back');
+    await type('#scGallery input', '');
+    await click('#scGallery [data-kind=Exterior]');
+    eq(await count(shown), 51, '50 more exteriors');
+    await type('#scGallery input', 'swimming pool');
+    assert(await visible('[data-choice=poolside-terrace]'), 'a custom-built item in the set');
+    await type('#scGallery input', '');
+    await js("const s = document.querySelector('#scGallery select'); s.value = 'Around town'; s.dispatchEvent(new Event('change')); 1");
+    eq(await count(shown), 11, 'Street and ten new places around town');
+    await type('#scGallery input', 'fountain');
+    await viewport(390, 844, true);
+    await waitFor('document.querySelector("[data-choice=plaza-fountain] canvas[data-ready]")', 'the fountain on a phone');
+    assert(await js('document.querySelector("#scGallery").scrollWidth <= document.querySelector("#scGallery").clientWidth'), 'the picker fits');
+    await click('#scGallery [data-choice=plaza-fountain]');
+    await viewport(1440, 900);
+    const saved = () => waitFor('document.querySelector("#scStatus").textContent === "Saved"', 'new scene saved');
+    await saved();
+    eq(await count('#scPages option'), before + 1, 'opening a scene keeps the old one');
+    eq(await value('#scTitle'), 'Plaza fountain', 'the chosen scene');
+    const scene = await fetch(APP + '/api/scenes').then(r => r.json()).then(b => b.pages[b.current]);
+    assert(scene.items.some(i => i.prop === 'fountain') && scene.items.some(i => i.body), 'real objects and people');
+    await type('#scTitle', 'On the square');
+    await press('Enter');
+    await saved();
+    await click('#scBrowse');
+    await type('#scGallery input', 'plaza fountain');
+    await click('#scGallery [data-choice=plaza-fountain]');
+    await saved();
+    eq(await value('#scTitle'), 'Plaza fountain', 'original unchanged');
+    assert((await text('#scPages')).includes('On the square'), 'first copy kept');
+  });
+
+  await test('Optional pose collection: private until enabled, editable in both tools, hidden again without losing work', async () => {
+    const go = name => click('.tabs [data-view="' + name + '"]');
+    const toggle = async () => {
+      await go('settings');
+      await click('[data-settings-tab=appearance]');
+      eq(await js('document.querySelector(".appearance-more").open'), false, 'options are folded');
+      await click('.appearance-more > summary');
+      eq(await js('document.querySelector(".appearance-more details").open'), false, 'collection is folded too');
+      await click('.appearance-more details > summary');
+      assert(await js('!!document.querySelector("#sAdultPoses").closest("[data-not-assistant]")'), 'a person must choose');
+      await click('#sAdultPoses');
+      assert(await js('document.querySelector("#settingsDirty").hidden'), 'immediate choice');
+    };
+    const poseReady = () => waitFor('document.querySelector("#poCanvas")?.offsetWidth', 'Pose is ready');
+    const sceneReady = () => waitFor('document.querySelector("#scCanvas")?.offsetWidth && !document.querySelector("#scUse").disabled', 'scene ready', 15000);
+    const saved = id => waitFor('document.querySelector("#' + id + 'Status").textContent === "Saved"', id + ' saved');
+    const markers = '#poAdult, #scAdult, #poseGallery, [data-choice=slow-dance]';
+    const loaded = () => js("performance.getEntriesByType('resource').some(r => r.name.endsWith('/adult-poses.js'))");
+    const read = kind => fetch(APP + '/api/' + kind).then(r => r.json());
+    await goto(APP + '/#pose');
+    await poseReady();
+    const original = await count('#poPages button');
+    eq(await count('#view-pose [data-preset]'), 8, 'ordinary preset buttons');
+    eq(await count(markers), 0, 'nothing in Pose by default');
+    await go('studio3d');
+    await sceneReady();
+    eq(await count(markers), 0, 'nothing in 3D by default');
+    eq(await loaded(), false, 'no private library request');
+    await toggle();
+    await goto(APP + '/#pose');
+    await poseReady();
+    eq(await loaded(), false, 'still waits for the picker');
+    await click('#poAdult');
+    await waitFor('document.querySelector("#poseGallery [data-ready]")', 'pose preview');
+    eq(await count('#poseGallery [data-choice]'), 40, 'the whole collection');
+    for (const [kind, n] of [['Erotic', 12], ['Sex', 16], ['Intimate', 12]]) {
+      await click('#poseGallery [data-kind=' + kind + ']');
+      eq(await count('#poseGallery [data-choice]:not([hidden])'), n, kind);
+    }
+    await type('#poseGallery input', 'slow dance');
+    await click('#poseGallery [data-choice=slow-dance]');
+    await saved('po');
+    eq(await count('#poPeople button'), 2, 'both figures together');
+    eq(await count('#poPages button'), original + 1, 'previous pose stays');
+    const pair = (await read('poses')).pages.at(-1);
+    assert(pair.adult && !JSON.stringify(pair).includes('Slow dance'), 'flag survives save, title stays in the picker');
+    await click('#poPeople button:nth-child(2)');
+    await click('#poMirror');
+    await saved('po');
+    await click('#poCopy');
+    await saved('po');
+    const copy = (await read('poses')).pages.at(-1);
+    assert(copy.adult, 'copies keep the flag');
+    await click('#poSketch');
+    await waitFor('document.querySelector("#view-sketch.active #skCanvas")?.offsetWidth', 'sketch opened');
+    await saved('sk');
+    const sketches = await read('sketches'), made = sketches.pages[sketches.current];
+    assert(made.items.length === 2 && made.items.every(i => i.adult), 'editable figures keep their visibility');
+    const drawn = `['#skCanvas', '#skPages [aria-pressed=true] canvas', '#skLayers canvas'].map(selector => {
+      const c = document.querySelector(selector);
+      const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < data.length; i += 4) if (data[i] < 220 && data[i + 3]) return true;
+      return false;
+    }).join()`;
+    await waitFor(drawn + ' === "true,true,true"', 'the drawing, page and layer show the figures');
+    const person = '#skPeople button[title="Your pose ' + (original + 1) + ', person 1"]';
+    await waitFor('document.querySelector(' + q(person) + ')', 'person available to Sketch');
+    await go('pose');
+    await poseReady();
+    await click('#poRemove');
+    await click('#poDialog [value=ok]');
+    await waitFor('document.querySelectorAll("#poPages button").length === ' + (original + 1), 'deleted the copy');
+    await saved('po');
+    const deleted = '.earlier[open] [data-list="deleted"] [data-page="' + copy.id + '"]:not([hidden])';
+    await click('#poEarlier');
+    await waitFor('document.querySelector(' + q(deleted) + ')', 'the deleted copy is available while opted in');
+    await click('.earlier[open] .icon-btn');
+    await go('studio3d');
+    await sceneReady();
+    await click('#scNew');
+    await saved('sc');
+    await click('#scAdult');
+    await waitFor('document.querySelector("#poseGallery")?.open', 'poses available in 3D');
+    await click('#poseGallery [data-choice=back-to-back]');
+    await saved('sc');
+    const placed = (await read('scenes')).pages.at(-1);
+    eq(placed.items.length, 2, 'replaces the single person and adds a partner');
+    assert(placed.items.every(i => i.adult) && placed.frame === 'landscape', 'both marked and framed together');
+    await click('#scUndo');
+    await saved('sc');
+    eq(await count('#scList [data-item]'), 1, 'one undo for the pair');
+    await click('#scRedo');
+    await saved('sc');
+    await toggle();
+    eq(await count(markers), 0, 'all entry points removed');
+    eq(await count(person), 0, 'no saved thumbnail in Sketch');
+    eq(await js(drawn), 'false,false,false', 'no figures left in the drawing, page or layer preview');
+    assert(await js('document.querySelector("#skUse").disabled && document.querySelector("#skDownload").disabled'), 'cannot export hidden people');
+    eq(await count('#poPages button'), original, 'no marked copies on the Pose shelf');
+    await go('studio3d');
+    await sceneReady();
+    eq(await count('#scList [data-item]'), 0, 'no figures in the scene');
+    assert(await js('document.querySelector("#scKindOut option[value=pose]").disabled'), 'hidden figures cannot be sent as poses');
+    await goto(APP + '/#pose');
+    await poseReady();
+    eq(await count('#poPages button'), original, 'still hidden after reload');
+    eq(await loaded(), false, 'no private module after reload');
+    await click('#poEarlier');
+    await waitFor('document.querySelector(".earlier[open] [data-list=deleted]")?.textContent.length', 'history loaded');
+    eq(await count(deleted), 0, 'no deleted copy on display');
+    await click('.earlier[open] .icon-btn');
+    await toggle();
+    await go('pose');
+    eq(await count('#poPages button'), original + 1, 'opt back in without losing the pose');
+    await go('sketch');
+    await waitFor('document.querySelector("#skCanvas")?.offsetWidth && !document.querySelector("#skUse").disabled', 'editable sketch restored');
+    await waitFor(drawn + ' === "true,true,true"', 'the drawing, page and layer come back');
+    await go('studio3d');
+    await sceneReady();
+    eq(await count('#scList [data-item]'), 2, 'both people come back');
+    await click('#scAdult');
+    await waitFor('document.querySelector("#poseGallery")?.open', 'collection open in this tab');
+    const { targetId } = await cdp.send('Target.createTarget', { url: APP + '/#settings', background: true });
+    try {
+      const tabs = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/list').then(r => r.json());
+      const other = await Cdp.connect(tabs.find(t => t.id === targetId).webSocketDebuggerUrl);
+      const off = await other.send('Runtime.evaluate', { expression: `(async () => {
+        for (let i = 0; i < 30; i++) {
+          const box = document.querySelector('#sAdultPoses');
+          if (box?.checked) { box.click(); return !box.checked; }
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      })()`, awaitPromise: true });
+      assert(off.result.value, 'the option switched off in a second tab');
+      await waitFor('!document.querySelector(' + q(markers) + ') && !document.querySelector("#scList [data-item]")', 'picker and people disappear in this tab');
+    } finally { await cdp.send('Target.closeTarget', { targetId }); }
+  });
+
+  await test('Pose model choices in both model tests: saved ticks and one prompt with ten model and encoder pairs', async () => {
+    const request = async (url, body, method = 'POST') => {
+      const res = await fetch(APP + url, body ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (!res.ok) throw Error(await res.text());
+      return res.json();
+    };
+    const modelId = 'moss-image-pose';
+    const previous = (await request('/api/settings')).tests;
+    const flow = (await request('/api/workflows')).find(f => f.posePicker)
+      || await request('/api/workflows', { ...await request('/api/workflows/prepare', { starter: 'moss-image-pose/pose.json' }), modelId });
+    const { key, choices } = flow.posePicker;
+    const loader = OBJECT_INFO.UNETLoader.input.required;
+    const old = loader.unet_name;
+    const loras = OBJECT_INFO.LoraLoaderModelOnly.input.required.lora_name[0];
+    const url = '/api/workflows/' + flow.id;
+    const picked = '#testList [data-test="picked"]';
+    const every = '#testList [data-test="models"]';
+    const ticks = ' input[data-kind="flow"][data-model="' + modelId + '"][data-id^="' + flow.id + '|"]';
+    const tick = (i, test = picked) => test + ticks + '[data-id$="|' + choices[i].file + '"]';
+    const go = name => click('.tabs [data-view="' + name + '"]');
+    loras.push('moss_image_sft_pose_control_lora.safetensors');
+    try {
+      loader.unet_name = [choices.filter(c => c !== choices[4]).map(c => c.file)];
+      await request(url, { overridePatch: { [key]: choices[4].file } }, 'PUT');
+      await request(url + '/models?fresh=1');
+      await request('/api/settings', { tests: { pickedFlows: { [modelId]: [flow.id] }, writers: { picked: { on: true, once: true, brains: ['mock/vision-8b'] } } } }, 'PUT');
+      await js(`localStorage.clear(); localStorage.setItem('pm.wf.moss-image-pose', ${q(JSON.stringify(flow.id))})`);
+      await goto(APP + '/#pose');
+      await waitFor('document.querySelector("#poEditor")?.offsetWidth', 'pose figure');
+      if (await js('document.querySelector("#poSay").checked')) await click('label:has(#poSay)');
+      await click('#poUse');
+      await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth', 'pose guide on Create');
+      if (await js('document.querySelector("#manualMode").checked')) await click('label:has(#manualMode)');
+      const idea = 'a violinist on a wood stage';
+      await type('#theme', idea);
+      await go('batches');
+      eq(await count(picked + ticks), 0, 'hidden until the model is ticked');
+      await click(picked + ' input[data-kind="model"][data-id="moss-image-pose"]');
+      eq(await count(picked + ticks), 10, 'ten Pose choices under the model');
+      eq(await count(picked + ticks + ':checked'), 1, 'one default');
+      assert(await js(`document.querySelector('${tick(4)}').checked`), 'an older workflow tick follows Create');
+      await waitFor(`document.querySelector('${tick(4)}').closest('label').textContent.includes('needs a download')`, 'missing file belongs to its version');
+      await click(tick(0));
+      await click(tick(9));
+      await waitFor(`document.querySelector('${picked} .t-runs').textContent.includes('Runs on 2:')`, 'both installed versions can run');
+      const summary = await text(picked + ' .t-runs');
+      assert(summary.includes('MOSS SFT 8-bit') && summary.includes('Dirty-Moss V1 Full') && summary.includes('1 prompt, written by'), summary);
+      await click(every + ' summary');
+      const all = every + ' input[data-kind="every"][data-id="moss-image-pose"]';
+      eq(await count(every + ticks + ':checked'), 1, 'other test is independent');
+      assert(await js(`document.querySelector('${all}').indeterminate`), 'partial selection');
+      await click(all);
+      eq(await count(every + ticks + ':checked'), 10, 'select all');
+      await click(all);
+      eq(await count(every + ticks + ':checked'), 0, 'clear all');
+      eq(await count(picked + ticks + ':checked'), 3, 'chosen versions stay ticked on the other test');
+      await waitFor(`fetch('/api/settings').then(r => r.json()).then(s => s.tests.flows['${modelId}']?.length === 0)`, 'saved both tests');
+      loader.unet_name = [choices.map(c => c.file)];
+      await request(url + '/models?fresh=1');
+      await reloadPage();
+      eq(await count(picked + ticks + ':checked'), 3, 'remembered across reload');
+      eq(await count(every + ticks + ':checked'), 0, 'empty selection also remembered');
+      await viewport(390, 844, true);
+      await click(tick(5));
+      assert(await js('document.documentElement.scrollWidth <= innerWidth'), 'fits a phone');
+      await viewport(1440, 900);
+      for (const i of [1, 2, 3, 6, 7, 8]) await click(tick(i));
+      await click(picked + ' .t-use');
+      await go('create');
+      // A reload may have cleared the temporary reference picture.
+      if (!await js('document.querySelector("#imagePreview")?.naturalWidth')) {
+        await go('pose');
+        await click('#poUse');
+        await waitFor('document.querySelector("#view-create.active #imagePreview")?.naturalWidth', 'pose guide restored');
+      }
+      await type('#theme', idea);
+      await waitFor('document.querySelector("#genLabel").textContent === "Test 10 workflows"', 'ten runs on Create');
+      const before = comfy.prompts.length;
+      const written = () => mock.log.filter(b => b.stream && JSON.stringify(b.messages).includes(idea)).length;
+      const calls = written();
+      await click('#generateBtn');
+      await toastText('Model test done', 90000);
+      await genDone();
+      const sent = comfy.prompts.slice(before).map(r => r.prompt);
+      eq(sent.length, 10, 'one render per checked model version');
+      eq(written() - calls, 1, 'one prompt written');
+      eq(new Set(sent.map(p => p[8].inputs.prompt)).size, 1, 'same words');
+      eq(new Set(sent.map(p => p[10].inputs.seed)).size, 1, 'same seed');
+      for (const [i, p] of sent.entries()) {
+        eq(p[1].inputs.unet_name, choices[i].file, 'model ' + i);
+        eq(p[2].inputs.clip_name, choices[i].size === 'Full' ? 'qwen3.5_9b_bf16.safetensors' : 'qwen3.5_9b_w4a8_gptq.safetensors', 'encoder ' + i);
+        assert(p[4].inputs.image, 'pose guide included');
+      }
+      eq((await request(url)).prompt[1].inputs.unet_name, choices[4].file, 'Create keeps its own choice');
+    } finally {
+      if (old === undefined) delete loader.unet_name; else loader.unet_name = old;
+      loras.pop();
+      await request(url, { overridePatch: { [key]: flow.overrides[key] || null } }, 'PUT');
+      await request('/api/settings', { tests: previous || {} }, 'PUT');
+      await viewport(1440, 900);
+    }
   });
 
   await test('no console errors', async () => {

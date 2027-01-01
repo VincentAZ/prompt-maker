@@ -18,7 +18,11 @@
 #scCanvas[data-tool=slide] ~ #scPreview { pointer-events: none; }
 .sc-scenes { margin-bottom: 12px; font-size: 13px; }
 #view-studio3d #scPages, #scTitle { width: 150px; }
-#scStarters { margin-left: auto; }
+.sc-start { margin-left: auto; }
+#scBrowse { color: var(--hot); border-color: var(--hot); }
+@container (max-width: 1210px) {
+  .sc-start { margin-left: 0; }
+}
 .sc-tools { padding: 0 12px 10px; column-gap: 5px; }
 .sc-tools [data-sc-tool=view] { margin-left: auto; }
 #scZoom { flex: 1 1 320px; justify-content: flex-end; }
@@ -82,7 +86,6 @@
   #scLibrary { display: flex; overflow-x: auto; flex: none; }
   #scLibrary button { flex: 0 0 88px; }
   #scLights { grid-template-columns: repeat(2, 1fr); }
-  #scStarters { margin: 0; }
   #scTitle { width: 130px; }
   .sc-tools .btn { padding-inline: 5px; }
   #scZoom { gap: 4px; }

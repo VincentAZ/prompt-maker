@@ -1,4 +1,4 @@
-// The 100 objects of the 3D scene, each built from a few simple solids. Data and plain maths only (no three.js, no
+// The objects of the 3D scene, each built from a few simple solids. Data and plain maths only (no three.js, no
 // page code), so the same file runs in the tests.
 //
 // Metres, degrees, y up. Every object stands on y = 0 with its middle at x = z = 0 and its front towards +z.
@@ -22,7 +22,7 @@
 
 export const KINDS = ['Furniture', 'Home', 'Kitchen', 'Rooms and buildings', 'Outside', 'Vehicles', 'Work and school', 'Music', 'Play and sport', 'Everyday'];
 
-export const PROPS = [
+const original = [
   // ---------- Furniture ----------
   { id: 'dining-chair', name: 'Dining chair', kind: 'Furniture', find: 'seat wooden kitchen cafe', up: 0,
     colours: { main: '#8a5a34', cloth: '#d8cfc0' },
@@ -1196,6 +1196,84 @@ export const PROPS = [
       { solid: 'cylinder', r: .018, top: .004, h: .025, at: [-.209, 1.4, .06], colour: 'blue' },
     ] },
 ];
+
+// These also need the version of the server that knows the new scenes.
+export const SET_PIECES = [
+  // A single flat surface. Change its three sizes separately for a floor, a road, a stretch of water or a beam.
+  { id: 'platform', name: 'Platform', kind: 'Rooms and buildings', find: 'floor stage ground road path water slab deck beam block panel', up: 0,
+    colours: { main: '#ab8865' },
+    parts: [{ solid: 'box', size: [3, .2, 3], at: [0, .1, 0] }] },
+  { id: 'counter', name: 'Service counter', kind: 'Furniture', find: 'bar hotel reception register shop cafe island', up: 0,
+    colours: { main: '#47665e', rim: '#c38a50', stone: '#eadac1', base: '#413b39' },
+    parts: [
+      { solid: 'box', size: [1.9, .09, .56], at: [0, .045, 0], colour: 'base' },
+      { solid: 'box', size: [1.96, .85, .62], at: [0, .515, 0] },
+      { solid: 'box', size: [.84, .62, .02], at: [.475, .52, .31], colour: 'rim', mirror: 'x' },
+      { solid: 'box', size: [.8, .58, .02], at: [.475, .52, .32], mirror: 'x' },
+      { solid: 'box', size: [2, .06, .72], at: [0, .97, 0], round: .012, colour: 'stone' },
+    ] },
+  { id: 'curtains', name: 'Curtains', kind: 'Home', find: 'drapes window theatre stage cloth', up: .05,
+    colours: { main: '#9b5361', brass: '#ba9654' },
+    parts: [
+      { solid: 'cylinder', r: .022, h: 2.37, turn: [0, 0, 90], at: [0, 2.4, 0], colour: 'brass', look: 'metal' },
+      { solid: 'sphere', size: [.09, .09, .09], at: [1.2, 2.4, 0], colour: 'brass', mirror: 'x' },
+      { solid: 'box', size: [.54, 2.4, .05], at: [.82, 1.2, 0], mirror: 'x' },
+      ...[.58, .71, .84, .97, 1.1].map(x => ({ solid: 'cylinder', r: .077, top: .067, h: 2.4, at: [x, 1.2, .025], mirror: 'x' })),
+    ] },
+  { id: 'awning', name: 'Striped awning', kind: 'Rooms and buildings', find: 'shade canopy overhang market stall shop', up: 2.1,
+    colours: { main: '#c85639', cream: '#fff0cb' },
+    parts: [0, 1, 2, 3, 4].flatMap(i => {
+      const colour = i % 2 ? 'cream' : 'main', x = .12 + .24 * i;
+      return [
+        { solid: 'box', size: [.24, .03, 1.2], at: [x, .423, 0], turn: [24, 0, 0], colour, mirror: 'x' },
+        { solid: 'box', size: [.24, .18, .033], round: .015, at: [x, .09, .54], colour, mirror: 'x' },
+      ];
+    }) },
+  { id: 'planter', name: 'Flower box', kind: 'Outside', find: 'window box flowers planter garden blooms pot', up: 0,
+    colours: { main: '#aa573a', leaves: '#497049', petal: '#ffc048', red: '#d64c57' },
+    parts: [
+      { solid: 'box', size: [1.1, .34, .36], at: [0, .17, 0], round: .025 },
+      { solid: 'box', size: [1.16, .08, .4], at: [0, .31, 0], round: .015 },
+      { solid: 'sphere', size: [.52, .36, .42], at: [.33, .4, 0], colour: 'leaves', mirror: 'x' },
+      { solid: 'sphere', size: [.55, .44, .44], at: [0, .43, 0], colour: 'leaves' },
+      { solid: 'sphere', size: [.16, .16, .16], at: [.1, .61, .09], colour: 'red', mirror: 'x' },
+      { solid: 'sphere', size: [.13, .13, .13], at: [.29, .51, .15], colour: 'petal', mirror: 'x' },
+      { solid: 'sphere', size: [.15, .15, .15], at: [.48, .55, -.02], colour: 'red', mirror: 'x' },
+      { solid: 'sphere', size: [.13, .13, .13], at: [.22, .59, -.13], colour: 'petal', mirror: 'x' },
+    ] },
+  { id: 'fountain', name: 'Fountain', kind: 'Outside', find: 'water plaza garden pool basin courtyard', up: 0,
+    colours: { main: '#cdbda2', water: '#69b7bd' },
+    parts: [
+      { solid: 'cylinder', r: 1.35, top: 1.29, h: .31, at: [0, .155, 0] },
+      { solid: 'torus', r: 1.24, tube: .087, at: [0, .31, 0] },
+      { solid: 'cylinder', r: 1.22, h: .03, at: [0, .32, 0], colour: 'water' },
+      { solid: 'lathe', points: [[0, .3], [.35, .3], [.35, .44], [.2, .47], [.11, .92], [.58, 1.06], [.58, 1.13], [0, 1.13]] },
+      { solid: 'cylinder', r: .53, h: .02, at: [0, 1.14, 0], colour: 'water' },
+      { solid: 'sphere', size: [.27, .32, .27], at: [0, 1.24, 0] },
+      { solid: 'tube', r: .024, points: [[0, 1.36, 0], [.35, 1.58, .27], [.66, 1.19, .51], [.84, .33, .65]], colour: 'water', mirror: 'xz' },
+    ] },
+  { id: 'pergola', name: 'Pergola', kind: 'Outside', find: 'terrace porch gazebo garden wooden shade beams', up: 0,
+    colours: { main: '#9a6747', foot: '#776657' },
+    parts: [
+      { solid: 'box', size: [.15, 2.53, .15], at: [1.8, 1.265, 1.25], mirror: 'xz' },
+      { solid: 'box', size: [.24, .25, .24], at: [1.8, .125, 1.25], mirror: 'xz', colour: 'foot' },
+      { solid: 'box', size: [4.2, .2, .16], at: [0, 2.63, 1.25], mirror: 'z' },
+      { solid: 'box', size: [.12, .17, 3.25], at: [0, 2.815, 0] },
+      ...[.46, .92, 1.38, 1.84].map(x => ({ solid: 'box', size: [.12, .17, 3.25], at: [x, 2.815, 0], mirror: 'x' })),
+    ] },
+  { id: 'mountains', name: 'Mountain range', kind: 'Outside', find: 'mountains hills ridge peaks snow landscape horizon', up: 0,
+    colours: { main: '#637887', snow: '#edf0eb', foothill: '#49736b' },
+    parts: [
+      ...[[-4.5, 5.7, -1, 4.5], [4.1, 4.6, -.6, 4.8], [0, 7, 0, 5.2]].flatMap(([x, h, z, r]) => [
+        { solid: 'cylinder', r, top: 0, h, at: [x, h / 2, z] },
+        { solid: 'cylinder', r: r * .245, top: 0, h: h * .24, at: [x, h * .88, z], colour: 'snow' },
+      ]),
+      { solid: 'sphere', size: [11, 5, 5], half: true, at: [-3, 0, 2.7], colour: 'foothill' },
+      { solid: 'sphere', size: [9, 3.6, 5], half: true, at: [4.2, 0, 3.4], colour: 'foothill' },
+    ] },
+];
+
+export const PROPS = [...original, ...SET_PIECES];
 
 // ---------- reading a record ----------
 const FLIPS = { x: [[1, 1, 1], [-1, 1, 1]], z: [[1, 1, 1], [1, 1, -1]], xz: [[1, 1, 1], [-1, 1, 1], [1, 1, -1], [-1, 1, -1]] };

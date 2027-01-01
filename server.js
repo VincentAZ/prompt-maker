@@ -3299,7 +3299,7 @@ async function route(req, res) {
     return sendJson(res, 200, await photo.read(settings.comfyUrl, { buffer: Buffer.from(data, 'base64'), mime },
       (promptIds, image) => forgetInComfy(settings, { promptIds, inputs: [image] })));
   }
-  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getPoses()), pins: true, versions: true }); // pins: this server keeps which hands and feet stay still
+  if (p === '/api/poses' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getPoses()), pins: true, versions: true, collections: true });
   if (p === '/api/poses' && m === 'PUT') return sendJson(res, 200, await store.savePoses(await readBody(req)));
   if (p === '/api/scene-models' || p.startsWith('/api/scene-models/')) {
     if (req.headers['x-scene-model'] !== '1' || req.headers.origin === 'null' ||
@@ -3323,7 +3323,7 @@ async function route(req, res) {
     const body = await readBody(req);
     return sendJson(res, 200, { items: match[1] === 'seen' ? await making.seen(body.ids) : await making[match[1]]({ story: String(body.story || ''), item: body.item ? String(body.item) : undefined }) });
   }
-  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
+  if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true, collections: true });
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
     const body = await readBody(req);

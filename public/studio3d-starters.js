@@ -1,7 +1,9 @@
-// The three ready scenes of the 3D scene tab: { id, name, page }, each page in the shape scenes.json keeps. Copy a
+// The ready scenes of the 3D scene tab: { id, name, page }, each page in the shape scenes.json keeps. Copy a
 // page before changing it (structuredClone): these are shared. No page code here, so the same file runs in the tests.
 import { PRESETS } from './pose-figure.js';
 import { PROPS } from './studio3d-props.js';
+import { INTERIORS } from './studio3d-interiors.js';
+import { EXTERIORS } from './studio3d-exteriors.js';
 
 const plain = list => list.map(n => Math.round(n * 1000) / 1000 + 0); // (+ 0: no minus zero)
 // A starting pose as a body: hips, turns and hands, without where the person stands.
@@ -21,8 +23,8 @@ const numbered = items => items.map((item, i) => ({ id: `${item.kind === 'person
 
 // A sitting person goes exactly where the chair is: every seat here is .46 high, as the sitting poses expect, and has
 // room behind the hips. (On the sofa and the bench a few centimetres forward, off the back rest.)
-export const STARTERS = [
-  { id: 'cafe', name: 'Café table', page: {
+export const QUICK_STARTS = [
+  { id: 'cafe', kind: 'Interior', group: 'Food and drink', name: 'Café table', page: {
     version: 1, name: 'Café table', frame: 'landscape',
     camera: { from: [.25, 1.4, 4], target: [0, .86, -.1], fov: 30 },
     light: { azimuth: 35, elevation: 50, intensity: 2 },
@@ -42,7 +44,7 @@ export const STARTERS = [
       object('picture-frame', [1.65, 1.3, -1.82]),
     ]),
   } },
-  { id: 'living-room', name: 'Living room', page: {
+  { id: 'living-room', kind: 'Interior', group: 'At home', name: 'Living room', page: {
     version: 1, name: 'Living room', frame: 'landscape',
     camera: { from: [.4, 1.5, 6], target: [.05, .84, -.1], fov: 30 },
     light: { azimuth: -30, elevation: 45, intensity: 2 },
@@ -63,7 +65,7 @@ export const STARTERS = [
       object('wall', [3, 0, -1.3]),
     ]),
   } },
-  { id: 'street', name: 'Street', page: {
+  { id: 'street', kind: 'Exterior', group: 'Around town', name: 'Street', page: {
     version: 1, name: 'Street', frame: 'landscape',
     camera: { from: [-.6, 1.6, 9.6], target: [0, 1.5, 0], fov: 30 },
     light: { azimuth: 40, elevation: 40, intensity: 2.2 },
@@ -80,4 +82,14 @@ export const STARTERS = [
       object('house', [-7.5, 0, -11], 20),
     ]),
   } },
+];
+
+export const STARTERS = [...QUICK_STARTS, ...INTERIORS, ...EXTERIORS];
+
+// The first screen offers a mix of places. Keep every set in its own collection for filtering.
+const featured = ['fireside-reading-room', 'marina-boardwalk', 'brass-rail-bar', 'plaza-fountain',
+  'painters-atelier', 'pine-forest-campsite', 'library-stacks', 'rose-garden-walk'];
+export const GALLERY = [
+  ...featured.map(id => STARTERS.find(s => s.id === id)),
+  ...STARTERS.filter(s => !featured.includes(s.id)),
 ];

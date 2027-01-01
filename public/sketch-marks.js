@@ -13,6 +13,8 @@
 // The eraser. A stroke of the eraser is kept once, in page.rubs, and each mark it went over names it in its own
 // `rubs`, oldest first: [id] or [id, a, b, c, d, e, f] once the mark has moved since (the 2D matrix that took it
 // there). So a rubbed mark can be moved, turned and copied and stays rubbed, and what is drawn later is not touched.
+import { poseAllowed } from './pose-collections.js';
+
 export const FRAMES = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768], tall: [768, 1344], wide: [1344, 768], portrait2: [832, 1248], landscape2: [1248, 832] };
 export const INKS = { Charcoal: '#202731', Blue: '#245aca', Green: '#14734e', Red: '#bf3241', Purple: '#8544ac', Gold: '#f3b63e' };
 export const BRUSHES = ['pen', 'pencil', 'marker', 'soft'];
@@ -73,7 +75,7 @@ export const onLayer = (item, id) => { const { layer: _, ...rest } = item; retur
 // Which marks can be touched: those on layers that are shown and not locked.
 export function reachable(page) {
   const free = new Set(layersOf(page).filter(l => !l.hidden && !l.locked).map(l => l.id));
-  return item => free.has(layerOf(item));
+  return item => free.has(layerOf(item)) && poseAllowed(item);
 }
 // The marks in the order they are drawn: layer by layer, the lowest first. Gives their places in page.items.
 export function drawingOrder(page) {

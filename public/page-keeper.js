@@ -389,7 +389,7 @@ export const sure = (btn, words, work) => {
 };
 // one: what a page is called ('sketch'). paint(canvas, page): its small picture. pages(), page(): those there are,
 // and the open one. back(page, deleted): shows it again. say(page): words under the picture (its name, for a scene).
-export function earlierVersions({ button, kind, one, api, toast, paint, pages, page, back, say = null }) {
+export function earlierVersions({ button, kind, one, api, toast, paint, pages, page, back, say = null, allowed = null }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'modal earlier';
   dialog.innerHTML = `<div class="modal-head"><div><h2>Earlier versions</h2><p>How your ${one} was before, and the ones you deleted. They stay for up to 30 days.</p></div>
@@ -415,15 +415,23 @@ export function earlierVersions({ button, kind, one, api, toast, paint, pages, p
     lists.deleted.replaceChildren(...deleted.map(v => card(v, true)));
     if (!mine.length) lists.this.textContent = `Nothing yet. While you work, a version is kept every few minutes.`;
     if (!deleted.length) lists.deleted.textContent = 'Nothing deleted.';
-    dialog.querySelector('[data-all]').hidden = !shown.length;
+    const removeAll = dialog.querySelector('[data-all]');
+    removeAll.hidden = !!allowed || !shown.length;
     for (const el of dialog.querySelectorAll('.earlier-card')) {
       if (now !== turn || !dialog.open) return;
       await el.load().catch(() => { el.querySelector('canvas').hidden = true; });
+    }
+    if (allowed && now === turn) {
+      // The page itself says whether this browser may show it. Bulk delete covers only listed pages.
+      shown = [...new Set([...dialog.querySelectorAll('.earlier-card:not([hidden])')].map(el => el.dataset.page))];
+      removeAll.hidden = !shown.length;
+      if (!lists.deleted.children.length) lists.deleted.textContent = 'Nothing deleted.';
     }
   }
   function card(v, deleted) {
     const el = document.createElement('div');
     el.className = 'earlier-card';
+    if (allowed) { el.hidden = true; el.dataset.page = v.id; }
     el.innerHTML = '<canvas aria-hidden="true"></canvas><b></b><span></span><button type="button" class="btn small primary">Bring back</button><button type="button" class="btn small">Delete for good</button>';
     el.querySelector('span').textContent = `${deleted ? 'Deleted ' : ''}${deleted ? clock(v.at).replace(/^[TY]/, c => c.toLowerCase()) : clock(v.at)}`;
     const [bring, forget] = el.querySelectorAll('button'), open = page().id;
@@ -432,6 +440,8 @@ export function earlierVersions({ button, kind, one, api, toast, paint, pages, p
     const read = () => loaded ||= api(`/api/page-versions/${kind}/${v.name}`).then(r => r.page);
     el.load = async () => {
       const it = await read();
+      if (allowed && !allowed(it)) { el.remove(); return; }
+      el.hidden = false;
       el.querySelector('b').textContent = say?.(it) || '';
       await paint(el.querySelector('canvas'), it);
     };
@@ -439,6 +449,7 @@ export function earlierVersions({ button, kind, one, api, toast, paint, pages, p
       bring.disabled = true;
       try {
         const it = await read();
+        if (allowed && !allowed(it)) return;
         if (page().id !== open) throw new Error(`Another ${one} is open now. Open Earlier versions again.`);
         await back(it, deleted);
         dialog.close();
@@ -461,5 +472,13 @@ export function earlierVersions({ button, kind, one, api, toast, paint, pages, p
     dialog.showModal();
     try { await show(); }
     catch (err) { dialog.close(); toast(err.status === 404 ? 'Restart Prompt Maker in Settings → Updates to finish the update, then try again.' : err.message, true); }
+  };
+  // A change to the collections on offer also applies to open and previously drawn previews.
+  return () => {
+    turn++;
+    dialog.close();
+    for (const list of dialog.querySelectorAll('[data-list]')) list.replaceChildren();
+    shown = [];
+    dialog.querySelector('[data-all]').hidden = true;
   };
 }

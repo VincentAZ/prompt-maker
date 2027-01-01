@@ -735,19 +735,21 @@ export function asMark(limbs, paper) {
   const w = Math.max(Math.round(right - left), 1), h = Math.max(Math.round(bottom - top), 1), part = n => Math.round(n * 10000) / 10000;
   return { x: left, y: top, w, h, limbs: limbs.map(l => [part((l[0] - left) / w), part((l[1] - top) / h), part((l[2] - left) / w), part((l[3] - top) / h), part(l[4] / h)]) };
 }
+// A person keeps their collection's visibility when sent to a sketch or added from its People palette.
+const fromPose = (page, mark) => page.adult && mark ? { ...mark, adult: true } : mark;
 // Everyone on a page as sketch marks, where they are in the pose picture, the farthest first (people wholly
 // outside it are left out).
 export function marksOf(page) {
   const cam = camera(page);
   return page.people.map(person => ({ put: putter(person.place), body: person.body }))
     .map(({ body, put }) => ({ far: drawn(body, cam, put), limbs: onPictureLimbs(body, cam, put) }))
-    .filter(m => m.far.seen && m.limbs.length).sort((a, b) => b.far.far - a.far.far).map(m => asMark(m.limbs, [cam.W, cam.H])).filter(Boolean);
+    .filter(m => m.far.seen && m.limbs.length).sort((a, b) => b.far.far - a.far.far).map(m => fromPose(page, asMark(m.limbs, [cam.W, cam.H]))).filter(Boolean);
 }
 // Each person of a page whole, as a sketch mark, seen as the pose sees them: in the page's own order (Person 1 first).
 export function figuresOf(page) {
   return page.people.map(person => {
     const put = putter(person.place);
-    return asMark(onPictureLimbs(person.body, camera(fitted(page, undefined, [person])), put));
+    return fromPose(page, asMark(onPictureLimbs(person.body, camera(fitted(page, undefined, [person])), put)));
   });
 }
 // One body alone as a sketch mark, seen from in front and a little to one side (or from `around`, `raised`).
@@ -970,6 +972,7 @@ function build(height, { arms = [[0, 8, 12], [0, 8, 12]], legs = [[0, 3, 0], [0,
   for (const [end, spot] of then) pose = reach(pose, end, spot); // hands and feet put where they belong
   return pose;
 }
+export { build as buildBody };
 const SEATED = SEAT.top + .08;
 export const PRESETS = {
   standing: ['Standing', () => build(STANDING_HEIGHT)],
@@ -978,7 +981,8 @@ export const PRESETS = {
     legs: [[102, -17, 60], [88, 2, 88]], arms: [[30, 4, 50], [30, 4, 50]],
     then: [['lWrist', [.02, SEATED + .16, .4]], ['rWrist', [-.07, SEATED + .13, .43]]],
   }), seat: true })],
-  kneeling: ['Kneeling', () => build(.55, { legs: [[0, 4, 92], [0, 4, 92]], arms: [[8, 6, 25], [8, 6, 25]] })],
+  // Rest the round knees and the tips of both feet on the same floor.
+  kneeling: ['Kneeling', () => build(.575, { legs: [[0, 4, 104.4], [0, 4, 104.4]], arms: [[8, 6, 25], [8, 6, 25]] })],
   walking: ['Walking', () => build(.9, { legs: [[26, 2, 8], [-20, 2, 28]], arms: [[-22, 6, 18], [26, 6, 28]] })],
   reaching: ['Reaching', () => build(STANDING_HEIGHT, { arms: [[0, 8, 12], [112, 12, 6]], chest: [6, 0, 0], head: [-8, 0, 0], hands: ['relaxed', 'open'] })],
   hips: ['Hands on hips', () => build(STANDING_HEIGHT, {

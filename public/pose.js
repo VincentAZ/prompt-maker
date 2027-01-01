@@ -7,6 +7,7 @@ import { earlierVersions, pageKeeper } from './page-keeper.js';
 import { changeLine, openedIn } from './change-page.js';
 import { answer, inspector } from './inspector.js';
 import { zoomBar } from './zoom-bar.js';
+import { addPosePicker, onPoseAccessChange, poseAllowed } from './pose-collections.js';
 
 const SIDE = [520, 700]; // the side view's own picture, drawn small
 const AXIS = ['X', 'Y', 'Z'];
@@ -40,6 +41,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     </header>
     <div class="sk-row sk-save"><span id="poStatus" role="status">Opening poses…</span><button class="btn small" id="poRetry" hidden>Try again</button></div>
     <div id="poEditor" hidden>
+      <p id="poEmpty" hidden>Choose New to start a pose.</p>
       <div class="sk-work">
         <div class="sk-board">
           <div class="sk-row sk-bar">
@@ -128,7 +130,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   const change = (p, next) => withPerson(p, Math.min(who, p.people.length - 1), next);
   const withBody = (p, body) => change(p, { ...person(p), body });
   // The app page can be newer than the app that serves it, until Prompt Maker restarts: old poses are read here too.
-  const take = book => { oldServer = !book.pins; return { ...book, pages: book.pages.map(upgraded) }; };
+  const take = book => { oldServer = !book.collections; return { ...book, pages: book.pages.map(upgraded) }; };
 
   const keeper = pageKeeper({
     kind: 'pose', what: 'Pose', toast: (...say) => toast(...say),
@@ -147,10 +149,24 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     if (!undo.length) keeper.storedSteps(open).then(had => { if (had && page() === open && !undo.length && !redo.length) { fill(had); refresh(); } });
   }
   function showPage() {
-    picked = shown = tracing = null;
+    // Keep the whole book for saving, including any pages this browser doesn't show.
+    if (!poseAllowed(page())) {
+      const available = pages.findIndex(poseAllowed);
+      if (available !== -1) current = available;
+    }
+    gesture = picked = shown = hover = tracing = null;
     who = 0;
-    resume();
+    const empty = !poseAllowed(page());
+    $('.sk-work').hidden = empty;
+    $('#poEmpty').hidden = !empty;
+    for (const id of ['poDownload', 'poSketch', 'poCopy', 'poEarlier', 'poRemove', 'poUse']) $('#' + id).disabled = empty;
     thumbnails();
+    if (empty) {
+      for (const canvas of root.querySelectorAll('.sk-work canvas')) canvas.width = 0;
+      $('#poWords').textContent = '';
+      return;
+    }
+    resume();
     refresh();
   }
 
@@ -203,9 +219,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
       $('#poDownload').disabled = useButton.disabled = $('#poSketch').disabled = false;
       status.textContent = 'Saves automatically';
       $('#poEarlier').hidden = $('#poComesBack').hidden = !keeper.able;
-      thumbnails();
-      resume();
-      refresh();
+      showPage();
       if (book.recovered) save();
     } catch (err) {
       status.textContent = `Couldn’t open your poses. ${err.message}`;
@@ -216,15 +230,16 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
 
   function thumbnails() {
     $('#poPages').replaceChildren(...pages.map((p, index) => {
+      if (!poseAllowed(p)) return null;
       const button = document.createElement('button');
       button.setAttribute('aria-label', `Pose ${index + 1}`);
       button.setAttribute('aria-pressed', index === current);
       const thumb = document.createElement('canvas');
       paint(thumb, p, 1 / 10);
       button.append(thumb);
-      button.onclick = () => { if (index !== current) switchPage(index); };
+      button.onclick = () => { if (index !== current && poseAllowed(p)) switchPage(index); };
       return button;
-    }));
+    }).filter(Boolean));
   }
   function switchPage(index) {
     current = index;
@@ -243,9 +258,10 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     keeper.noteSteps(page(), undo, redo);
   }
   function apply(next) {
+    if (!poseAllowed(next)) return;
     pages[current] = next;
     shown = null;
-    paint($('#poPages').children[current].firstChild, next, 1 / 10);
+    paint($('#poPages [aria-pressed=true] canvas'), next, 1 / 10);
     refresh();
     save();
   }
@@ -407,6 +423,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     }
   }
   function draw(p = shown || page()) {
+    if (!poseAllowed(p)) return;
     const shot = shots(p);
     const [wide, high] = FRAMES[p.frame];
     $('#poPaper').style.setProperty('--ratio', wide / high); // before the guides are measured
@@ -469,6 +486,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   }
   function refresh() {
     const p = page();
+    if (!poseAllowed(p)) return;
     draw();
     $('#poPick').value = picked && picked !== 'base' ? picked : '';
     $('#poPartNote').textContent = !picked || picked === 'base' ? 'Click a body part in the picture, or choose one here. Drag a name or a letter sideways to change its number.' : PARTS[picked].sliders ? 'Left and right are the person’s own.' : 'Drag it in the picture. The leg and lower leg have the exact turns.';
@@ -480,7 +498,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     $('#poSize').textContent = `${canvas.width} × ${canvas.height}`;
     $('#poUndo').disabled = !undo.length;
     $('#poRedo').disabled = !redo.length;
-    $('#poRemove').disabled = pages.length === 1;
+    $('#poRemove').disabled = $('#poPages').childElementCount === 1;
     useButton.disabled = sending;
     who = Math.min(who, p.people.length - 1);
     const chips = $('#poPeople');
@@ -552,9 +570,20 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   };
   function newPage(copy) {
     if (pages.length >= 100) return toast('Delete a pose first to make room for another.', true);
-    pages.push(copy ? page() : newPose(page().frame)); // an edit always replaces a page, so a copy can share it until then
+    pages.push(copy ? page() : newPose(poseAllowed(page()) ? page().frame : 'portrait'));
     switchPage(pages.length - 1);
   }
+  addPosePicker({
+    after: $('#poPhoto'), id: 'poAdult', toast,
+    hint: () => 'Choose a pose to open a new copy. You can move each person separately.',
+    use(made) {
+      if (!pages || gesture || loading) return;
+      if (oldServer) return toast('Restart Prompt Maker in Settings → Services to use these poses.', true);
+      if (pages.length >= 100) return toast('Delete a pose first to make room for another.', true);
+      pages.push(made);
+      switchPage(pages.length - 1);
+    },
+  });
   // A photo becomes a new pose: everyone in it, as they stood, seen from where the photo was taken. The photo shows
   // faintly behind them until the view changes, to compare. It is never part of the picture, and is not kept.
   let reading = false;
@@ -581,8 +610,8 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   }
   takesPhotos(root, { button: $('#poPhoto'), words: 'Drop a photo to get the poses in it', onPhoto: fromPhoto, toast });
   $('#poTrace').onchange = () => draw();
-  earlierVersions({
-    button: $('#poEarlier'), kind: 'pose', one: 'pose', api, toast, pages: () => pages, page,
+  const clearVersions = earlierVersions({
+    button: $('#poEarlier'), kind: 'pose', one: 'pose', api, toast, pages: () => pages, page, allowed: poseAllowed,
     paint: (el, p) => paint(el, upgraded(p), 1 / 7),
     back(p, deleted) {
       if (!deleted) { who = 0; picked = null; commit(upgraded(p)); undo.at(-1).all = true; return; }
@@ -594,6 +623,14 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   $('#poNew').onclick = () => newPage(false);
   $('#poCopy').onclick = () => newPage(true);
   const dialog = $('#poDialog');
+  onPoseAccessChange(() => {
+    clearVersions();
+    if (!pages) return;
+    if (dialog.open) dialog.close('cancel');
+    if (!poseAllowed(page())) changing.end();
+    if (!poseAllowed(page()) || $('.sk-work').hidden) showPage();
+    else { thumbnails(); refresh(); }
+  });
   $('#poCancel').onclick = () => dialog.close();
   $('#poRemove').onclick = () => {
     dialog.returnValue = '';
@@ -607,7 +644,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     $('#poCancel').focus();
   };
   // A picture with nobody in it (zoomed in on the gap between two limbs) is not sent: it would be all black.
-  const empty = () => !anyoneShown(page()) && (toast('Nobody is in the picture. Choose Fit, then try again.', true), true);
+  const empty = () => !poseAllowed(page()) || (!anyoneShown(page()) && (toast('Nobody is in the picture. Choose Fit, then try again.', true), true));
   $('#poDownload').onclick = () => {
     if (empty()) return;
     draw(page());
@@ -615,6 +652,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   };
   // The people go to a new sketch as simple bodies, where they are in this picture, to draw a setting around them.
   $('#poSketch').onclick = async () => {
+    if (!poseAllowed(page())) return;
     const marks = marksOf(page());
     if (!marks.length) return toast('Nobody is in the picture. Choose Fit, then try again.', true);
     $('#poSketch').disabled = true;
@@ -815,7 +853,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
   new ResizeObserver(() => { if (pages && !root.closest('.view:not(.active)')) draw(); }).observe($('.po-mat'));
 
   root.onkeydown = e => {
-    if (dialog.open || !pages) return;
+    if (dialog.open || !pages || !poseAllowed(page())) return;
     const key = e.key.toLowerCase();
     if (gesture) { if (key === 'escape') { e.preventDefault(); giveUp(); } return; } // a drag is taken back
     if (e.target.matches('textarea, input:not([type=range], [type=checkbox])')) return; // typing: Ctrl+Z is the box's own
@@ -854,6 +892,7 @@ export function createPose(root, { api, toast, use, sketch, savePicture }) {
     for (let i = 0; loading && i < 200; i++) await new Promise(r => setTimeout(r, 50));
     if (!pages) throw new Error('Couldn’t open your poses. Open Pose and try again.');
     if (!still()) return;
+    if (!poseAllowed(made)) throw new Error('This pose is hidden in this browser.');
     const index = openedIn(pages, upgraded(made), 100, 'poses');
     if (index !== current) switchPage(index);
     changing.start(change);
