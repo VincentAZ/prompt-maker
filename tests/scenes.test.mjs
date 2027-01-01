@@ -4,7 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { validScenes, emptyScenes } from '../lib/scenes.js';
-import { freshItem, newScene } from '../public/studio3d-data.js';
+import { STARTERS } from '../public/studio3d-starters.js';
+import { changesOf, putTogether } from '../public/page-keeper.js';
+import { freshItem, newScene, MAX_PAGES, MAX_MERGED_PAGES, SCENE_BYTES } from '../public/studio3d-data.js';
 import { PROPS } from '../public/studio3d-props.js';
 
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-scenes-'));
@@ -30,7 +32,7 @@ test('only known objects, sound bodies and usable views can be saved', async () 
     { items: [{ ...chair, prop: 'unknown' }] }, { items: Array.from({ length: 101 }, (_, i) => ({ ...chair, id: String(i) })) },
   ];
   for (const bad of broken) assert(!validScenes({ ...book, pages: [bad && { ...page, ...bad }] }), JSON.stringify(bad)?.slice(0, 60));
-  for (const bad of [{ pages: [] }, { pages: Array(201).fill(page) }, { current: 1 }, { pages: [null] }]) {
+  for (const bad of [{ pages: [] }, { pages: Array(MAX_MERGED_PAGES + 1).fill(page) }, { current: 1 }, { pages: [null] }]) {
     await assert.rejects(store.saveScenes({ ...book, ...bad }), { status: 400 });
   }
 });
@@ -55,4 +57,25 @@ test('saved scenes reopen, stale writes fail, and Delete everything clears scene
   assert.notEqual(reset.revision, revision);
   await assert.rejects(store.saveScenes({ ...book, revision }), { status: 409 });
   assert(!(await fs.readdir(store.DATA_DIR)).some(n => n.startsWith('scenes.json.')));
+});
+
+test('all ready scenes fit beside existing work and two full windows can still merge', async () => {
+  const original = await store.getScenes();
+  const pages = [...original.pages, ...STARTERS.map(s => s.page)];
+  assert.ok(pages.length <= MAX_PAGES);
+  while (pages.length < MAX_PAGES) pages.push(STARTERS[pages.length % STARTERS.length].page);
+  await store.saveScenes({ ...original, current: pages.length - 1, pages });
+  const kept = await store.getScenes();
+  assert.equal(kept.current, 199);
+  assert.deepEqual(nameless(kept).pages, pages);
+  assert.equal(new Set(kept.pages.map(p => p.id)).size, MAX_PAGES);
+  const other = kept.pages.map(p => ({ ...p, name: 'Second edit' }));
+  const edits = kept.pages.map(p => ({ ...p, name: 'First edit' }));
+  const merged = putTogether(other, changesOf(kept.pages, edits), MAX_MERGED_PAGES, true, SCENE_BYTES);
+  assert.equal(merged.full, false);
+  assert.equal(merged.pages.length, 2 * MAX_PAGES);
+  await store.saveScenes({ ...kept, pages: merged.pages });
+  const result = await store.getScenes();
+  assert.equal(result.pages.filter(p => p.name === 'First edit').length, MAX_PAGES);
+  assert.equal(result.pages.filter(p => p.name === 'Second edit').length, MAX_PAGES);
 });

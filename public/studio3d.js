@@ -6,7 +6,7 @@ import { sceneFromPhoto } from './studio3d-photo.js';
 import { inspector, answer } from './inspector.js';
 import { parts } from './studio3d-people.js';
 import { FRAME_NAMES, PRESETS, HANDS, PARTS, setSlider, sliderValue, PINS, held, pinned } from './pose-figure.js';
-import { MAX_ITEMS, MAX_PAGES, MIN_ZOOM, MAX_ZOOM, freshItem, newScene, startingBody, sceneBody, placePose, hierarchy, groupRows, ungroupRow, moveRow } from './studio3d-data.js';
+import { MAX_ITEMS, MAX_PAGES, MAX_MERGED_PAGES, SCENE_BYTES, MIN_ZOOM, MAX_ZOOM, freshItem, newScene, startingBody, sceneBody, placePose, hierarchy, groupRows, ungroupRow, moveRow } from './studio3d-data.js';
 import { zoomBar } from './zoom-bar.js';
 import { PROPS, KINDS, SET_PIECES } from './studio3d-props.js';
 import { starterPicker } from './starter-picker.js';
@@ -218,8 +218,8 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   }
 
   const keeper = pageKeeper({
-    kind: 'scene', what: '3D scene', inPlace: true, toast: (...say) => toast(...say),
-    get: () => book, read: () => api('/api/scenes'), settled: () => settled().pages, busy: () => Boolean(before), api, bytes: 4 * 1024 * 1024,
+    kind: 'scene', what: '3D scene', inPlace: true, most: MAX_MERGED_PAGES, toast: (...say) => toast(...say),
+    get: () => book, read: () => api('/api/scenes'), settled: () => settled().pages, busy: () => Boolean(before), api, bytes: SCENE_BYTES,
     unsaved: pages => models.unsaved(pages), take: files => models.take(files), arrived: next => models.also(next),
     set(next) { // (another window saved first: its work and ours)
       const open = page();
@@ -1102,7 +1102,7 @@ export function createStudio3d(root, { api, toast, use, savePicture }) {
   }
   function create(page) {
     if (busy()) return;
-    if (book.pages.length >= MAX_PAGES) return toast('You can keep 100 scenes. Delete one to make room.', true);
+    if (book.pages.length >= MAX_PAGES) return toast(`You can keep ${MAX_PAGES} scenes. Delete one to make room.`, true);
     book.pages.push(page);
     switchPage(book.pages.length - 1);
   }

@@ -7,7 +7,10 @@ export function sceneBody({ at, turn, hands, pins }) {
   return pins === undefined ? { at, turn, hands } : { at, turn, hands, pins };
 }
 export const startingBody = id => sceneBody(preset(id));
-export const MAX_PAGES = 100, MAX_ITEMS = 100;
+// Keep room for copies of all 103 ready scenes. Two windows can merge
+// independent edits, even when each has reached its own page limit.
+export const MAX_PAGES = 200, MAX_ITEMS = 100;
+export const MAX_MERGED_PAGES = MAX_PAGES * 2, SCENE_BYTES = 8 * 1024 * 1024;
 export const MIN_ZOOM = .25, MAX_ZOOM = 12;
 export const freshItem = (id, name, prop) => ({
   id, name, position: [0, prop?.up || 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
