@@ -55,7 +55,8 @@ export function saidIn(text, { voice, made = [], speed = 1 } = {}) {
 }
 const lasts = s => (s < 60 ? several(Math.max(1, Math.round(s)), 'second') : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} minutes`);
 
-export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, view }) {
+// toFilm(sound): puts one in the film that is open in the Video editor.
+export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, view, toFilm }) {
   const $ = id => document.getElementById(id), page = $('view-voices');
   const forms = { speech: $('sndSpeech'), effect: $('sndEffect'), music: $('sndMusic') };
   let tab = '', account = null, sounds = [], making = [], loaded = false, timer = 0, kindShown = '', starsOnly = false, asked = 0;
@@ -417,7 +418,6 @@ export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, 
     $('sndCount').textContent = sounds.length || '';
     $('sndList').classList.toggle('none-yet', !sounds.length);
     $('sndEmpty').hidden = !loaded || groups.size > 0;
-    $('sndUse').hidden = !sounds.length;
     $('sndEmpty').textContent = sounds.length ? 'Nothing here fits. Change the search, or show All.' : 'Everything you make lands here: listen, compare the takes, give the best one a star.';
     const sign = JSON.stringify([[...groups.values()].slice(0, most), groups.size, voices.list().length]);
     if (sign === drawn) return;
@@ -432,7 +432,7 @@ export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, 
       const how = s.kind === 'speech' ? s.voice?.name : s.kind === 'music' ? (s.options?.instrumental === false ? 'With singing' : 'Music') : `Sound effect${s.options?.loop ? ', repeats' : ''}`;
       el.innerHTML = `<header><div class="snd-name"><b title="${esc(s.text)}">${KINDS[s.kind][0]} ${esc(s.title)}</b><small>${[how, when(s.createdAt), s.by === 'local' ? 'made here' : cost ? several(cost, 'credit') : ''].filter(Boolean).map(esc).join(' · ')}</small></div>
         <button type="button" class="btn small" data-again ${s.text ? '' : 'hidden'} title="Puts its words and settings back in the form: this one stays as it is">Edit and make again</button>${menu('<button type="button" data-rename>Rename</button>', esc(s.title))}</header>
-        ${list.map(x => [x, esc(`${s.title}${list.length > 1 ? `, take ${x.take}` : ''}`)]).map(([x, name]) => `<div class="snd-take${x.star ? ' best' : ''}" data-id="${esc(x.id)}" data-name="${name}"><button type="button" class="snd-play" data-play>▶</button>${list.length > 1 ? `<span class="snd-n">${x.take}</span>` : ''}<canvas role="slider" tabindex="0" aria-label="Where ${name} plays" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas><time>${clockTime(x.seconds)}</time><button type="button" class="snd-star" data-star aria-pressed="${Boolean(x.star)}" aria-label="Best take: ${name}" title="${x.star ? 'Your best take. Click to unmark it' : 'Mark as your best take'}">${x.star ? '★ Best' : '☆'}</button>${menu(`<a data-down href="${urlOf(x)}" download="${esc(nameOf(x, list.length))}">Download</a><button type="button" data-delete>Delete</button>`, name)}</div>`).join('')}`;
+        ${list.map(x => [x, esc(`${s.title}${list.length > 1 ? `, take ${x.take}` : ''}`)]).map(([x, name]) => `<div class="snd-take${x.star ? ' best' : ''}" data-id="${esc(x.id)}" data-name="${name}"><button type="button" class="snd-play" data-play>▶</button>${list.length > 1 ? `<span class="snd-n">${x.take}</span>` : ''}<canvas role="slider" tabindex="0" aria-label="Where ${name} plays" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas><time>${clockTime(x.seconds)}</time><button type="button" class="snd-star" data-star aria-pressed="${Boolean(x.star)}" aria-label="Best take: ${name}" title="${x.star ? 'Your best take. Click to unmark it' : 'Mark as your best take'}">${x.star ? '★ Best' : '☆'}</button><button type="button" class="btn small" data-film aria-label="Use ${name} in your film" title="Puts it in the film that is open in the Video editor">Use in film</button>${menu(`<button type="button" data-film>Use in film</button><a data-down href="${urlOf(x)}" download="${esc(nameOf(x, list.length))}">Download</a><button type="button" data-delete>Delete</button>`, name)}</div>`).join('')}`;
       return el;
     }), ...(groups.size > most ? [Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: `Show ${groups.size - most} more`, onclick: () => { most += 60; drawSounds(); } })] : []));
     for (const row of $('sndGroups').querySelectorAll('.snd-take')) seen.observe(row);
@@ -450,6 +450,7 @@ export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, 
     if (b.matches('canvas')) { const r = b.getBoundingClientRect(); play(s.id, Math.max(0.01, (e.clientX - r.left) / r.width * s.seconds)); }
     if (b.matches('[data-star]')) change([s], { star: !s.star });
     if (b.matches('[data-down]') && saveTo().downloads()) { e.preventDefault(); saveTo().download([{ sound: s.file, name: nameOf(s, list.length) }]); }
+    if (b.matches('[data-film]')) { stop(); toFilm(s); }
     if (b.matches('[data-again]')) again(list[0]);
     if (b.matches('[data-rename]')) rename(e.target.closest('.snd-group'), list);
     if (b.matches('[data-delete]')) {
@@ -616,12 +617,15 @@ export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, 
 
   return {
     async open() {
-      if (!tab) show(saved.get('sound', {}).tab || (voices.list().length ? 'speech' : 'voices')); else draw();
+      const first = !tab && !saved.get('sound', {}).tab && !voices.list().length;
+      if (!tab) show(saved.get('sound', {}).tab || (first ? 'voices' : 'speech')); else draw();
       await Promise.all([refresh(), load()]);
+      if (first && tab === 'voices' && sounds.length) show('speech'); // (where they are)
       draw();
     },
     // Speech, with this voice.
     use(v) { $('spVoice').value = v.id; show('speech', { user: true }); $('spText').focus(); },
+    make: kind => show(kind, { user: true }), // speech, effect or music
     redraw: () => { if (tab) draw(); }, reload: load, stop,
     // What saying a line for a video costs, in words.
     lineCost(voice, text) {

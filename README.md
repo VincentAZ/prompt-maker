@@ -54,7 +54,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.
-- **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and join them. The film above is four of these.
+- **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and put them together in the [Video editor](docs/guide.md#the-video-editor), with voices, effects and music under them. The film above is four of these.
 - **A voice for your character, and sound for your video.** Describe a voice in plain words, hear it, keep it by name and have your character say a line in a video. Connect your ElevenLabs account for studio voices, sound effects and music.
 - **Your best work stays findable.** Library folders group your artwork without moving files on disk; drag pictures into them or use Move to. Library also lets you rate it from 💀 to 💎, choose **Select → two pictures → Compare 2**, or pick any number and **⬇ Download** them together (one .zip on another device). On the computer running Prompt Maker, **📁 Save to…** copies them as separate files into a folder you choose. **Saved prompts** holds the automatically saved prompts and sessions: bookmark the ones you want to reuse. **Hide from Create** tidies your workspace while keeping the artwork in Library.
 - **A creative partner when you need one.** Open **Ask** for an Assistant that looks at your renders, helps you choose, plans a task of several steps and ticks it off, can run a batch, and turns a script of scenes into a shot list you check on the Jobs page, then makes the stills, the clips and the film while you do other things. It starts closed and remembers your preference. On small screens, **Create / Results** keeps your work one click away, including beside Ask on a laptop.
@@ -68,6 +68,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.121.0 — Voices, effects and music in the Video editor.** Your film now has a real timeline: drag clips and their ends, and lay **speech**, **sound effects** and **music** under them. The music makes room when somebody speaks, a voice stays with its picture when you move a clip, and what you hear while you work is what you get. Use the sounds you made in **Voices & sound** or a file of your own. Split a clip, step through it picture by picture, and **Export video** when it's right. [How it works](docs/guide.md#the-video-editor). Restart Prompt Maker once after updating.
+
+<img src="docs/screenshots/video-editor.png" alt="The Video editor: your videos, the film, and a timeline with clips, voices, effects and music" width="900">
 
 **1.120.2 — One prompt, every model.** In **Batches → Ready-made tests**, a Brain can now write your idea **once** and have every model you ticked render that same prompt, word for word, so you compare the models and nothing else. Pick **🔁 A Brain: one prompt, used on every model**. [How the tests work](docs/guide.md#ready-made-tests). Restart Prompt Maker once after updating.
 
@@ -219,11 +223,9 @@ For render model controls, launch ComfyUI from Prompt Maker. If it’s already r
 
 **1.79.2 — added LoRAs stay saved.** Fine-tune → Rendering now keeps every LoRA you add, including ones you trained locally. Previously, an unseen limit silently dropped additions after the first 12. They now remain available when adjusting takes and after restarting, with their switches and strengths preserved. Re-add any LoRA that disappeared before this fix.
 
-**1.79.1 — see where your clips will land.** The Video editor has a clear **Drag to move** grip on each clip, a left-to-right film strip, and a green **Drop as clip…** line while you drag. The clip being moved fades so you can follow it. Drag near either edge to scroll a long film. Arrow buttons still work; with the grip focused, use the keyboard’s Left/Right arrows, Home or End. Your trims stay with their clips. [See the drag-and-drop guide](docs/screenshots/video-editor-rearrange.png).
+**1.79.1 — see where your clips will land.** The Video editor has a clear **Drag to move** grip on each clip, a left-to-right film strip, and a green **Drop as clip…** line while you drag. The clip being moved fades so you can follow it. Drag near either edge to scroll a long film. Arrow buttons still work; with the grip focused, use the keyboard’s Left/Right arrows, Home or End. Your trims stay with their clips.
 
 **1.79.0 — your video cutting room.** Open the new **Video editor** tab, or **Edit / join** above your renders. Pick only the videos you want, drag them into order (or use the arrows), and trim each clip with Start/End sliders, exact seconds, or **Start here / End here** on the preview. **Preview film** plays your trimmed sequence. Name it and **Save video** to keep a new film in the Library, with Watch and Download ready. A single trimmed clip can be saved too. Your original videos stay untouched. The renders button uses your selection when you have one; otherwise it brings in the videos shown. Clips keep their sound, and different sizes fit the first clip with padding. Up to 60 clips; saving needs ffmpeg, available in **Settings → Services**. Edits stay while you switch tabs; reloading the app starts a fresh edit. Brain sorting also wraps to fit a phone screen.
-
-<img src="docs/screenshots/video-editor.png" alt="Video editor: choose sample clips, trim a moment in the preview, and arrange a film in play order" width="900">
 
 **1.78.2 — sort Brains by creator.** Pick **Creator** in the Brain menu or on the Brains page to see makers from A–Z; reverse it for Z–A. Models from the same creator sort by name, and models without a known creator stay at the end.
 

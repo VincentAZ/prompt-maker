@@ -16,6 +16,8 @@ import * as services from './lib/services.js';
 import * as voice from './lib/voice.js';
 import * as eleven from './lib/elevenlabs.js';
 import * as sounds from './lib/sounds.js';
+import { validSounds } from './lib/films.js';
+import { PAGE_ID } from './lib/page-versions.js';
 import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
 import * as folders from './lib/folders.js';
@@ -2955,7 +2957,7 @@ async function route(req, res) {
     return file ? serveFile(req, res, file, { ...PRIVATE, 'Content-Type': 'model/gltf-binary',
       'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }) : sendJson(res, 404, { error: 'Model not found.' });
   }
-  if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true });
+  if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true, soundtrack: true });
   if (p === '/api/films' && m === 'PUT') return sendJson(res, 200, await store.saveFilms(await readBody(req)));
   if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
@@ -3126,7 +3128,7 @@ async function route(req, res) {
     const requested = editing ? body.clips : (Array.isArray(body.ids) ? body.ids : []).map(id => ({ id: String(id) }));
     if (requested.length < (editing ? 1 : 2)) throw store.httpError(400, 'Pick at least two videos to join, or one clip to edit.');
     if (requested.length > 60) throw store.httpError(400, 'Use up to 60 clips in one video.');
-    if (requested.some(c => !c || typeof c.id !== 'string' || !c.id || (c.file != null && typeof c.file !== 'string') || (c.start != null && (!Number.isFinite(c.start) || c.start < 0)) || (c.end != null && (!Number.isFinite(c.end) || c.end <= (c.start ?? 0))))) throw store.httpError(400, 'Check each clip’s video, start and end.');
+    if (requested.some(c => !c || typeof c.id !== 'string' || !c.id || (c.file != null && typeof c.file !== 'string') || (c.start != null && (!Number.isFinite(c.start) || c.start < 0)) || (c.end != null && (!Number.isFinite(c.end) || c.end <= (c.start ?? 0))) || (c.clip !== undefined && !PAGE_ID.test(c.clip)) || (c.talks !== undefined && typeof c.talks !== 'boolean'))) throw store.httpError(400, 'Check each clip’s video, start and end.');
     const ids = requested.map(c => c.id);
     if (!(await videotools.hasFfmpeg())) throw store.httpError(400, 'Joining videos needs ffmpeg on this computer (see Settings → Services).');
     const all = await store.listHistory();
@@ -3139,17 +3141,24 @@ async function route(req, res) {
     const still = parts.find(x => !x.file);
     if (still && editing) throw store.httpError(400, 'One of the chosen video files is no longer available. Refresh your videos and choose it again.');
     if (still) throw store.httpError(400, `“${(still.e.theme || 'from an image').slice(0, 40)}” (take ${still.e.variations.findIndex(v => (v.renders || []).includes(still.r)) + 1}) is a picture, not a video.`);
+    // What is heard under them (public/film-sound.js): each sound says which clip it goes with, so the clips have names here.
+    const clips = requested.map((c, i) => ({ id: c.clip ?? `clip${i}`, start: c.start, end: c.end, ...(c.gain !== undefined ? { gain: c.gain } : {}), talks: c.talks ?? Boolean(parts[i].e.line) }));
+    const heard = body.sounds ?? [], dip = body.dip !== false;
+    if (!validSounds(heard, clips) || clips.some(c => c.gain !== undefined && !(c.gain >= 0 && c.gain <= 1)) || new Set(clips.map(c => c.id)).size !== clips.length) throw store.httpError(400, 'One of the sounds of this film can’t be used. Take it out and put it in again.');
+    const have = new Map((heard.length ? await sounds.list() : []).map(s => [s.id, { file: path.join(store.SOUNDS_DIR, s.file), seconds: s.seconds, loop: Boolean(s.options?.loop) }]));
+    if (heard.some(s => !have.has(s.sound))) throw store.httpError(404, 'One of the sounds of this film was deleted. Take it out, or bring it back from Recently deleted on the Voices & sound page.');
     const id = crypto.randomUUID();
     const file = `${id}_1.mp4`;
     const t0 = Date.now(), since = store.timesErased();
-    await videotools.concat(parts.map((x, i) => ({ file: path.join(store.RENDERS_DIR, x.file.file), start: requested[i].start, end: requested[i].end })), path.join(store.RENDERS_DIR, file));
+    await videotools.concat(clips.map((c, i) => ({ ...c, file: path.join(store.RENDERS_DIR, parts[i].file.file) })), path.join(store.RENDERS_DIR, file), { sounds: heard, dip, soundOf: id => have.get(id) });
     const info = await videotools.probe(path.join(store.RENDERS_DIR, file));
     const now = new Date().toISOString();
     const title = String(body.title || '').trim().slice(0, 120) || `Joined: ${parts.length} videos`;
     const render = {
       id, text: title, workflowName: 'Joined in Prompt Maker', seed: null, count: 1,
       size: info?.width ? `${info.width}×${info.height}` : null, duration: info?.seconds ? `${Math.round(info.seconds * 10) / 10}s` : null,
-      joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null } : {}) })),
+      joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null, ...(requested[i].clip ? { clip: requested[i].clip } : {}), ...(requested[i].gain !== undefined ? { gain: requested[i].gain } : {}), ...(requested[i].talks !== undefined ? { talks: requested[i].talks } : {}) } : {}) })),
+      ...(heard.length ? { sounds: heard } : {}), ...(dip ? {} : { dip }),
       files: [{ file, kind: 'video', name: `${store.slugify(title).slice(0, 40) || 'joined'}_${id.slice(0, 6)}.mp4` }],
       createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
     };
@@ -3212,6 +3221,7 @@ async function route(req, res) {
   }
   if (p === '/api/sounds' && m === 'GET') return sendJson(res, 200, { sounds: await sounds.list(), making: sounds.making() });
   if (p === '/api/sounds' && m === 'POST') return sendJson(res, 200, await sounds.make(await store.getSettings(), await readBody(req)));
+  if (p === '/api/sounds/file' && m === 'POST') return sendJson(res, 200, await sounds.addFile(req, { name: url.searchParams.get('name'), kind: url.searchParams.get('kind') })); // (the raw file as the body)
   if ((match = p.match(/^\/api\/sounds\/making\/([\w-]{1,60})$/)) && m === 'DELETE') return sendJson(res, 200, { ok: true, job: await sounds.dismiss(match[1]) });
   if ((match = p.match(/^\/api\/sounds\/([\w-]{1,60})$/)) && m === 'PATCH') return sendJson(res, 200, await sounds.change(match[1], await readBody(req)));
   if ((match = p.match(/^\/api\/sounds\/([\w-]{1,60})$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(async () => { await sounds.remove(match[1], { aside: aside() }); purgeOld(); return { ok: true, kept: aside() }; }));

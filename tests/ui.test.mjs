@@ -244,7 +244,7 @@ async function type(sel, str, { clear = true } = {}) {
 }
 
 async function press(key, { ctrl = false } = {}) {
-  const codes = { Enter: 13, Escape: 27, Delete: 46, ' ': 32, ArrowDown: 40, ArrowUp: 38 };
+  const codes = { Enter: 13, Escape: 27, Delete: 46, ' ': 32, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39 };
   const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key], modifiers: ctrl ? 2 : 0 };
   for (let attempt = 0; ; attempt++) {
     const before = await js('window.__input?.keys ?? -1');
@@ -8828,8 +8828,8 @@ esac
     await waitFor('!document.querySelector("#veSave").disabled', 'metadata loaded');
     eq(await count('#veTimeline > li'), 2, 'only the chosen two videos');
     const dragClip = async (nth, destination, capture = false) => {
-      const start = await locate(`#veTimeline li:nth-child(${nth}) .ve-drag-handle`);
-      assert(!start.err, 'drag grip is reachable');
+      const start = await locate(`#veTimeline li:nth-child(${nth}) button`);
+      assert(!start.err, 'the clip is reachable');
       const target = await js(`(() => { const wrap = document.querySelector('#veTimelineWrap').getBoundingClientRect(); const first = document.querySelector('#veTimeline li').getBoundingClientRect(); return { x: ${destination === 'first' ? 'first.left + 5' : 'wrap.right - 15'}, y: first.top + 65 }; })()`);
       const intercepted = new Promise(resolve => cdp.on('Input.dragIntercepted', resolve));
       await cdp.send('Input.setInterceptDrags', { enabled: true });
@@ -8851,7 +8851,8 @@ esac
     assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(blue.id), 'native drag moves blue before red');
     await dragClip(1, 'last');
     assert((await js('document.querySelector("#veTimeline li:last-child").dataset.video')).startsWith(blue.id), 'drop in empty space appends blue');
-    await click('#veTimeline li:nth-child(2) [data-action="earlier"]');
+    await click('#veTimeline li:nth-child(2) button');
+    await click('#veClipSide [data-clip="earlier"]');
     assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(blue.id), 'blue moved first');
     await click('#veTimeline li:first-child [data-action="select"]');
     await type('#veStart', '0.5'); await press('Tab');
@@ -8859,16 +8860,18 @@ esac
     await click('#veTimeline li:nth-child(2) [data-action="select"]');
     await type('#veStart', '0.25'); await press('Tab');
     await type('#veEnd', '1.5'); await press('Tab');
-    await click('#veTimeline li:nth-child(2) .ve-drag-handle');
+    await click('#veTimeline li:nth-child(2) button');
     await press('ArrowLeft');
     assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(red.id), 'keyboard moves the focused clip');
     eq(await value('#veStart'), '0.25', 'trim follows reordered clip');
     await press('End');
     assert((await js('document.querySelector("#veTimeline li:last-child").dataset.video')).startsWith(red.id), 'End moves the clip to the end');
     await type('#veTitle', 'Two scenes');
+    await click('#veRuler'); // (beside the last clip: it plays from the start again)
     await click('#vePlay');
-    await waitFor('document.querySelector("#veClipNumber").textContent.includes("Clip 2")', 'preview advances at trimmed end', 10000);
-    await waitFor('document.querySelector("#vePlay").textContent.includes("Preview film")', 'preview finishes', 10000);
+    await waitFor(`document.querySelector('#veScreen video.front').src.endsWith('${red.files[0].file}') && document.querySelector('#vePlay').textContent === '❚❚'`, 'the second clip follows where the first is trimmed', 10000);
+    await waitFor('document.querySelector("#vePlay").textContent === "▶"', 'the film ends', 10000);
+    eq(await text('#veClock'), '0:02.8 / 0:02.8', 'where it ends');
     await click('.tabs [data-view="gallery"]'); await click('.tabs [data-view="video-editor"]');
     eq(await value('#veStart'), '0.25', 'edits survive switching tabs');
     await viewport(390, 900, true);
@@ -8917,6 +8920,10 @@ esac
     for (const x of [inReel, noReel]) await fetch(`${APP}/api/history/${x.entry.id}`, { method: 'DELETE' });
     await click('#veViewResult');
     await waitFor('!document.querySelector("#lightbox").hidden', 'saved film can be watched');
+    const behind = await count('#veTimeline > li');
+    await js('document.activeElement.blur()');
+    await press('Delete');
+    eq(await count('#veTimeline > li'), behind, 'keys don’t reach the film behind it');
     await press('Escape');
     await click('#veOpenLibrary');
     await click('#reelKinds [data-kind="video"]');
@@ -8928,7 +8935,7 @@ esac
     assert((await js('document.querySelector("#veTimeline li").dataset.video')).startsWith(red.id), 'selected source is used');
     // The film is still there after a reload, with its trims, its name and Undo.
     const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return { all: b.pages.length, ...b.pages[b.current] }; };
-    const kept = () => waitFor('document.querySelector("#veKept").textContent === "Saved"', 'film kept');
+    const kept = () => waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'film kept');
     const order = () => js('[...document.querySelectorAll("#veTimeline > li")].map(li => li.dataset.video.split("/")[0]).join()');
     const again = async () => {
       await cdp.send('Page.navigate', { url: 'about:blank' });
@@ -8946,7 +8953,8 @@ esac
     await click('#veTimeline li:nth-child(2) [data-action="select"]');
     eq(await value('#veStart'), '0.25', 'its trims');
     assert(!(await js('document.querySelector("#veUndo").disabled')), 'Undo goes on');
-    await click('#veTimeline li:nth-child(1) [data-action="remove"]');
+    await click('#veTimeline li:nth-child(1) button');
+    await click('#veClipSide [data-clip="remove"]');
     await kept();
     eq(await order(), red.id, 'a clip is out');
     await click('#veUndo');
@@ -8989,10 +8997,211 @@ esac
     await again();
     await waitFor('document.querySelector("#veTimeline li:nth-child(2)").textContent.includes("This video was deleted")', 'the missing clip');
     assert(await js('document.querySelector("#veSave").disabled'), 'not without it');
-    await click('#veTimeline li:nth-child(2) [data-action="remove"]');
+    await click('#veTimeline li:nth-child(2) button');
+    await press('Delete');
     await waitFor('!document.querySelector("#veSave").disabled', 'the rest can be saved');
     for (const e of [...fixtures.slice(1), made, singleResult.entry]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } });
     await viewport(1440, 900);
+    await goto(`${APP}/#create`);
+  });
+
+  await test('video editor: voices, effects and music under the film: add, move, trim, another take, split, save, change again', async () => {
+    if (!(await clip)) return console.log('    (skipped: no ffmpeg)');
+    const make = (file, ...args) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args, path.join(dataDir, file)]), now = new Date().toISOString(), fixtures = [];
+    for (const [title, color, length] of [['Dawn', 'orange', 4], ['Dusk', 'purple', 4]]) {
+      const id = crypto.randomUUID(), renderId = crypto.randomUUID(), file = `${renderId}_0.mp4`;
+      make(`renders/${file}`, '-f', 'lavfi', '-i', `color=${color}:s=160x90:r=24:d=${length}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p');
+      fixtures.push({ id, theme: title, modelId: 'joined', modelName: 'Sample video', modelKind: 'video', createdAt: now, variations: [{ versions: [{ text: '', createdAt: now }], renders: [{ id: renderId, seed: 0, createdAt: now, files: [{ file, kind: 'video', name: file }] }] }] });
+    }
+    await fs.mkdir(path.join(dataDir, 'sounds'), { recursive: true });
+    const sounds = [['speech', 'The first line', 'g1', 1, 440, 1], ['speech', 'The first line', 'g1', 2, 660, 1.5], ['effect', 'A door', 'g2', 1, 880, 0.5], ['music', 'A slow song', 'g3', 1, 220, 3]].map(([kind, title, group, take, hz, seconds]) => {
+      const id = crypto.randomUUID(), file = `${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}.wav`;
+      make(`sounds/${file}`, '-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=${seconds}`);
+      return { id, kind, title, text: title, group, take, star: take === 2, seconds, file, by: 'elevenlabs', createdAt: now, ...(kind === 'speech' ? { voice: { id: 'v', name: 'Narrator' } } : {}) };
+    });
+    const history = await (await fetch(`${APP}/api/history`)).json(), had = await (await fetch(`${APP}/api/sounds`)).json();
+    await fs.writeFile(path.join(dataDir, 'history.json'), JSON.stringify([...fixtures, ...history]));
+    await fs.writeFile(path.join(dataDir, 'sounds.json'), JSON.stringify([...sounds, ...had.sounds]));
+    const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return b.pages[b.current]; };
+    const kept = () => waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'film kept');
+    const cue = kind => `#veLanes [data-kind="${kind}"] .ve-cue`;
+    const pull = async (sel, by) => {
+      const p = await locate(sel), mouse = (type, x) => cdp.send('Input.dispatchMouseEvent', { type, x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+      await mouse('mousePressed', p.x); for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', p.x + by * i / 8); await sleep(15); } await mouse('mouseReleased', p.x + by);
+      await sleep(320);
+      await kept();
+    };
+    const goTo = async t => { await js(`(() => { const s = document.querySelector('#veScrub'); s.value = ${t}; s.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(60); };
+    const second = () => js(`(() => { const [a, b] = document.querySelectorAll('#veTimeline > li'); return (b.getBoundingClientRect().left - a.getBoundingClientRect().left) / 4; })()`);
+    await viewport(1500, 1000);
+    await goto(`${APP}/#video-editor`);
+    await waitFor('document.querySelectorAll("#veLibrary [data-add]").length >= 2 && document.querySelector("#veKept").textContent === "Edits saved"', 'video picker');
+    if (await js('document.querySelector("#veTimeline > li") !== null')) await click('#veNew');
+    for (const f of fixtures) { const r = f.variations[0].renders[0]; await click(`#veLibrary [data-add="${r.id}/${r.files[0].file}"]`); }
+    await waitFor('!document.querySelector("#veSave").disabled', 'two clips');
+    // Music: from its lane, only music is offered, and the first starts with the film.
+    await click('#veLanes [data-kind="music"] .ve-lane-add');
+    await waitFor('document.querySelector(".ve-pick[open] .ve-pick-row")', 'the sounds to choose from');
+    eq(await js('[...document.querySelectorAll(".ve-pick-row b")].map(b => b.textContent).includes("A door")'), false, 'only music');
+    await click('.ve-pick-row [data-add]');
+    await waitFor(`document.querySelectorAll('${cue('music')}').length === 1`, 'the music is in');
+    await kept();
+    let [song] = (await film()).sounds;
+    eq([song.kind, song.sound, song.at, song.clip, song.gain].join(), ['music', sounds[3].id, 0, null, 0.4].join(), 'quiet, from the start, on no clip');
+    // A voice, where the film is: its best take first.
+    await goTo(1);
+    await click('#veAddSound');
+    await type('.ve-pick [type="search"]', 'first line');
+    await waitFor('document.querySelectorAll(".ve-pick-row").length === 1', 'found by its words');
+    eq(await js('document.querySelector(".ve-pick-row [data-take][aria-pressed=true]").textContent'), '2 ★', 'the best take is picked');
+    await shot('video-editor-add-sound');
+    await click('.ve-pick-row [data-add]');
+    await kept();
+    let voice = (await film()).sounds[1];
+    eq([voice.sound, voice.at].join(), [sounds[1].id, 1].join(), 'where the film was');
+    assert(await visible('#veDipRow'), 'the music makes room for it');
+    // Moved with the mouse, its ends dragged, moved with a key: each is one step back.
+    const px = await second();
+    await pull(cue('speech'), 1.3 * px);
+    voice = (await film()).sounds[1];
+    assert(Math.abs(voice.at - 2.3) < 0.1, `moved: ${voice.at}`);
+    await pull(`${cue('speech')} [data-edge="end"]`, -0.5 * px);
+    voice = (await film()).sounds[1];
+    assert(voice.long > 0.8 && voice.long < 1.2, `shorter: ${voice.long}`);
+    await click('#veUndo');
+    await kept();
+    eq((await film()).sounds[1].long, null, 'one step back: whole again');
+    await click('#veUndo');
+    await kept();
+    eq((await film()).sounds[1].at, 1, 'another: where it was');
+    await click('#veRedo');
+    await kept();
+    // The other take in its place, and how loud it is.
+    await click(cue('speech'));
+    await click('#veTakes [data-take]:nth-child(1)');
+    await waitFor('document.querySelector("#vePlay").textContent === "❚❚"', 'it is heard at once');
+    await click('#vePlay');
+    await js('(() => { const g = document.querySelector("#veFadeIn"); g.value = .4; g.dispatchEvent(new Event("input", { bubbles: true })); g.dispatchEvent(new Event("change", { bubbles: true })); })()');
+    await kept();
+    voice = (await film()).sounds[1];
+    eq([voice.sound, voice.fadeIn].join(), [sounds[0].id, 0.4].join(), 'the first take, fading in');
+    // The first clip is cut shorter at its beginning: the voice stays with its picture.
+    const at = voice.at;
+    await pull('#veTimeline li:nth-child(1) [data-edge="start"]', 1 * px);
+    const cut = await film();
+    assert(cut.clips[0].start > 0.8 && cut.clips[0].start < 1.2 && cut.sounds[1].at === at, `trimmed at ${cut.clips[0].start}, the voice on its picture`);
+    await click('#veUndo');
+    // Cut in two where the film is, and taken out with a key.
+    await goTo(1.5);
+    await press('s');
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 3', 'cut in two');
+    await kept();
+    eq((await film()).clips.slice(0, 2).map(c => `${c.start}-${c.end}`).join(), '0-1.5,1.5-null', 'without a gap');
+    await click('#veUndo');
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 2', 'one again');
+    // A file of your own.
+    await click('#veAddSound');
+    const own = path.join(tmp, 'My own bell.wav');
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=1200:duration=0.7', own]);
+    await setFiles('.ve-pick [type="file"]', [own]);
+    await waitFor(`document.querySelectorAll('${cue('effect')}').length === 1`, 'your own file is in the film', 15000);
+    await kept();
+    const mine = (await (await fetch(`${APP}/api/sounds`)).json()).sounds.find(s => s.title === 'My own bell');
+    assert(mine?.by === 'you', 'and among your sounds');
+    // What it is, only you know: it goes to the row you say.
+    assert(await visible('#veKindRow'), 'you can say what it is');
+    await click('#veKindPick [data-is="speech"]');
+    await waitFor(`document.querySelectorAll('${cue('speech')}').length === 2 && !document.querySelector('${cue('effect')}')`, 'it is a voice now');
+    await kept();
+    eq((await film()).sounds.at(-1).gain, 1, 'as loud as a voice');
+    await click('#veUndo');
+    await waitFor(`document.querySelectorAll('${cue('effect')}').length === 1`, 'an effect again');
+    await click(cue('effect'));
+    await press('Delete');
+    await waitFor(`!document.querySelector('${cue('effect')}')`, 'taken out again');
+    // Another film is opened while a file is on its way: it doesn't land in that one.
+    await kept();
+    const first = await film();
+    await js('(() => { const real = window.fetch; window.fetch = async (u, o) => { if (String(u).startsWith("/api/sounds/file")) { await new Promise(r => setTimeout(r, 1200)); window.fetch = real; } return real(u, o); }; })()');
+    await click('#veAddSound');
+    await setFiles('.ve-pick [type="file"]', [own]);
+    await click('#veNew');
+    await toastText('is among your sounds', 15000);
+    await kept();
+    eq((await film()).sounds, undefined, 'not in the film that was opened meanwhile');
+    await click('#veDelete');
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 2', 'the first film again');
+    await kept();
+    eq((await film()).sounds.length, first.sounds.length, 'and this one is as it was');
+    // From Voices & sound: a new one is made there, and one that is there goes into the film.
+    await click('#veAddSound');
+    await click('.ve-pick [data-kind="effect"]');
+    await click('.ve-pick [data-make]');
+    await waitFor('document.querySelector("#view-voices").classList.contains("active") && document.querySelector("[data-snd=effect]").getAttribute("aria-selected") === "true"', 'the page that makes an effect');
+    await waitFor(`document.querySelector('.snd-take[data-id="${sounds[2].id}"]')`, 'the effect');
+    await click(`.snd-take[data-id="${sounds[2].id}"] > [data-film]`);
+    await waitFor(`document.querySelector("#view-video-editor").classList.contains("active") && document.querySelectorAll('${cue('effect')}').length === 1`, 'in the film', 10000);
+    await kept();
+    await shot('video-editor-sound');
+    // Without a mouse: focus alone picks nothing, Enter picks, Enter again goes to what can be changed, Esc comes back.
+    await click('#veTimeline li:nth-child(1) > button');
+    await js(`document.querySelector('${cue('speech')}').focus()`);
+    eq(await js('document.querySelector("#veSoundSide").hidden'), true, 'the clip is still picked');
+    await press('Enter');
+    await waitFor(`document.querySelector('${cue('speech')}').classList.contains('active') && !document.querySelector('#veSoundSide').hidden`, 'Enter picks the voice');
+    await press('Enter');
+    eq(await js('document.activeElement.id'), 'veHear', 'and Enter again goes to its settings');
+    await press('Escape');
+    eq(await js(`document.activeElement === document.querySelector('${cue('speech')}')`), true, 'Esc goes back to it');
+    // One picture on with the arrow.
+    await js('document.activeElement.blur()');
+    await goTo(1);
+    await press('ArrowRight');
+    assert(Math.abs(await js('Number(document.querySelector("#veScrub").value)') - 1 - 1 / 24) < 0.02, `one picture on: ${await js('document.querySelector("#veScrub").value')}`);
+    // Saved: its sound is in it. Then opened again from the Library, with its sounds.
+    await type('#veTitle', 'With sound');
+    await press('Tab');
+    await kept();
+    const last = await film();
+    await click('#veSave');
+    await waitFor('!document.querySelector("#veResult").hidden', 'saved film', 60000);
+    const made = (await (await fetch(`${APP}/api/history`)).json())[0], output = made.variations[0].renders[0], out = path.join(dataDir, 'renders', output.files[0].file);
+    eq(output.sounds.map(s => s.sound).join(), last.sounds.map(s => s.sound).join(), 'the saved film knows its sounds');
+    const loud = (from, hz) => { // (how loud one tone is)
+      const pcm = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(from), '-i', out, '-t', '0.2', '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', '-']);
+      let a = 0, b = 0; const n = pcm.length / 2;
+      for (let i = 0; i < n; i++) { const v = pcm.readInt16LE(i * 2); a += v * Math.cos(2 * Math.PI * hz * i / 8000); b += v * Math.sin(2 * Math.PI * hz * i / 8000); }
+      return Math.hypot(a, b) / n;
+    };
+    assert(loud(at + 0.6, 440) > 200 && loud(0.5, 440) < 60, `the voice is where it was put: ${loud(at + 0.6, 440)}, ${loud(0.5, 440)}`);
+    assert(loud(0.5, 220) > 2 * loud(at + 0.6, 220) && loud(at + 0.6, 220) > 10, `the music makes room: ${loud(0.5, 220)}, ${loud(at + 0.6, 220)}`);
+    await click('#veDelete');
+    await kept();
+    await click('.tabs [data-view="gallery"]');
+    const cell = `[...document.querySelectorAll('#reelGrid .reel-cell')].find(c => c.dataset.file === '${output.files[0].file}')`;
+    await waitFor(cell, 'the finished film in the Library');
+    await js(`${cell}.querySelector('.rtile').click()`);
+    await waitFor(`document.querySelector('#lbInfo [data-lb="film"]')`, 'Edit this film');
+    await click('#lbInfo [data-lb="film"]');
+    await waitFor('document.querySelector("#veTitle").value === "With sound" && document.querySelectorAll("#veLanes .ve-cue").length === 3', 'its clips and its sounds are open');
+    await kept();
+    eq(JSON.stringify((await film()).sounds), JSON.stringify(last.sounds), 'every sound as it was');
+    await viewport(390, 844, true);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth + 1'), 'it fits a phone');
+    await shot('video-editor-sound-mobile');
+    await viewport(1440, 900);
+    // A sound that is gone: the film says so, and can be saved without it.
+    await fetch(`${APP}/api/sounds/${sounds[2].id}`, { method: 'DELETE' });
+    await click('#veRefresh');
+    await waitFor('document.querySelector("#veSummary").textContent.includes("One sound was deleted")', 'it says so');
+    assert(await js('document.querySelector("#veSave").disabled'), 'not without telling');
+    await click(cue('effect'));
+    await click('#veSoundSide [data-sound="remove"]');
+    await waitFor('!document.querySelector("#veSave").disabled', 'the rest can be saved');
+    await click('#veDelete');
+    await kept();
+    for (const s of [...sounds.filter((_, i) => i !== 2), mine]) await fetch(`${APP}/api/sounds/${s.id}`, { method: 'DELETE' });
+    for (const e of [...fixtures, made]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE' });
     await goto(`${APP}/#create`);
   });
 
@@ -9028,7 +9237,7 @@ esac
     await click('#reelJoin');
     await waitFor('!document.querySelector("#veSave").disabled', 'editor clips are ready');
     await click('#veSave');
-    await toastText('Joined', 60000).catch(async err => {
+    await waitFor('!document.querySelector("#veResult").hidden && document.querySelector("#veSaved").textContent.startsWith("Your video “")', 'the film is saved', 60000).catch(async err => {
       const shown = await js('[...document.querySelectorAll("#reelGrid .reel-cell")].map(c => c.dataset.file).join(" ")');
       const have = (await (await fetch(`${APP}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => r.files.map(f => f.file)))).join(' ');
       throw new Error(`${err.message} | shown: ${shown} | in history: ${have}`);
@@ -10159,7 +10368,7 @@ esac
       if (flow.source === 'upload') assert(body.includes('Fabric swatch') && body.includes('Use the pattern on this fabric.'), 'custom labels and instructions are preserved');
       if (flow.source.includes('into-your-picture')) assert(body.includes('Picture 1 · Place') && body.includes('Picture 2 · Person') && body.includes('Surprise me'), 'the place and the person have distinct instructions');
       if (flow.source.includes('identity-edit.json')) assert(body.includes('Choose New scene') && !body.includes('Picture 2'), 'the single-person workflow explains Recreate');
-      if (flow.maps.audio) assert(body.includes('Spoken line') && body.includes('Says a line'), 'voice instructions match a sound input');
+      if (flow.maps.audio) assert(body.includes('Under Spoken line, choose a voice'), 'voice instructions match a sound input');
       if (flow.maps.video) assert(body.includes('Motion video') && body.includes('Trim'), 'motion clip instructions');
       if (flow.source.includes('minimax-h3-image-edit')) assert(body.includes('2–16'), 'all optional edit pictures are covered');
       await js(`document.querySelector('#workflowHelp button').click(); 1`);
@@ -10781,6 +10990,13 @@ esac
         await goto(APP + '/#video-editor');
         await waitFor('!!document.querySelector("#veLibrary [data-add]")', 'video ready');
         await click('#veLibrary [data-add]');
+        // (a film from an earlier test may be open: its videos aren't in this library, and one click takes them out)
+        await waitFor('!document.querySelector("#veSave").disabled || !document.querySelector("#veTakeOut").hidden', 'the film, or what is missing in it');
+        if (await visible('#veTakeOut')) {
+          assert(/deleted/.test(await text('#veSummary')), 'and why it can’t be exported yet');
+          await click('#veTakeOut');
+          eq(await js('document.querySelectorAll("#veTimeline > li").length'), 1, 'only the video that is there');
+        }
         await waitFor('!document.querySelector("#veSave").disabled', 'can make a film');
         await click('#veSave');
         await waitFor('!document.querySelector("#veResult").hidden', 'film made', 30000);
@@ -10873,6 +11089,7 @@ esac
       await waitFor('document.querySelector("#skCanvas").offsetWidth', 'paper ready');
     };
     const saved = async () => {
+      await sleep(60); // (what a question asks for is done a moment after its click)
       await waitFor('document.querySelector("#skStatus").textContent === "Saved"', 'sketch saved');
       const book = await fetch(APP + '/api/sketches').then(r => r.json());
       return book.pages[book.current].items;

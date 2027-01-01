@@ -1,7 +1,7 @@
 // Takes the guide's screenshots (docs/screenshots): sharp 1760x1100, no prompt text on screen.
 // Needs two running copies of the app and Chrome (google-chrome) on this machine:
 //   DEMO  (port 5320): an isolated folder with approved sample renders, empty prompts and seed 0.
-//         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> node server.js
+//         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> SYSTEMCTL_BIN=/bin/false PROMPT_MAKER_ELEVENLABS=<address of tests/mock-elevenlabs.mjs> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
 // Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
@@ -58,6 +58,27 @@ const pictures = async size => {
   await js(`document.querySelectorAll('#reelRated button[aria-pressed="false"]').forEach(b => b.click()); 1`); await sleep(500); // all five ratings
   await js(`(() => { const r = [...document.querySelectorAll('input[aria-label="Picture size"]')].find(e => e.offsetParent); if (r) { r.value = ${size}; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); } return !!r; })()`);
 };
+
+// A song, two takes of rain and three of a line, made by tests/mock-elevenlabs.mjs (made: their ids in that order). clean() takes them away.
+async function sampleSounds() {
+  const ask = (path, method, body) => js(`fetch(${JSON.stringify(path)}, { method: '${method}', ${body ? `headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
+  await open(`${DEMO}/#voices`);
+  if (!(await ask('/api/elevenlabs', 'POST', { key: 'good-key-1234' })).connected) throw new Error('start tests/mock-elevenlabs.mjs first');
+  const found = (await ask('/api/elevenlabs/voices', 'GET')).voices[0];
+  const voice = await ask('/api/elevenlabs/voices', 'POST', { id: found.id, owner: found.owner, name: 'Narrator', description: found.description });
+  const make = async (title, star, body) => {
+    const { id } = await ask('/api/sounds', 'POST', { ...body, key: title });
+    let mine = [];
+    for (let i = 0; i < 80 && mine.length < body.takes; i++) { await sleep(250); mine = (await ask('/api/sounds', 'GET')).sounds.filter(s => s.group === id); }
+    for (const s of mine) await ask(`/api/sounds/${s.id}`, 'PATCH', { title, star: s.take === star });
+    return mine.sort((a, b) => a.take - b.take).map(s => s.id);
+  };
+  const made = [...await make('Main theme', 1, { kind: 'music', text: 'theme', seconds: 30, takes: 1, instrumental: true }), ...await make('Rain on the roof', 0, { kind: 'effect', text: 'rain', seconds: 5, takes: 2 }), ...await make('Opening line', 2, { kind: 'speech', text: 'A line for the picture in the guide, about this long.', voice: voice.id, takes: 3 })];
+  return { ask, voice, made, async clean() {
+    for (const id of made) await ask(`/api/sounds/${id}`, 'DELETE');
+    await ask(`/api/voice/voices/${voice.id}`, 'DELETE'); await ask('/api/elevenlabs', 'DELETE');
+  } };
+}
 
 const steps = {
   // Set CLEAN to a fresh standalone preview and DEMO to a preview with
@@ -321,18 +342,23 @@ const steps = {
     if (!await js(`document.querySelector('[data-lb-rate="4"][aria-pressed=true]') && !document.querySelector('#lbInfo .lb-prompt').textContent.trim()`)) throw new Error('Expected an empty prompt and a diamond rating.');
     await shot('ratings');
   },
+  // A film of the sample videos (Ramen cook, Fisherman, Pier), with a voice, an effect and music under it.
   async ['video-editor']() {
-    await open(`${DEMO}/#video-editor`);
-    await js(`document.querySelectorAll('#veLibrary [data-add]')[2].click(); document.querySelectorAll('#veLibrary [data-add]')[1].click(); document.querySelectorAll('#veLibrary [data-add]')[0].click(); 1`);
-    await sleep(1800);
-    await js(`document.querySelector('#veTimeline [data-action="select"]').click(); const start = document.querySelector('#veStart'); start.value = '0.5'; start.dispatchEvent(new Event('change', { bubbles: true })); const end = document.querySelector('#veEnd'); end.value = '3.5'; end.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#veTitle').value = 'An afternoon by the water'; document.querySelector('#vePlayer').currentTime = 1.5; 1`);
-    await js(`new Promise(resolve => { const video = document.querySelector('#vePlayer'); if (!video.seeking && video.readyState >= 2) resolve(); else { video.addEventListener('seeked', resolve, { once: true }); setTimeout(resolve, 4000); } })`);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1560, deviceScaleFactor: 1, mobile: false });
-    await sleep(700); await shot('video-editor');
-    await js(`(() => { const strip = document.querySelector('#veTimeline'), clip = strip.children[2], target = strip.children[0].getBoundingClientRect(), dataTransfer = new DataTransfer(); const from = clip.getBoundingClientRect(); clip.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer, clientX: from.left + 60, clientY: from.top + 20 })); strip.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer, clientX: target.left + 5, clientY: target.top + 70 })); })()`);
-    await sleep(150); await shot('video-editor-rearrange');
-    await js(`document.querySelector('#veTimeline li:last-child').dispatchEvent(new DragEvent('dragend', { bubbles: true })); 1`);
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1100, deviceScaleFactor: 1, mobile: false });
+    const { ask, made, clean } = await sampleSounds(), [song, rain, , , voice] = made;
+    const videos = (await ask('/api/history', 'GET')).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => r.files.filter(f => f.kind === 'video').map(f => ({ render: r.id, file: f.file })))));
+    if (videos.length < 3) throw new Error('Expected three sample videos.');
+    const id = n => String(n).padStart(12, '0'), clips = [[2, 0, 4], [0, 0, 5], [1, 0.5, 4.5], [0, 10, 14]].map(([v, start, end], i) => ({ id: id(i + 1), ...videos[v], start, end }));
+    const sound = (n, sound, kind, clip, at, more) => ({ id: id(n), sound, kind, clip, at, from: 0, long: null, gain: 1, fadeIn: 0, fadeOut: 0, ...more });
+    const put = async pages => { const { revision } = await ask('/api/films', 'GET'); const r = await ask('/api/films', 'PUT', { pages, current: 0, revision }); if (r.error) throw new Error(r.error); };
+    try {
+      await put([{ id: id(9), title: 'By the water', clips, sounds: [sound(11, song, 'music', null, 0, { gain: 0.4, fadeOut: 2 }), sound(12, voice, 'speech', clips[0].id, 1), sound(13, rain, 'effect', clips[1].id, 1.5, { gain: 0.8 })] }]);
+      await open(`${DEMO}/#video-editor`);
+      await sleep(2500);
+      await js(`(() => { const s = document.querySelector('#veScrub'); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#veLanes [data-kind=speech] .ve-cue').click(); document.activeElement.blur(); })()`);
+      await sleep(2500);
+      if (await js(`document.querySelector('#veSave').disabled`)) throw new Error('The film isn’t ready to export.');
+      await shot('video-editor');
+    } finally { await put([{ title: '', clips: [] }]); await clean(); }
   },
   async ask() {
     await open(`${DEMO}/#gallery`, true);
@@ -465,23 +491,10 @@ const steps = {
   },
   // Needs a stand-in for ElevenLabs (tests/mock-elevenlabs.mjs, PROMPT_MAKER_ELEVENLABS): the real one is never asked. The sounds get plain names, so no words of a prompt show.
   async sounds() {
-    const ask = (path, method, body) => js(`fetch(${JSON.stringify(path)}, { method: '${method}', ${body ? `headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
-    await open(`${DEMO}/#voices`);
-    if (!(await ask('/api/elevenlabs', 'POST', { key: 'good-key-1234' })).connected) throw new Error('start tests/mock-elevenlabs.mjs first');
-    const found = (await ask('/api/elevenlabs/voices', 'GET')).voices[0];
-    const voice = await ask('/api/elevenlabs/voices', 'POST', { id: found.id, owner: found.owner, name: 'Narrator', description: found.description });
-    const make = async (title, star, body) => {
-      const { id } = await ask('/api/sounds', 'POST', { ...body, key: title });
-      let mine = [];
-      for (let i = 0; i < 80 && mine.length < body.takes; i++) { await sleep(250); mine = (await ask('/api/sounds', 'GET')).sounds.filter(s => s.group === id); }
-      for (const s of mine) await ask(`/api/sounds/${s.id}`, 'PATCH', { title, star: s.take === star });
-      return mine.map(s => s.id);
-    };
-    const made = [...await make('Main theme', 1, { kind: 'music', text: 'theme', seconds: 30, takes: 1, instrumental: true }), ...await make('Rain on the roof', 0, { kind: 'effect', text: 'rain', seconds: 5, takes: 2 }), ...await make('Opening line', 2, { kind: 'speech', text: 'A line for the picture in the guide, about this long.', voice: voice.id, takes: 3 })];
+    const { voice, clean } = await sampleSounds();
     await js(`localStorage.setItem('pm.sound', JSON.stringify({ tab: 'speech', spVoice: ${JSON.stringify(voice.id)}, spTakes: '3' }))`);
     await open(`${DEMO}/#voices`); await sleep(1500); await shot('sounds');
-    for (const id of made) { await ask(`/api/sounds/${id}`, 'DELETE'); }
-    await ask(`/api/voice/voices/${voice.id}`, 'DELETE'); await ask('/api/elevenlabs', 'DELETE');
+    await clean();
   },
   async voices() { await open(`${DEMO}/#voices`); await js("document.querySelector('[data-snd=voices]').click(); document.querySelector('#vDesc').value = ''; document.querySelector('#vText').value = ''; 1"); await sleep(1500); await shot('voices'); },
   async themes() { await open(`${DEMO}/#create`); await js("document.querySelector('#uiThemeButton').click(); document.querySelector('[data-ui-theme-choice=midnight]').click(); document.querySelector('#uiThemeButton').click(); 1"); await sleep(700); await shot('themes'); },

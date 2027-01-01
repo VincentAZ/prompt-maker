@@ -1283,19 +1283,20 @@ async function useScene(image, ratio, kind, source) {
   toast(`${role === 'pose' ? 'Pose' : 'Picture'} added to Create${model !== original ? ', on ' + model.name : ''}.${pageLost}`, Boolean(pageLost));
 }
 
-const sound = createSound({ api, toast, friendly, saved, esc, saveTo: () => saveTo, view: () => isView('voices'), voices: {
+const sound = createSound({ api, toast, friendly, saved, esc, saveTo: () => saveTo, view: () => isView('voices'), toFilm: s => { showView('video-editor', { byUser: true }); videoEditor.addSound(s); }, voices: {
   list: () => voices.list, installed: () => Boolean(voices.status?.installed), stopOthers: stopVoicePlayback,
   add(v) { if (!voices.list.some(x => x.id === v.id)) voices.list.push(v); renderVoices(); renderLine(); },
 } });
 const videoEditor = createVideoEditor({
   api, esc, toast,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
-  save: async (clips, title) => {
-    const r = await api('/api/renders/join', { method: 'POST', body: { clips, title, folder: askedFolder() } });
+  create: () => showView('create', { byUser: true }), makeSound: kind => { showView('voices', { byUser: true }); sound.make(kind || 'speech'); },
+  save: async (clips, title, heard = {}) => {
+    const r = await api('/api/renders/join', { method: 'POST', body: { clips, title, folder: askedFolder(), ...heard } });
     libraryFolders.placed(r.render.id, r.folder);
     state.history = await api('/api/history').catch(() => state.history);
     noteSession(r.entry); renderReel();
-    toast(`🎬 Joined ${clips.length} clip${clips.length === 1 ? '' : 's'} into “${r.entry.theme}”`);
+    if (!isView('video-editor')) toast(`🎬 Your film “${r.entry.theme}” is saved. It is in your Library.`);
     return r;
   },
   watch: r => openLightbox([{ entry: r.entry, index: 0, render: r.render, file: r.render.files[0] }], 0),

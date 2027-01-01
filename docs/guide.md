@@ -184,7 +184,7 @@ On **Windows**, the installer does all of this as it installs (see [Installation
 
 ## Using Prompt Maker
 
-The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
+The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices & sound**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
 
 ### Create
 
@@ -516,7 +516,7 @@ Pictures made before version 1.115.0 don't have the button: what they were drawn
 
 You can leave the page while something is being made. **■ Stop** makes no more takes; the one on its way was ordered already, so it is finished and kept. If Prompt Maker is closed halfway, what came in is there at the next start, and it tells you about anything you may have paid for that didn't arrive.
 
-**Your sounds.** Search by the words, show one kind, or **Best only**. **Edit and make again** puts the words and settings back in the form; the old one stays. Under **⋯** you **Rename**, **Download** or **Delete**. A deleted sound can be brought back for 30 days with **Recently deleted**, below the list.
+**Your sounds.** Search by the words, show one kind, or **Best only**. **Use in film** puts one in your film. **Edit and make again** puts the words and settings back in the form; the old one stays. Under **⋯** you **Rename**, **Download** or **Delete**. A deleted sound can be brought back for 30 days with **Recently deleted**, below the list.
 
 **Connect ElevenLabs**
 
@@ -536,10 +536,42 @@ You can leave the page while something is being made. **■ Stop** makes no more
 
 **In your videos**
 
+- **Under a film:** **Use in film** beside a sound puts it in the film that is open in the [Video editor](#the-video-editor), where you place it, set how loud it is and add music.
 - **In a video** ([MiniMax H3](#target-models)): **Spoken line** appears under **Add an image**: open it. If the picked workflow takes no line but one of the model's does (or the one that comes with the app), it offers **🎙 Use the one that does**: one click adds and picks it; the assistant's `set_line` does the same by itself. Then: pick the voice, write the line word for word. When you create, the line is said in that voice and the Brain writes the take around it; at **Render** the clip is the video's soundtrack, so the person in your picture says exactly those words, lips in time, and the video is made at least as long as the line (the line plus a second): once the take is written, **Duration** says so next to the dial when the line is longer than it (*→ 10.5 s, as long as the line*). Once rendered, the clip is cut to the line: a model may go on past the words (MiniMax H3 keeps the person talking, in made-up words), so whatever comes more than a third of a second after the last word is taken off, and a clip with a line ends when the line ends (the full-screen view says *Cut to the line*). The line is saved with the prompt (Saved prompts puts it back; the full-screen view shows *Says*). A take with no line renders as before: the sound nodes are simply left out.
 - **The assistant does it too:** *"make a new voice called Sam: a deep, calm narrator"* (`make_voice`), *"make her say 'Hello there' in Sam's voice"* (`set_line`). In a job, a `set_line` step before `generate` gives each cut its line, so a whole promo can run overnight: stills, the pick, the line, the video, the judge.
 - **An ElevenLabs voice on Create** says the line when you create, and that uses credits: under the line you see about how many. Have you made the same words with the same voice before? Then your starred take is used (or else the newest), and it costs nothing.
 - **Where it lives:** `voice/` in your data folder: the packages (`site/`), the models (`hf/`), your voices (`voices.json`) and their clips (`clips/`). Delete the folder to start over. The sounds you made are in `sounds/`.
+
+### The Video editor
+
+<img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film in the middle, what you can change on the right, and under them the timeline with clips, voices, effects and music" width="900">
+
+Put your videos in order, keep the best moments, and add voices, sound effects and music. What you hear while you work is what the finished video sounds like. Your originals are never changed.
+
+**Make a film**
+
+1. **Choose your videos.** Press **＋** on a video at the left, or drag it to where you want it. Point at one to see it move. The same video can go in more than once.
+2. **Put them in order.** Drag a clip and let go at the green **Drop as clip…** line.
+3. **Keep the best part.** Drag the ends of a clip. Or click it and use **Keep this part** at the right: move the sliders, type the seconds, or stop at a picture and press **At this picture** beside From or To. **✂ Split** (or **S**) cuts a clip in two where you are.
+4. **Add sound.** See below.
+5. **Name your film and press Export video.** The new video goes in your Library. **Watch video**, **Download** and **📁 Save to…** are right there; the film stays, to change and export again.
+
+**Sound under your film**
+
+- **＋ Add sound** shows what you made on **[Voices & sound](#voices)**. Listen, pick the take, press **＋ Add**. It goes in where your film is; the first music starts at the beginning. **Use in film** beside a sound on that page does the same.
+- **＋ Your own file** adds a song or a recording from your computer (MP3, WAV, M4A, OGG, FLAC, or the sound of a video, up to 300 MB and two hours). You can also drop it on the timeline. If it lands in the wrong row, click it and say what it is: **a voice**, **an effect** or **music**.
+- **Move it** by dragging. It jumps to where a clip starts or ends, to the moment on screen and to other sounds. Drag its ends to use only a part. A voice or an effect **stays with its picture** when you reorder or trim your clips; music stays where it is in the film.
+- **Music fills the film.** It starts again when it is too short, and fades out at the end. **Music gets quieter while somebody speaks** makes room for your voices, and for clips in which somebody talks (tick **Somebody speaks in this clip** if it doesn't know).
+- Click a sound to change its **loudness**, its **fades**, when it **starts**, or to try **another take** in its place. **▶ Hear it in your film** starts just before it. Click a clip to turn down **its own sound**.
+
+**Good to know**
+
+- **Everything is kept while you work**, also after a reload: the clips, the sounds, the name and **Undo**. Pick a film at the top, or **＋ New film** for another beside it. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)).
+- **To change a film you already made,** open it in the Library and choose **✂ Edit this film**. Its clips and sounds come back as they were, and exporting makes a new video beside the first.
+- **Keys:** `Space` plays and pauses. `←` and `→` go one picture back or on, with `Shift` one second. `S` splits, `Delete` takes out what you picked, `Ctrl+Z` undoes. With `Tab` you walk through the clips and sounds: `Enter` picks one, `Enter` again goes to its settings and `Esc` comes back; the arrow keys move it.
+- **⟲ Repeat** plays the picked clip or sound over and over. **Fit** shows the whole film; `Ctrl` and the mouse wheel zoom.
+- If a video or a sound in a film was deleted, it says so. **Take it out** under the timeline removes it, or bring it back from **Recently deleted**.
+- The film has the shape of its first clip; a clip in another shape gets black bars. Up to 60 clips and 60 sounds. Exporting needs ffmpeg (**Settings → Services**).
 
 ### Same person, every render
 
@@ -640,7 +672,7 @@ Your creative partner, ready when you need it: **✦ Ask** in the top bar (or **
   - **■ Stop** or **Esc** stops it.
 - **🗂 Give it long jobs.** *"Use the 4 pictures in folder ABC to do 2 takes each, the first with low temperature, the second with high. Skip any problems and log them for me to review later."*
   - **Jobs judge as they go.** A job can pick the best of what it has made so far and carry it on (animate it, or make it the character), and change sampler settings between renders. *"Generate 8 images with Krea of a woman in a noir coffee shop, a different prompt each, same seed. Then pick the best for 'a stranger sits down next to her' and make 4 MiniMax videos of it, steps from 20 down to 10."* becomes one job: 8 stills, the pick, then the video at 20, 17, 13 and 10 steps.
-  - **🎬 Video editor.** Open the **Video editor** tab or **Edit / join N videos** in Your renders or the Library. If you selected renders, only selected videos come into the editor; otherwise it starts with the videos shown, in their order. **＋ Add** picks another video from the editor's searchable library; **Remove** takes it out of the film. Grab **Drag to move** on a clip and release at the green **Drop as clip…** line to choose its play order. The moving clip fades, and dragging near an edge scrolls a long film. You can also use **← / →**, or focus the grip and press Left/Right, Home or End. Trims stay with their clips. Click a clip to preview it and trim its **Start / End** with the sliders or seconds fields; pause at a moment and use **Start here / End here**, or **Use whole clip** to reset. **Preview film** plays just the kept parts in sequence. Name the film and **Save video**: a new *Joined video* appears in the Library with Watch and Download available. **Download** still uses your browser’s Downloads folder. On the computer running Prompt Maker, **📁 Save to…** beside it lets you choose a folder for a copy of the finished film. You can also save one trimmed clip. Your originals stay untouched. Sound follows the trims; clips without sound get silence, and different sizes are padded to the first clip's size. Up to 60 clips. **Your films are kept while you work on them**, with their clips, trims, name and **Undo**, also after a reload: choose one under **Film**, or **＋ New film** for another beside it. **Edit / join** starts a film of its own when one is under way, so nothing is replaced. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)). **To change a film you already made,** open it in the Library and choose **✂ Edit this film**: its clips come back in their order, with their trims, and saving makes a new video beside the first. If a video in a film was deleted, its clip says so; remove it to save the rest. Needs ffmpeg (**Settings → Services**). The assistant and jobs can still join whole videos directly: *"join the videos shown"*, or `join_videos` as a job's last step takes the best video of each run (the highest rated, else the newest), in the runs' order.
+  - **🎬 Edit / join.** **Edit / join N videos** opens the videos you selected (or else the ones shown, in their order) as a film in the **[Video editor](#the-video-editor)**. The assistant and jobs can also join whole videos directly: *"join the videos shown"*, or `join_videos` as a job's last step takes the best video of each run (the highest rated, else the newest), in the runs' order.
   - **Jobs rate while you sleep.** A pick can also rate the winner (★ to 💎), and look only at what the current run made, so every scene of a job gets its own best. *"…and rate every video of each run for 'her face matches the still, the sign is spelled right'"* rates each render of the run ★ pretty good, ★★ very good or ★★★ excellent, and hides a clear failure (a warped face, garbled text) from 🎞 Your renders: nothing is deleted, the hidden filter shows it again, and the log says why. Renders you rated yourself keep your rating. The Brain sees a video as a few still frames, so it can't judge sound or lip sync. It works in chat too: *"rate the renders from the Promo job"*.
   - It looks in the folder (a full path, `~/…`, or just its name, found anywhere in your home folder or on your other drives), plans the job, and starts it. The job then runs **on its own**, one item after another, while you do other things. Its tools don't pull you back to Create.
   - Anything that fails is **skipped and logged**, and the job goes on. If the same thing fails 3 times in a row (LM Studio off, ComfyUI down…), it pauses so you can fix that first.
@@ -1368,7 +1400,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── sketches.json   # editable sketches, their labels and the last sketch you opened
 ├── sketch-pictures/  # pictures you brought into a sketch (removed 30 days after the last sketch or picture that used them is gone)
 ├── scene-models/  # 3D models you brought into a 3D scene (removed 30 days after the last scene or picture that used them is gone)
-├── films.json      # the films in the Video editor: which part of which video, in which order
+├── films.json      # the films in the Video editor: which part of which video, in which order, and the sounds under them
 ├── page-versions/ # earlier versions of your sketches, poses, 3D scenes and films, and the deleted ones (30 days)
 ├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video

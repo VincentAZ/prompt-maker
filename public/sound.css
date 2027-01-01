@@ -131,3 +131,5 @@
   .el-voice > :nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
   .el-voice > [data-take] { justify-self: end; }
 }
+.snd-menu [data-film] { display: none; }
+@media (max-width: 700px) { .snd-take > [data-film] { display: none; } .snd-menu [data-film] { display: block; } }
