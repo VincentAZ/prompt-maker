@@ -53,27 +53,39 @@ Filename: "{app}\app\start.bat"; WorkingDir: "{app}\app"; Description: "Open Pro
 Filename: "{app}\node\node.exe"; Parameters: """{app}\app\lib\autostart.js"" uninstall"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "setup"
 
 [Code]
-// Stops the Prompt Maker running from this folder (an update over a running copy, or the uninstall), so its files
-// can be replaced or removed. Only node.exe from this folder: a Node of your own is left alone.
-procedure StopPromptMaker();
+// The Prompt Maker running from this folder: how many there are (the exit code), and with Stop they are stopped and waited
+// for, so their files can be replaced or removed. Only node.exe from this folder: a Node of your own is left alone.
+function Running(Stop: Boolean): Integer;
 var
-  R: Integer;
+  Folder, Act: String;
 begin
-  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | Stop-Process -Force"',
-    '', SW_HIDE, ewWaitUntilTerminated, R);
+  Folder := ExpandConstant('{app}') + '\';
+  StringChangeEx(Folder, '''', '''''', True);
+  Act := '';
+  if Stop then
+    Act := '$p | Stop-Process -Force; $p | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; $p = @(& $all); ';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "$all = { Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + Folder + ''', [StringComparison]::OrdinalIgnoreCase) } }; $p = @(& $all); ' + Act + 'exit $p.Count"',
+    '', SW_HIDE, ewWaitUntilTerminated, Result) then
+    Result := 0;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopPromptMaker();
   Result := '';
+  if Running(False) = 0 then
+    Exit;
+  // (An update from Settings asked already, and is silent.)
+  if SuppressibleMsgBox('Prompt Maker is running. What it is making right now would stop. Go on?', mbConfirmation, MB_YESNO, IDYES) <> IDYES then
+    Result := 'Nothing was changed. Run this again when Prompt Maker is done.'
+  else if Running(True) > 0 then
+    Result := 'Prompt Maker could not be stopped. Stop it in Settings > Services, then run this again.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
-    StopPromptMaker();
+    Running(True);
   if CurUninstallStep = usPostUninstall then
     SuppressibleMsgBox('Prompt Maker is removed. Your pictures, videos, playbooks and settings stay in your data folder (' + ExpandConstant('{userappdata}') + '\Prompt Maker); ComfyUI and LM Studio stay too.', mbInformation, MB_OK, IDOK);
 end;

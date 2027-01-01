@@ -1,0 +1,118 @@
+# Builds the installers for Windows and Linux, installs, opens and removes each one on a clean machine, and only when all of that
+# went well puts them on the releases page. It runs for a version tag (v1.126.0); started by hand it builds and checks only.
+name: Installers
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installers-${{ github.ref }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The tag is this version
+        if: github.ref_type == 'tag'
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q rpm fakeroot
+          packaging/linux/build.sh
+          VERSION_AS=1.100.0 OUT=old packaging/linux/build.sh # the same, calling itself an old version: to try the update with
+      - name: It starts from its own folder
+        run: packaging/linux/check.sh
+      - name: Install, open and remove it on Ubuntu
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          for _ in $(seq 1 20); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 1; done
+          packaging/linux/check-install.sh dist/*.deb old/*.deb
+      - name: The same on Debian, where nothing runs in the background
+        run: |
+          docker run --rm -e CI=true -v "$PWD:/src:ro" debian:stable bash -c '
+            apt-get update -q && apt-get install -y -q curl procps systemd >/dev/null && cp -r /src/dist /src/old /src/packaging /root/ &&
+            /root/packaging/linux/check-install.sh /root/dist/*.deb /root/old/*.deb'
+      - name: Install, open and remove it on Fedora
+        run: |
+          docker run --rm -e CI=true -v "$PWD:/src:ro" fedora:latest bash -c '
+            dnf install -y -q procps-ng findutils && cp -r /src/dist /src/old /src/packaging /root/ &&
+            /root/packaging/linux/check-install.sh /root/dist/*.rpm /root/old/*.rpm'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build
+        shell: pwsh
+        run: packaging\windows\build.ps1
+      - name: Install, open and remove it on Windows
+        shell: powershell
+        env: # (this machine's own says RUNNER~1 for a folder in it, which the check would take for another one)
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: packaging\windows\check.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # (On a machine of its own: what goes on the releases page was already put away.)
+  windows-update:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: windows, path: dist }
+      - name: An older version updates itself to this one
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          packaging\windows\build.ps1 -VersionAs 1.100.0 -Out old
+          packaging\windows\check.ps1 -UpdateFrom (Get-ChildItem old\*-setup.exe).FullName (Get-ChildItem dist\*-setup.exe).FullName
+
+  publish:
+    needs: [linux, windows, windows-update]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Put them on the releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist && sha256sum prompt-maker* > SHA256SUMS.txt && cd ..
+          node packaging/notes.mjs "${GITHUB_REF_NAME#v}" > notes.md
+          # (GitHub itself marks the highest version as the latest. Run again for a version that is there already, the files are put over it.)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Prompt Maker ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/* \
+            || gh release upload "$GITHUB_REF_NAME" --clobber dist/*

@@ -16,6 +16,10 @@ Start from an idea, a photo, or both. It writes for each model the way that mode
 
 **One man, four scenes, 22 seconds.** Made here, on one computer. [Watch it with sound](docs/renders/film-fisherman.mp4).
 
+### [⬇ Download for Windows or Linux](https://github.com/VincentAZ/prompt-maker/releases/latest)
+
+Free. Open the file, and the first start helps you get the rest. [On a Mac, or from the source](#get-it)
+
 </div>
 
 ---
@@ -69,6 +73,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.126.0 — Installers for Windows and Linux.** One file to download and open: for Windows, for Ubuntu, Mint, Pop!_OS and Debian, and for Fedora, Nobara and openSUSE. It brings everything Prompt Maker runs on, and the first start helps you get the rest. Each one is installed, opened, updated and removed on a clean computer before it goes on the [download page](https://github.com/VincentAZ/prompt-maker/releases/latest). Updates are checked before they are installed, and an update on Windows leaves **start with my computer** the way you had it. Restart Prompt Maker once after updating.
 
 **1.125.0 — Your own footage, and your logo.** The [Video editor](docs/guide.md#the-video-editor) now takes what you filmed and photographed yourself: press **＋ From your computer**, or drop your files on the timeline, beside the clips you made here. Videos from a phone or a camera just work, also HDR, and so do an iPhone's HEIC photos. **◩ Add logo** keeps your logo in a corner of the film, crisp, in every shape you export. When you make a wide clip tall, faces now stay in view far more often. Restart Prompt Maker once after updating.
 
@@ -349,10 +355,15 @@ The preview supports the built-in Z-Image Turbo model and its three `.safetensor
 
 **1. Prompt Maker**
 
-- **Ubuntu or Debian, one click:** download `prompt-maker_<version>_amd64.deb` from the [releases page](https://github.com/VincentAZ/prompt-maker/releases) and double-click it. It brings its own Node.js and puts **Prompt Maker** in your app menu and on your desktop.
-- **Windows, one installer:** download `prompt-maker-<version>-setup.exe` from the same page (the newest release that has one: the Windows installer comes out less often than the Linux package) and run it. It installs for your user alone (no administrator password), brings its own Node.js, puts **Prompt Maker** in your Start menu and on your desktop, and opens it as its own window; the first start then gets steps 2 and 3 below by itself (ComfyUI with its own Python and PyTorch for your card, LM Studio, and a Brain that can see), each with a progress bar, so there's nothing else to install.
+On the **[download page](https://github.com/VincentAZ/prompt-maker/releases/latest)**, take the file for your computer (64-bit, Intel or AMD) and open it:
+
+- **Windows 10 or 11:** `prompt-maker-<version>-setup.exe`. It installs for you alone (no administrator password), puts **Prompt Maker** in your Start menu and on your desktop, and opens it as its own window. The first start then gets steps 2 and 3 below by itself (ComfyUI with its own Python and PyTorch for your card, LM Studio, and a Brain that can see), each with a progress bar. If Windows says it *protected your PC*, click **More info**, then **Run anyway**.
+- **Ubuntu, Mint, Pop!_OS or Debian:** `prompt-maker_<version>_amd64.deb`. **Fedora, Nobara or openSUSE:** `prompt-maker-<version>.x86_64.rpm`. It puts **Prompt Maker** in your app menu and on your desktop; steps 2 and 3 are one click each.
+
+Each brings its own Node.js, so there is nothing to install first.
+
 - **Any other computer:** install [Node.js](https://nodejs.org) 20.11 or newer, then `git clone https://github.com/VincentAZ/prompt-maker.git`, go into the folder and run `npm start`. Details for each system are in the [guide](docs/guide.md#installation).
-- **Staying current:** **Settings → ⬆ Updates** checks GitHub when you ask, gets the newer version and restarts the app, for the .deb, the Windows installer and a git copy alike.
+- **Staying current:** **Settings → Data & updates → ⬆ Updates** checks GitHub when you ask and gets the newer version, whichever of these you chose. (A folder you downloaded as a .zip you replace yourself.)
 
 **2. LM Studio** (free, it runs the Brain). On Linux and Windows, Prompt Maker installs it for you: when it isn't there, the banner and **Settings → Services** offer **⬇ Set up LM Studio**, which also fetches a Brain that can see (Qwen3-VL); on Windows the first start does all that by itself. On macOS, install [LM Studio](https://lmstudio.ai), download a model, and Prompt Maker finds it. A vision model (marked 👁) lets you use your own pictures.
 

@@ -19,5 +19,5 @@ user_feedback/
 
 # Built packages and what they fetch
 /dist/
-/packaging/deb/cache/
+/packaging/linux/cache/
 /packaging/windows/cache/

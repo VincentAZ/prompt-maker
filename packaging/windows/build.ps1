@@ -1,6 +1,7 @@
 # Builds the Windows installer: dist\prompt-maker-<version>-setup.exe
 #   packaging\windows\build.ps1                         fetches Node (the newest 22.x, kept in packaging\windows\cache) and builds
 #   packaging\windows\build.ps1 -NodeVersion v22.23.3   a pinned Node
+#   packaging\windows\build.ps1 -VersionAs 1.0.0 -Out old   one that says it is an older version (to try an update with)
 # Needs Inno Setup 6 (winget install JRSoftware.InnoSetup). What the installer puts in, for the user who runs it and
 # without administrator rights, under %LOCALAPPDATA%\Programs\Prompt Maker:
 #   app\    the app, as in this repo (nothing from any data folder)
@@ -9,13 +10,14 @@
 # and, through the app's own set-up (lib\autostart.js install, the same the first start does): a Start menu entry,
 # starting with the computer, and the promptmaker:// link for the page's Start button. LM Studio and ComfyUI are
 # separate installs (see the README). Check the result with packaging\windows\check.ps1.
-param([string]$NodeVersion = $env:NODE_VERSION)
+param([string]$NodeVersion = $env:NODE_VERSION, [string]$VersionAs, [string]$Out = 'dist')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+if ($VersionAs) { $version = $VersionAs }
 $cache = Join-Path $root 'packaging\windows\cache'
-$out = Join-Path $root 'dist'
+$out = Join-Path $root $Out
 New-Item -ItemType Directory -Force $cache, $out | Out-Null
 
 # Inno Setup's compiler: where winget puts it, where its own installer puts it, or on the PATH.
@@ -53,6 +55,8 @@ try {
   Copy-Item (Join-Path $root 'docs\guide.md') (Join-Path $app 'docs') # the in-app assistant and Help read it
   Copy-Item (Join-Path $root 'docs\screenshots') (Join-Path $app 'docs') -Recurse # Help shows the guide's pictures (no sample renders in the installer)
   Get-ChildItem $app -Recurse -Filter '*.tmp' | Remove-Item -Force
+  Remove-Item (Join-Path $app 'lib\standalone'), (Join-Path $app 'public\standalone.*') -Recurse -Force # (the separate preview, which starts from the source folder)
+  if ($VersionAs) { $about = Join-Path $app 'package.json'; [IO.File]::WriteAllText($about, ([IO.File]::ReadAllText($about) -replace '"version": "[^"]*"', "`"version`": `"$VersionAs`"")) }
   # Node, without npm and its docs (the app has no dependencies).
   Expand-Archive $zip $stage
   Rename-Item (Join-Path $stage "node-$NodeVersion-win-x64") 'node'

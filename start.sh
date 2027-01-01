@@ -9,7 +9,11 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-PORT="${PORT:-5317}"
+# Its address: the one this start was given, else the one it was set up with, else 5317.
+UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/prompt-maker.service"
+set_up() { sed -n 's/^Environment=PORT=\([0-9]*\)$/\1/p' "$UNIT" 2>/dev/null || true; }
+PORT="${PORT:-$(set_up)}"
+export PORT="${PORT:-5317}"
 URL="http://127.0.0.1:$PORT"
 # The Node.js that came with the package (a .deb puts it beside the app), else the one on this computer.
 BUNDLED="$(dirname "$PWD")/node/bin/node"
@@ -53,8 +57,13 @@ open_app() {
     # the entry's StartupWMClass follows the browser in use, so the dock shows the green star on both.
     local wmclass; wmclass="$(wm_class "$bin")"
     name_entry "$wmclass"
-    "$bin" --app="$URL" --user-data-dir="$profile" --no-first-run --no-default-browser-check --class="$wmclass" \
-      "${platform[@]}" --disable-component-update --disable-sync >/dev/null 2>&1 &
+    # (A browser that stops at once with an error could not open: then the page opens in the usual one.)
+    (
+      since=$SECONDS
+      "$bin" --app="$URL" --user-data-dir="$profile" --no-first-run --no-default-browser-check --class="$wmclass" \
+        "${platform[@]}" --disable-component-update --disable-sync >/dev/null 2>&1 \
+        || { [ $((SECONDS - since)) -lt 5 ] && xdg-open "$URL" >/dev/null 2>&1; } || true
+    ) &
   else
     xdg-open "$URL" >/dev/null 2>&1 || true
   fi
@@ -102,6 +111,17 @@ case "${1:-}" in
     exit 0 ;;
 esac
 
+# Somebody else who is signed in on this computer has theirs at this address: this must never open that one.
+owner="$(awk -v p=":$(printf %04X "$PORT")" '$4 == "0A" && substr($2, length($2) - 4) == p { print $8; exit }' /proc/net/tcp 2>/dev/null || true)"
+if [ -n "$owner" ] && [ "$owner" != "$(id -u)" ] && [ "$owner" != 0 ]; then
+  said="Prompt Maker is open for somebody else who is signed in on this computer. Ask them to stop it (Settings, Services, Stop) or to sign out, then open it again."
+  echo "$said"
+  if command -v zenity >/dev/null; then zenity --info --title="Prompt Maker" --text="$said"
+  elif command -v kdialog >/dev/null; then kdialog --title "Prompt Maker" --msgbox "$said"
+  elif command -v notify-send >/dev/null; then notify-send "Prompt Maker" "$said"; fi >/dev/null 2>&1 || true
+  exit 1
+fi
+
 # Opened from the page's Start button: no need for another browser tab, the page reconnects on its own.
 FROM_LINK=false
 [[ "${1:-}" == promptmaker://* ]] && FROM_LINK=true
@@ -111,17 +131,17 @@ STATUS="$("${SETUP[@]}" status 2>/dev/null || echo '{}')"
 if [ "$(field supported <<<"$STATUS")" = true ] && [ "$(field declined <<<"$STATUS")" != true ] \
   && { [ "$(field service <<<"$STATUS")" != true ] || [ "$(field launcher <<<"$STATUS")" != true ]; }; then
   echo "Setting Prompt Maker up: app menu, start with your computer… (undo: ./start.sh --uninstall)"
-  STATUS="$("${SETUP[@]}" install "$(running || echo --now)")"
+  STATUS="$("${SETUP[@]}" install "$(running || echo --now)" || echo '{}')"
 # Set up for a copy that's gone (the package removed, the folder moved), or by an older version: point it here.
 elif [ "$(field missing <<<"$STATUS")" = true ] || [ "$(field old <<<"$STATUS")" = true ]; then
-  STATUS="$("${SETUP[@]}" repair)"
+  STATUS="$("${SETUP[@]}" repair || echo '{}')"
 fi
 
 # Set up as a service but stopped? Start the service rather than a second copy.
-if ! running && [ "$(field service <<<"$STATUS")" = true ]; then
-  systemctl --user start prompt-maker.service
-  # It won't come up: stop its retrying and start Prompt Maker right here instead (below).
-  wait_up || systemctl --user stop prompt-maker.service
+# (Only when that one has this address: a start that was given another one leaves it alone.)
+if ! running && [ "$(field service <<<"$STATUS")" = true ] && [ "$(set_up)" = "$PORT" ]; then
+  # It won't come up (or this session has no such services): stop its retrying and start Prompt Maker right here instead (below).
+  { systemctl --user start prompt-maker.service && wait_up; } || systemctl --user stop prompt-maker.service || true
 fi
 
 if running; then

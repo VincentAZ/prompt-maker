@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a built package without installing it: unpacks it, starts the app from there with the Node.js it bundles
 # (in a throwaway home, so nothing of yours is set up or touched), and asks it for its version.
-#   packaging/deb/check.sh [dist/prompt-maker_<version>_amd64.deb]
+#   packaging/linux/check.sh [dist/prompt-maker_<version>_amd64.deb]
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/../.."
 DEB="${1:-$(ls -t dist/prompt-maker_*_amd64.deb | head -1)}"

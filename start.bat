@@ -41,7 +41,8 @@ rem Set up once, unless you removed the setup before (or the installer did it al
 rem Started with the computer, by the installer, or from the page's Start button (promptmaker://start): no window,
 rem the page reconnects on its own.
 if /i "%~1"=="--background" goto :quiet
-echo %~1 | findstr /b /i "promptmaker://" >nul && goto :quiet
+set "ASKED=%~1"
+if /i "%ASKED:~0,14%"=="promptmaker://" goto :quiet
 "%NODE%" lib\launch.js open
 if errorlevel 1 pause
 exit /b 0

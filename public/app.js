@@ -9819,12 +9819,12 @@ async function awaitRestart({ goesDownFirst = false, timeout = 90000 } = {}) {
 
 // ⬆ Updates (Settings): which version this is, a check on click, the update, then a restart.
 const upd = { info: null };
-const packaged = how => how === 'deb' || how === 'windows'; // a release file (the .deb, the Windows installer) updates it
+const packaged = how => ['deb', 'rpm', 'windows'].includes(how); // a release file (the .deb, the .rpm, the Windows installer) updates it
 function renderUpdate(info = upd.info) {
   upd.info = info;
   const now = $('#updNow');
   if (!info) return;
-  const words = { git: 'a copy from GitHub (git)', deb: 'installed from the .deb package', windows: 'installed with the Windows installer', folder: 'a downloaded folder' };
+  const words = { git: 'a copy from GitHub (git)', deb: 'installed from the .deb package', rpm: 'installed from the .rpm package', windows: 'installed with the Windows installer', folder: 'a downloaded folder' };
   now.textContent = info.stale
     ? `Prompt Maker ${info.current} is installed${info.how ? ` (${words[info.how] || ''})` : ''}, but ${info.running} is still running. Restart to use the new one.`
     : `You have Prompt Maker ${info.current}${info.how ? `, ${words[info.how] || ''}` : ''}.${info.latest ? info.newer ? ` ${info.latest} is out.` : ' That\'s the newest version.' : ''}`;
@@ -9861,7 +9861,7 @@ $('#updCheck').addEventListener('click', async () => {
   b.textContent = 'Checking…';
   try {
     const info = await api('/api/update/check', { method: 'POST' });
-    renderUpdate({ ...upd.info, ...info, note: info.newer ? (info.how === 'folder' ? `Get ${info.latest} from the downloads page and replace this folder; your work lives in the data folder, not here.` : packaged(info.how) && !info.asset ? `The newest release has no ${info.how === 'deb' ? 'package' : 'Windows installer'} yet: the downloads page has it as a folder.` : `One click gets it; then Prompt Maker restarts.${info.commitsBehind ? ` (${info.commitsBehind} change${info.commitsBehind > 1 ? 's' : ''} behind)` : ''}`) : '' });
+    renderUpdate({ ...upd.info, ...info, note: info.newer ? (info.how === 'folder' ? `Get ${info.latest} from the downloads page and replace this folder; your work lives in the data folder, not here.` : packaged(info.how) && !info.asset ? `The newest release has no ${info.how === 'windows' ? 'Windows installer' : 'package'} yet: the downloads page has it as a folder.` : `One click gets it; then Prompt Maker restarts.${info.commitsBehind ? ` (${info.commitsBehind} change${info.commitsBehind > 1 ? 's' : ''} behind)` : ''}`) : '' });
   } catch (err) {
     renderUpdate({ ...upd.info, note: `⚠️ ${friendly(err)}` });
   }

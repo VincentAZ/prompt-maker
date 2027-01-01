@@ -97,7 +97,7 @@ http.createServer((req, res) => {
   } else { res.statusCode = 404; res.end(); }
 }).listen(Number(port), "127.0.0.1");
 '@ | Set-Content (Join-Path $feedDir 'feed.mjs') -Encoding ASCII
-    $feed = Start-Process (Join-Path $feedDir 'node.exe') -ArgumentList (Join-Path $feedDir 'feed.mjs'), $Setup, $newVersion, $feedPort -WindowStyle Hidden -PassThru
+    $feed = Start-Process (Join-Path $feedDir 'node.exe') -ArgumentList "`"$(Join-Path $feedDir 'feed.mjs')`"", "`"$Setup`"", $newVersion, $feedPort -WindowStyle Hidden -PassThru
     Start-Sleep 1
     Write-Host "Updating $version to $newVersion the way Settings > Updates does..."
     $check = Invoke-RestMethod -Method Post "http://127.0.0.1:$port/api/update/check"
@@ -119,13 +119,14 @@ http.createServer((req, res) => {
   if ($target -ne (Join-Path $dir 'app\start.bat')) { Fail "the Start menu entry opens $target" }
   if (-not (Test-Path $vbs)) { Fail "no start-with-the-computer entry at $vbs" }
   $link = (Get-ItemProperty 'HKCU:\Software\Classes\promptmaker\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
-  if ($link -ne ('"' + (Join-Path $dir 'app\start.bat') + '" "%1"')) { Fail "the promptmaker:// link runs: $link" }
+  if ($link -ne ('"' + (Join-Path $dir 'app\start.bat') + '" --background')) { Fail "the promptmaker:// link runs: $link" }
   $how = (Invoke-RestMethod "http://127.0.0.1:$port/api/update").how
   if ($how -ne 'windows') { Fail "Settings > Updates takes this for '$how', not an installed copy" }
   if (-not (Test-Path (Join-Path $data 'renders'))) { Fail "the app didn't use the data folder it was given" }
   if (Test-Path (Join-Path $root 'data')) { Fail "the app wrote into the repo's own folder" }
   # Stop it the way Settings > Services does, then uninstall.
   function Pids { (Server-Processes | ForEach-Object { "$($_.ProcessId) since $($_.CreationDate.ToString('HH:mm:ss'))" }) -join ', ' }
+  for ($i = 0; $i -lt 10 -and (Server-Processes).Count -gt 1; $i++) { Start-Sleep 1 } # (the starter waits until it has seen the server answer)
   $before = Pids
   try { Invoke-RestMethod -Method Post "http://127.0.0.1:$port/api/services/app/stop" | Out-Null } catch { Fail "the stop request failed: $($_.Exception.Message)" }
   if (-not (Wait-Down 15)) { Fail "Prompt Maker didn't stop when asked (node.exe before the stop: $before; now: $(Pids))" }

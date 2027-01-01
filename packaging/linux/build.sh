@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Ubuntu / Debian package: dist/prompt-maker_<version>_amd64.deb
-#   packaging/deb/build.sh              fetches Node (the newest 22.x, kept in packaging/deb/cache) and builds
-#   NODE_VERSION=v22.23.3 packaging/deb/build.sh    a pinned Node
+# Builds the Linux packages: dist/prompt-maker_<version>_amd64.deb (Ubuntu, Debian, Mint, Pop!_OS) and, where rpmbuild is
+# on this computer, dist/prompt-maker-<version>.x86_64.rpm (Fedora, Nobara, openSUSE)
+#   packaging/linux/build.sh              fetches Node (the newest 22.x, kept in packaging/linux/cache) and builds
+#   NODE_VERSION=v22.23.3 packaging/linux/build.sh    a pinned Node
+#   VERSION_AS=1.100.0 OUT=old packaging/linux/build.sh   one that says it is an older version (to try an update with)
 # What the package holds:
 #   /opt/prompt-maker/app     the app, as in this repo (nothing from any data folder)
 #   /opt/prompt-maker/node    Node.js, its own copy: nothing to install first, no version to get wrong
@@ -12,11 +14,11 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/../.."
 ROOT="$PWD"
-VERSION="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)"
+VERSION="${VERSION_AS:-$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)}"
 ARCH=amd64
 NODE_ARCH=linux-x64
-CACHE="$ROOT/packaging/deb/cache"
-OUT="$ROOT/dist"
+CACHE="$ROOT/packaging/linux/cache"
+OUT="$(realpath -m "${OUT:-dist}")"
 mkdir -p "$CACHE" "$OUT"
 
 # Node: the newest 22.x unless pinned.
@@ -40,8 +42,14 @@ mkdir -p "$APP" "$PKG/opt/prompt-maker/node" "$PKG/usr/bin" "$PKG/usr/share/appl
 for f in server.js package.json start.sh LICENSE README.md lib public playbooks chains workflows; do cp -r "$ROOT/$f" "$APP/"; done
 mkdir -p "$APP/docs" && cp "$ROOT/docs/guide.md" "$APP/docs/" # the in-app assistant and Help read it
 cp -r "$ROOT/docs/screenshots" "$APP/docs/" # Help shows the guide's pictures (no sample renders in the package)
-find "$APP" -name '*.tmp' -delete
+find "$APP" \( -name '*.tmp' -o -name __pycache__ \) -prune -exec rm -rf {} +
+rm -rf "$APP/lib/standalone" "$APP"/public/standalone.* # (the separate preview, which starts from the source folder)
+sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" "$APP/package.json"
 chmod 755 "$APP/start.sh"
+
+install -D -m 755 "$ROOT/packaging/linux/install-update.sh" "$PKG/opt/prompt-maker/install-update"
+install -D -m 644 "$ROOT/packaging/linux/prompt-maker.policy" "$PKG/usr/share/polkit-1/actions/io.github.vincentaz.prompt-maker.policy"
+printf deb > "$PKG/opt/prompt-maker/kind" # (which package this copy is from: Settings → Updates gets the same kind)
 
 # Node, without its docs and npm (the app has no dependencies).
 tar -xJf "$TARBALL" -C "$PKG/opt/prompt-maker/node" --strip-components=1
@@ -89,13 +97,23 @@ Maintainer: Serpico Enterprises LLC <noreply@github.com>
 Homepage: https://github.com/VincentAZ/prompt-maker
 Description: Pictures and videos made on your own computer, from plain words
  Say what you want to see and get pictures and videos made on your own
- computer. Nothing leaves your machine. Comes with its own Node.js; needs
+ computer. It works on your own machine; online services are used only when
+ you connect one yourself. Comes with its own Node.js; needs
  LM Studio (the Brain) and, to render, ComfyUI (both free). Settings sets up
  ComfyUI in one click. Open it from the app menu: the first start sets up the rest.
 CONTROL
 cat > "$PKG/DEBIAN/postinst" <<'POST'
 #!/bin/sh
 set -e
+# Over a version from before 1.69.1 that is running: it can't tell that its files are new, and the new page would lose settings
+# through it. So it starts again in half a minute: not now, for it may be what runs this installation, which would stop with it.
+# (Later versions say themselves that they want a restart, when you have a moment.)
+if [ "${1:-}" = configure ] && [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 1.69.1; then
+  for exe in /proc/[0-9]*/exe; do
+    case "$(readlink "$exe" 2>/dev/null)" in /opt/prompt-maker/node/bin/node*) ;; *) continue ;; esac
+    user="$(stat -c %U "${exe%/exe}" 2>/dev/null)" && systemd-run --quiet --on-active=30 systemctl --user -M "$user@" try-restart prompt-maker.service >/dev/null 2>&1 || true
+  done
+fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 echo "Prompt Maker is installed. Open it from your app menu (or run: prompt-maker). The first start sets up the rest."
@@ -107,11 +125,14 @@ cat > "$PKG/DEBIAN/prerm" <<'PRE'
 #!/bin/sh
 set -e
 [ "$1" = remove ] || [ "$1" = purge ] || exit 0
-for unit in /home/*/.config/systemd/user/prompt-maker.service /root/.config/systemd/user/prompt-maker.service; do
-  [ -f "$unit" ] && grep -q /opt/prompt-maker "$unit" || continue
-  user="$(stat -c %U "$unit")"
+# Whoever has it running: the service first (it would come back), then what was started by hand.
+running() { for exe in /proc/[0-9]*/exe; do case "$(readlink "$exe" 2>/dev/null)" in /opt/prompt-maker/node/bin/node*) p="${exe%/exe}"; echo "${p#/proc/}" ;; esac; done; }
+for pid in $(running); do
+  grep -q 'prompt-maker\.service' "/proc/$pid/cgroup" 2>/dev/null || continue # (somebody's service may run another copy)
+  user="$(stat -c %U "/proc/$pid" 2>/dev/null)" || continue
   systemctl --user -M "$user@" stop prompt-maker.service >/dev/null 2>&1 || true
 done
+for pid in $(running); do kill "$pid" 2>/dev/null || true; done
 cat <<'NOTE'
 Removing Prompt Maker. Your pictures, videos, playbooks and settings stay in your data folder
 (~/.local/share/prompt-maker unless you picked another); ComfyUI and LM Studio stay too.
@@ -130,3 +151,53 @@ chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm" "$PKG/DEBIAN/postrm"
 DEB="$OUT/prompt-maker_${VERSION}_$ARCH.deb"
 fakeroot dpkg-deb --build --root-owner-group -Zxz "$PKG" "$DEB" >/dev/null
 echo "Built $DEB ($(du -h "$DEB" | cut -f1), Node $NODE_VERSION)"
+
+# The same files as an .rpm.
+command -v rpmbuild >/dev/null || { echo "No .rpm: rpmbuild isn't on this computer."; exit 0; }
+RPM_ROOT="$STAGE/rpm-root"
+cp -a "$PKG" "$RPM_ROOT"
+rm -rf "$RPM_ROOT/DEBIAN"
+printf rpm > "$RPM_ROOT/opt/prompt-maker/kind"
+cat > "$STAGE/prompt-maker.spec" <<SPEC
+Name: prompt-maker
+Version: $VERSION
+Release: 1
+Summary: Pictures and videos made on your own computer, from plain words
+License: MIT
+URL: https://github.com/VincentAZ/prompt-maker
+Vendor: Serpico Enterprises LLC
+BuildArch: x86_64
+AutoReqProv: no
+Requires: glibc >= 2.28, libstdc++, curl, xdg-utils
+Recommends: git, python3, python3-pip
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+%define _binary_payload w19T8.xzdio
+%description
+Say what you want to see and get pictures and videos made on your own
+computer. It works on your own machine; online services are used only when
+you connect one yourself. Comes with its own Node.js; needs
+LM Studio (the Brain) and, to render, ComfyUI (both free). Settings sets up
+both in one click. Open it from the app menu: the first start sets up the rest.
+%install
+cp -a $RPM_ROOT/. %{buildroot}/
+%files
+%dir /opt/prompt-maker
+/opt/prompt-maker/*
+/usr/bin/prompt-maker
+/usr/share/applications/prompt-maker.desktop
+/usr/share/icons/hicolor/*/apps/prompt-maker.*
+/usr/share/polkit-1/actions/io.github.vincentaz.prompt-maker.policy
+%post
+$(sed -e 1,2d -e '/^# Over a version/,/^fi$/d' "$PKG/DEBIAN/postinst")
+%preun
+[ "\$1" = 0 ] || exit 0
+$(sed 1,3d "$PKG/DEBIAN/prerm")
+%postun
+$(sed 1,2d "$PKG/DEBIAN/postrm")
+SPEC
+rpmbuild -bb --quiet --define "_topdir $STAGE/rpmbuild" --define "_rpmdir $STAGE/rpms" "$STAGE/prompt-maker.spec"
+RPM="$OUT/prompt-maker-$VERSION.x86_64.rpm"
+mv "$STAGE"/rpms/x86_64/*.rpm "$RPM"
+echo "Built $RPM ($(du -h "$RPM" | cut -f1))"
