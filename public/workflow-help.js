@@ -58,7 +58,7 @@ export function workflowGuide(flow, model) {
     idea = 'Describe what moves from this starting frame, how the camera moves and what we hear.';
   } else if (!maps.image && !maps.video) {
     purpose = video ? 'Make a video from a written scene.' : 'Make a picture from a written idea.';
-    if (starter === 'z-image-turbo' || starter === 'minimax-h3-image' || starter === 'nemotron-image' || starter === 'moss-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
+    if (starter === 'z-image-turbo' || starter === 'z-image' || starter === 'minimax-h3-image' || starter === 'nemotron-image' || starter === 'moss-image') idea += ' Put any words that should appear in the picture in quotation marks and say where they go.';
     if (starter === 'dirty-moss') idea = 'Describe who or what is in the photo and where. Everyday moments work best: a kitchen, a street, a train.';
     if (starter === 'flux-3-klein-base') example = 'A blue ceramic cup beside a folded newspaper, photographed in soft morning light.';
   }
@@ -68,6 +68,7 @@ export function workflowGuide(flow, model) {
     tip = 'Any size looks its best: on a graphics card with 32 GB or more, the picture is drawn at 16 megapixels (the model\'s best) and shrunk to the size you pick, so a small size comes out just as sharp and whole, only smaller. If you changed the rendering settings, use 6 steps and CFG 1 for a comparison.';
   }
   if (starter === 'flux-3-klein-base' && flow.source.includes('-fast-')) tip = 'Fast is the quick version of the model: 16 steps where Base takes 50, about a third of the time. Use it to try ideas quickly; Base is the full model, for when detail matters most. It has a model file of its own (5.8 GB), under Model files.';
+  if (starter === 'z-image') tip = 'Render the same take a few times: the pictures differ a lot, so you have something to choose from. Z-Image Turbo is much faster when you only want to try an idea.';
   if (starter === 'nemotron-image') {
     tip = 'The picture is drawn one row at a time, and you can watch it appear. Keep the shapes in the Size list: NVIDIA tuned it at about one megapixel.';
     if (flow.source.endsWith('-bf16.json')) tip += ' Full is NVIDIA\'s own model, unrounded: fast on a card with 80 GB or more, much slower on a smaller one. 8-bit looks the same and needs half the memory.';

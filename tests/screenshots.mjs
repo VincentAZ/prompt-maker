@@ -260,7 +260,7 @@ const steps = {
   async ['change-pose']() {
     await open(`${DEMO}/#gallery`);
     await sleep(800);
-    await js(`document.querySelector('#reelGrid .rtile').click(); 1`);
+    await js(`([...document.querySelectorAll('#reelGrid .rtile')].find(t => /surfer/i.test(t.textContent)) || document.querySelector('#reelGrid .rtile')).click(); 1`);
     await sleep(500);
     await js(`document.querySelector('[data-lb-change]').click(); 1`);
     await sleep(1200);
@@ -341,6 +341,22 @@ const steps = {
     await sleep(600);
     if (!await js(`document.querySelector('[data-lb-rate="4"][aria-pressed=true]') && !document.querySelector('#lbInfo .lb-prompt').textContent.trim()`)) throw new Error('Expected an empty prompt and a diamond rating.');
     await shot('ratings');
+  },
+  // Finish a picture: a hand painted over, nothing typed yet.
+  async finish() {
+    await open(`${DEMO}/#finish`);
+    await sleep(1500);
+    const tile = `[...document.querySelectorAll('#fnNewest .fn-tile')].find(t => /hands|dough/i.test(t.textContent)) || document.querySelector('#fnNewest .fn-tile')`;
+    await js(`(${tile}).click(); 1`);
+    await sleep(2500);
+    const { x, y, w, h } = await js(`(() => { const r = document.querySelector('#fnScreen').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const at = (fx, fy) => ({ x: x + w * fx, y: y + h * fy }), line = [at(0.345, 0.66), at(0.37, 0.66), at(0.4, 0.69), at(0.425, 0.74), at(0.43, 0.78)];
+    for (const [i, p] of line.entries()) await cdp.send('Input.dispatchMouseEvent', { type: i ? 'mouseMoved' : 'mousePressed', ...p, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...line.at(-1), button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(1500);
+    if (await js(`document.querySelector('#fnUndo').disabled || document.querySelector('#fnWords').value !== ''`)) throw new Error('Expected a painted spot and no words.');
+    await shot('finish');
+    await js(`fetch('/api/finish').then(r => r.json()).then(l => Promise.all(l.map(w => fetch('/api/finish/' + w.id, { method: 'DELETE' }))))`);
   },
   // A film of the sample videos (Ramen cook, Fisherman, Pier), with a voice, an effect and music under it.
   async ['video-editor']() {
@@ -581,23 +597,11 @@ const steps = {
     } finally { await configure({ dodWipe, dodPasses }); }
   },
   // The Library's folders, each with its newest picture. Needs a demo with sample pictures (docs/renders), no prompts.
-  async ['library-folders']() {
-    const post = (url, body) => fetch(DEMO + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
-    const ids = (await (await fetch(`${DEMO}/api/history`)).json()).flatMap(e => e.variations.flatMap(v => (v.renders || []).map(r => r.id)));
-    if (ids.length < 12) throw new Error('Expected a demo with at least 12 sample pictures.');
-    const made = [];
-    for (const [name, from, to] of [['Perfume ad', 0, 5], ['Short film', 5, 9]]) {
-      const f = await post('/api/library-folders', { name }); made.push(f);
-      await post('/api/library-folders/move', { renderIds: ids.slice(from, to), folderId: f.id });
-    }
-    try {
-      await open(`${DEMO}/#gallery`);
-      await sleep(1200);
-      if (await js(`document.querySelectorAll('.folder-chip .folder-face img').length`) !== 2) throw new Error('Expected a cover on both folders.');
-      await shot('library-folders', 900);
-    } finally {
-      for (const f of made) await fetch(`${DEMO}/api/library-folders/${f.id}`, { method: 'DELETE' });
-    }
+  async ['library-folders']() { // (the demo has two folders with pictures in them, and an empty one)
+    await open(`${DEMO}/#gallery`);
+    await sleep(1200);
+    if (await js(`document.querySelectorAll('.folder-chip .folder-face img').length`) !== 2) throw new Error('Expected a cover on both folders.');
+    await shot('library-folders', 900);
   },
   // The bottom of Create, with a folder chosen for new pictures.
   async ['into-folder']() {

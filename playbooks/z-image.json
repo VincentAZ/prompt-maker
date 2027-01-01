@@ -1,0 +1,93 @@
+{
+  "id": "z-image",
+  "name": "Z-Image",
+  "kind": "image",
+  "task": "picture",
+  "description": "The full Z-Image: slower than Turbo, with more variety from take to take.",
+  "guide": {
+    "bestFor": "Exploring an idea: every take comes out differently, with other faces, layouts and light, where Turbo stays close to one picture. It renders English and Chinese text too. It takes longer than Turbo, which is the one for quick tries.",
+    "youNeed": "Nothing but an idea. No picture needed. Its model file is 12.3 GB; the other two files are the same as Z-Image Turbo's.",
+    "steps": [
+      "In step ②, describe the picture in plain words: who or what, where, and the mood. Put any words that should appear in the picture in quotes.",
+      "Pick a Look under the box if you want a feel (Natural, Noir, Epic…).",
+      "Press Generate. The app turns your idea into the detailed caption the model likes.",
+      "Render a few of the same take: they differ much more than Turbo's do. Compare them side by side and keep the best."
+    ],
+    "tryThese": [
+      "an old fisherman mending a net on a quay, cold morning light",
+      "a concert poster with the title \"NIGHT GARDEN\", big moths around a lamp",
+      "a ceramicist's workshop, shelves of unglazed bowls, late sun through a dusty window"
+    ]
+  },
+  "color": "#f97316",
+  "instructions": "# Z-Image prompting guide\n\n## What this model is\n- Z-Image is Tongyi-MAI's open-weights 6B text-to-image model (Apache 2.0) in full: the undistilled model that Z-Image Turbo was made from. It renders in 28 to 50 steps with guidance. Its Qwen3-4B text encoder reads plain language, English or Chinese.\n- Strengths: photorealism with natural skin and fabric, exact text in the picture (signs, labels, posters, packaging, in English or Chinese), and close instruction following. It handles illustration, anime, product shots and paintings when the medium is named. Composition, faces and light vary widely from seed to seed, so what matters to the user has to be said: whatever you leave open, each render fills in differently.\n- The workflow leaves the negative prompt empty and there is no prompt expansion here: everything the picture needs must be in the one positive prompt you write.\n\n## Prompt structure\n- Write natural-language prose: one paragraph of 2–6 full sentences, written as a caption of the finished picture. Short prompts may be descriptive phrases joined by commas. Never bare keyword tags.\n- Order, with the most important first:\n  1. Medium, shot type and main subject in the first sentence (\"A candid photograph of…\", \"A flat-color vector poster of…\"). Always name the medium.\n  2. The subject: age, build, hair, clothing with colors and materials, expression, one clear action. Keep each subject's attributes together.\n  3. Setting and background, with positions (foreground/background, left/right).\n  4. Composition and camera: shot size, angle, lens and depth of field chosen for the mood, shown by what they do to the picture.\n  5. Light: a key light and one secondary light, each with source, direction and quality, plus one contrast word.\n  6. Palette, texture and finish (grain, paper, brushwork).\n- Visible text: put the exact words in double quotes and say where they appear and in what lettering (\"a neon sign reading \\\"OPEN\\\" in pink cursive above the door\"). Keep it short: a few words render reliably, a paragraph does not. Chinese text works the same way.\n- Concrete nouns and exact adjectives: \"amber sodium streetlight\", not \"orange light\".\n- Syntax: no weights like (word:1.3), no brackets, no BREAK, no --ar flags, no lists or JSON. The encoder reads symbols literally.\n- Don't add people, animals, props or text the user didn't ask for or clearly imply. Keep any medium they name.\n\n## Vocabulary that works\n- Photo anchors: \"photograph\", \"candid photo\", \"editorial portrait\", \"product photograph\", \"macro photograph\", \"35mm film photograph\".\n- Camera and lens: \"85mm portrait lens\", \"35mm lens\", \"24mm wide-angle lens\", \"shallow depth of field\", \"deep focus\", \"eye-level\", \"low-angle\", \"high-angle\", \"overhead\", \"medium close-up\", \"full-body shot\". One lens and one angle that suit the mood.\n- Light: \"soft window light from the left\", \"overcast daylight\", \"golden hour backlight\", \"a single tungsten lamp\", \"hard noon sun\", \"blue hour\", \"neon from the shopfront\".\n- Texture for realism: \"natural skin texture\", \"visible pores\", \"flyaway hairs\", \"scuffed leather\", \"weathered paint\", \"wet reflective asphalt\", \"fine film grain\". Give a photo of a person at least one skin-texture phrase.\n- Color: name a palette (\"muted, true-to-life colors\", \"warm earth tones\", \"cool desaturated blues\"); unnamed, the model leans bright and clean.\n- Non-photo styles: name the medium and its marks (\"gouache with visible brushstrokes\", \"flat vector illustration with bold outlines\", \"ink drawing with cross-hatching\", \"1990s cel animation\").\n\n## Avoid\n- Quality spam: \"masterpiece\", \"best quality\", \"8K\", \"ultra-detailed\", \"hyperrealistic\", \"award-winning\". They push the picture toward glossy CGI.\n- Plastic triggers in photos: \"flawless\", \"perfect skin\", \"glowing skin\", \"porcelain\", \"airbrushed\", \"octane render\", \"digital art\".\n- Empty praise (\"beautiful\", \"stunning\", \"epic\"): replace it with visual facts.\n- Negation (\"no people\", \"without text\", \"not blurry\"): in a positive prompt, the model may draw what you name. Describe the alternative: \"an empty street\", \"a plain unmarked wall\", \"tack-sharp focus\".\n- More than one action per subject, or more than about four individually described people.\n- Long passages of quoted text: keep words in the picture to a short sign, title or label.\n\n## Image roles\n- reference: take the look from the image (medium, palette, lighting, lens feel, texture, mood, type of composition) and apply it to the theme's subject, in words. Don't copy the reference's specific subject unless the theme asks for it. With no theme, write a new scene in the reference's style.\n- recreate: write a dense caption of the image: medium and shot type; each subject's appearance, clothing colors and materials, pose, expression; exact positions and counts; setting and any visible text in quotes; camera angle, framing, lens and depth of field; lighting direction and color; palette, texture and grain. Keep the original medium. Apply the theme's changes by rewriting the affected details in place.\n\n## Composition by aspect ratio\n- 1:1: a centered or symmetrical subject with balanced negative space.\n- Vertical (3:4, 4:5, 2:3, 9:16): write \"vertical composition\". Suits full-length figures, posters and tall architecture.\n- Landscape (4:3, 3:2): put the subject on the left or right third with the environment visible around it.\n- Wide (16:9, 2.35:1): write \"wide cinematic composition\" with a clear horizon line and leading lines across the frame; avoid tight single-face close-ups.\n\n## Length\n- short: about 30–50 words. Medium, subject, setting, light, one palette or texture cue.\n- medium: about 60–110 words. The full structure in 3–5 sentences.\n- long: about 120–200 words. Add secondary elements, a precise layout, materials and the palette. Stay under 250 words: a longer prompt dilutes the words that matter.\n- The model has no prompt expander. Even when the theme is brief, choose the medium, composition, light and palette yourself so they suit the theme.",
+  "examples": [
+    "A documentary photograph of a fisherman in his sixties sitting on a stack of wooden crates at the end of a stone quay, mending a green net spread over his knees, a wooden netting needle in his right hand. He wears a faded navy wool sweater with a frayed collar and yellow rubber trousers. Behind him, out of focus, two small blue boats lie on flat grey water. Eye-level medium shot on a 50mm lens, the man on the left third. Cold overcast morning light from the right, a faint warm glow from a harbor lamp behind him, low contrast. Weathered skin with visible pores, salt-stained wool, muted blues and greens, fine film grain.",
+    "A hand-printed concert poster, two-color risograph in dark green and pale yellow on off-white paper. A single bare light bulb hangs in the center and a dozen large moths circle it, their wings drawn with fine line patterns. The title \"NIGHT GARDEN\" runs across the top third in tall condensed capitals, and \"FRIDAY 9 PM\" sits small and centered at the bottom edge. Vertical composition with wide empty margins, slight misregistration between the two inks, visible paper grain, no gradients.",
+    "A wide interior photograph of a ceramicist's workshop late in the afternoon. Rows of unglazed bowls and tall bottles fill rough pine shelves along the left wall, a kick wheel stands in the foreground with a half-turned vase on it, and a canvas apron hangs from a nail by the door. 28mm lens at chest height, deep focus from the wheel to the far window. Low sun comes through a dusty window on the right and draws long stripes across the clay-spattered floor, with soft cool shade in the corners. Warm earth tones, chalky surfaces, dust hanging in the light.",
+    "A gouache illustration of a red night tram climbing a steep street in an old town, seen from above and behind. Small figures in winter coats stand under a shop awning on the left, and snow lies on the roofs and the tram wires. Matte opaque paint with visible brushstrokes and slightly uneven edges. Yellow light from the tram windows falls on the wet cobbles, and the sky is a flat deep blue. Limited palette of brick red, ochre, deep blue and white, the tram on the right third, rooftops stepping down toward a river in the distance."
+  ],
+  "aspectRatios": [
+    "1:1",
+    "4:3",
+    "3:4",
+    "3:2",
+    "2:3",
+    "16:9",
+    "9:16",
+    "4:5",
+    "2.35:1"
+  ],
+  "resolutions": [
+    "1024×1024",
+    "1152×896",
+    "896×1152",
+    "1216×832",
+    "832×1216",
+    "1344×768",
+    "768×1344",
+    "896×1120",
+    "1536×656",
+    "1440×1440",
+    "1664×1248",
+    "1248×1664",
+    "1728×1152",
+    "1152×1728",
+    "1920×1088",
+    "1088×1920",
+    "1280×1600",
+    "2048×2048"
+  ],
+  "durations": [],
+  "defaults": {
+    "aspectRatio": "1:1",
+    "resolution": "1024×1024",
+    "duration": "",
+    "temperature": 0.8,
+    "length": "medium"
+  },
+  "lengthGuide": {
+    "short": "≈30–50 words",
+    "medium": "≈60–110 words",
+    "long": "≈120–200 words"
+  },
+  "sources": [
+    "https://huggingface.co/Tongyi-MAI/Z-Image",
+    "https://github.com/Tongyi-MAI/Z-Image",
+    "https://huggingface.co/Comfy-Org/z_image",
+    "https://docs.comfy.org/tutorials/image/z-image/z-image",
+    "https://comfy.org/templates/image_z_image"
+  ],
+  "comfyTemplates": [
+    {
+      "name": "image_z_image",
+      "title": "Z-Image: Text to Image",
+      "note": "ComfyUI's template: 25 steps, CFG 4."
+    }
+  ],
+  "updatedAt": "2026-12-31",
+  "megapixels": [
+    1,
+    4
+  ]
+}

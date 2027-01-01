@@ -73,4 +73,5 @@ Each link leads to the exact source variant and its component file list. Control
 | [nemotron-image / text-to-image](../workflows/nemotron-image/text-to-image.json) | 2 | prompt, width, height, seed | Check weight loading and sampler parity |
 | [qwen-image-edit / image-edit](../workflows/qwen-image-edit/image-edit.json) | 4 | prompt, image, seed, images | Compare multi-reference edits |
 | [wan-animate-2 / motion-transfer](../workflows/wan-animate-2/motion-transfer.json) | 4 | prompt, motion, image, video, width, height, frames, seed | Check long motion transfer and joins |
+| [z-image / text-to-image](../workflows/z-image/text-to-image.json) | 3 | prompt, width, height, seed | Check guidance (CFG 4) and sampler parity |
 | [z-image-turbo / text-to-image](../workflows/z-image-turbo/text-to-image.json) | 3 | prompt, width, height, seed | Linux CPU prototype above. Check NVIDIA, Windows and larger sizes. |

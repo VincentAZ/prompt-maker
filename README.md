@@ -3,7 +3,7 @@
 # ✦ Prompt Maker
 
 **Say what you want to see, in plain words, and get pictures and videos made on your own computer.**
-Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Twenty models are ready to go, and you can add your own. Prompt Maker is free and **runs on your own computer**. You choose whether to connect an account or cloud service.
+Start from an idea, a photo, or both. It writes for each model the way that model likes, keeps the same person from shot to shot and gives them a voice. Keep the ones you love, compare them side by side, find them again later. Twenty-one models are ready to go, and you can add your own. Prompt Maker is free and **runs on your own computer**. You choose whether to connect an account or cloud service.
 
 ![Node 20.11+](https://img.shields.io/badge/node-%E2%89%A520.11-339933?logo=node.js&logoColor=white)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -52,6 +52,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **[3D scene](docs/guide.md#3d-scene).** Arrange people and objects in a room or street, choose your view, and use the picture on Create as a reference or send just the people’s poses.
 - **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
+- **Finish a picture.** Paint over a hand, a face or a stranger in the back, and just that spot is drawn again, taken out or replaced. Then make it 2 or 4 times larger for print. Your original always stays. [How it works](docs/guide.md#finish-a-picture).
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
 - **LoRAs that fit your model, one click away.** **⬇ Get more** lists the LoRAs made for the model you picked, downloads them into the right folder, and tells you when a newer version is out.
 - **Clips that carry on.** Turn any still into a video, then the next scene from the next still, and put them together in the [Video editor](docs/guide.md#the-video-editor), with voices, effects and music under them. The film above is four of these.
@@ -68,6 +69,12 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.122.0 — Finish a picture.** Nearly right, but the hand isn't? Open it in the Library, choose **✨ Fix or enlarge** and paint over the spot. **Fix** draws it better, **Remove** takes it out, **Replace** puts something else there, and the rest of the picture stays as it is. Ask for three tries and pick the best, then **make it larger** for print. It is drawn by a model that edits pictures (Qwen Image Edit, free), so light and style fit, and your original is never changed. Pictures from your computer work too. [How it works](docs/guide.md#finish-a-picture). Restart Prompt Maker once after updating.
+
+Every Brain now says whether it can look at your picture: **👁 Sees pictures** or **🙈 Words only**, in the bar at the top, in the Brain menu and where you tick Brains for a test. If you add a picture and the Brain can't see it, one click puts one in its place that can. And **Z-Image** joins Z-Image Turbo: slower, but every render comes out differently, so you have more to choose from.
+
+<img src="docs/screenshots/finish.png" alt="Finish a picture: a painted spot, Fix, Remove and Replace beside it, and Make it larger" width="900">
 
 **1.121.1 — Every model you tick runs.** With a picture on Create and a Brain that can't see pictures, a model test quietly dropped most of the models you had ticked. Now they all run: that Brain writes from **Your idea** alone, and the page says so before you start. [How the tests work](docs/guide.md#ready-made-tests). Restart Prompt Maker once after updating.
 
@@ -347,7 +354,7 @@ Once the app and your models are installed you can unplug the internet and keep 
 
 You need a computer with a good graphics card. Linux is where it's tested every day. The Windows installer and launcher have been tried on one Windows 11 PC so far; if something doesn't work there, please tell us.
 
-Twenty models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows, and a **Fast** one), **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only), **MOSS Image**, OpenMOSS's picture model for words on a picture in English or Chinese, **MOSS Image Pose**, which puts a person in the pose you set in the Pose tab, and **Dirty-Moss**, its fine-tune for photos that look taken. [Add your own](docs/guide.md#adding-or-updating-a-model).
+Twenty-one models are ready: **Krea 2 RAW** (text to image, image to image, and a Character version that keeps the same person), **Z-Image** and the fast **Z-Image Turbo**, **Qwen Image Edit**, **LTX 2.3** and **MiniMax H3** (each one model that animates your picture and one that makes the video from words alone, and MiniMax with a Reference version for your person and a 360° Orbit that circles your picture), **MiniMax H3 Image** (from words, and an Edit version), **Wan Animate 2**, **FLUX 3 Klein Base** (from words, and an **Edit** version; INT8 ConvRot, BF16, or NVFP4 workflows, and a **Fast** one), **Nemotron Image**, NVIDIA's picture model for posters, signs and labels with the words spelled right (non-commercial use only), **MOSS Image**, OpenMOSS's picture model for words on a picture in English or Chinese, **MOSS Image Pose**, which puts a person in the pose you set in the Pose tab, and **Dirty-Moss**, its fine-tune for photos that look taken. [Add your own](docs/guide.md#adding-or-updating-a-model).
 
 ## More
 

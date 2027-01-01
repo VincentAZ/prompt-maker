@@ -21,6 +21,7 @@ const mock = startMock(MOCK); await mock.start();
 // (The LoRAs shot lists the mock's made-up Civitai LoRAs, with sample renders as their previews.)
 const previews = await Promise.all(['woman-cafe', 'lighthouse-storm', 'surfer-sunset', 'mountain-lake'].map(async n => ({ type: 'image/webp', body: await fs.readFile(path.join(ROOT, 'docs/renders', `${n}.webp`)) })));
 const comfy = startMockComfy(COMFY, { png: await fs.readFile(path.join(ROOT, 'docs/screenshots/create.png')), root: path.join(BASE, 'comfy'), previews, parts: true }); await comfy.start();
+if (names.includes('finish')) Object.assign(comfy.finishing, { enlarger: true, files: true, edits: true });
 // Two models' files are "here", so ⬇ Model files shows what they take and 🗑 Delete: empty files of the real sizes
 // (they take no room on the disk), plus one no workflow loads.
 const GB = 1e9;
@@ -124,6 +125,18 @@ await sleep(1500);
   for (const name of ['People', 'Places', 'For the film']) made[name] = (await post('/api/library-folders', { name })).id;
   await post('/api/library-folders/move', { renderIds: people.slice(0, 4), folderId: made.People });
   await post('/api/library-folders/move', { renderIds: places, folderId: made.Places });
+}
+// A picture that was made from a pose, for the shot of changing it.
+if (names.includes('change-pose')) {
+  const at = 'http://127.0.0.1:5320', { newPose, startFrom } = await import('../public/pose-figure.js'), page = newPose('portrait');
+  const body = await fs.readFile(path.join(ROOT, 'docs/renders/surfer-sunset.webp'));
+  const { file, kept } = await post('/api/images', { image: `data:image/webp;base64,${body.toString('base64')}`, source: { kind: 'pose', page: { ...page, people: [startFrom(page.people[0], 'walking')] } } });
+  const flow = (await fetch(`${at}/api/workflows`).then(r => r.json())).find(f => f.maps?.image && f.supported !== false && f.modelKind !== 'video');
+  if (!kept || !flow) throw new Error('The sample picture with a pose could not be made.');
+  const all = JSON.parse(await fs.readFile(path.join(demo, 'history.json'), 'utf8')), surfer = all.find(e => e.theme === 'Surfer at sunset');
+  Object.assign(surfer, { imageFile: file, manual: true });
+  Object.assign(surfer.variations[0].renders[0], { workflowId: flow.id, workflowName: flow.name });
+  await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(all, null, 2));
 }
 // A clean managed installation lets the Services screenshot show Update ComfyUI.
 const shotComfy = path.join(BASE, 'data', 'ComfyUI');

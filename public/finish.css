@@ -1,0 +1,109 @@
+/* Finish a picture: the picture to paint on, and beside it what to do with the spot. */
+.fn-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.fn-top h1 { margin: 0 6px 0 0; font-size: 26px; }
+.fn-top .hint { margin: 0; font-size: 12.5px; }
+.fn-steps { display: flex; gap: 6px; margin-left: auto; }
+.fn-top .btn.primary { min-height: 42px; }
+
+.fn-lead { max-width: 66ch; margin: 0 0 20px; color: var(--text-2); }
+#fnStart h2 { font-size: 16px; margin: 0; }
+#fnCarry { margin-bottom: 26px; }
+#fnCarry h2 { margin-bottom: 10px; }
+.fn-newest { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.fn-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; }
+.fn-tile { display: grid; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 13px; color: var(--text-2); }
+.fn-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--media-bg); }
+.fn-tile:hover img { outline: 2px solid var(--hot); outline-offset: 2px; }
+.fn-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-tile small { color: var(--muted); }
+#fnMoreOnes { margin-top: 16px; }
+
+.fn-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+.fn-stage { position: sticky; top: 84px; padding: 12px; display: grid; gap: 10px; }
+.fn-screen { position: relative; height: clamp(360px, calc(100dvh - 268px), 1200px); overflow: hidden; border-radius: 8px; background: var(--media-bg); touch-action: none; cursor: crosshair; user-select: none; }
+.fn-screen:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+.fn-screen.by-hand:focus-visible { outline: none; }
+.fn-screen.slide { cursor: grab; }
+.fn-screen.sliding { cursor: grabbing; }
+.fn-screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#fnPaint { opacity: .5; }
+#fnPaint.coming { opacity: .9; }
+#fnPaint.waiting { animation: fn-wait 1.1s ease-in-out infinite alternate; }
+@keyframes fn-wait { from { opacity: .55; } to { opacity: .25; } }
+#fnRing { position: absolute; transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000b, inset 0 0 0 1px #0006; pointer-events: none; }
+.fn-screen p { position: absolute; inset: 0; margin: 0; padding: 20px; display: grid; place-items: center; text-align: center; color: var(--media-muted); pointer-events: none; }
+.fn-look { animation: fn-look 1.4s ease-out; }
+@keyframes fn-look { 0%, 60% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--hot) 55%, transparent); } }
+@media (prefers-reduced-motion: reduce) { #fnPaint.waiting { animation: none; } }
+.fn-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#fnBefore { min-width: 118px; }
+#fnBefore[aria-pressed=true] { background: var(--text); color: var(--ink); }
+
+.fn-side { display: grid; gap: 12px; min-width: 0; }
+.fn-side > .card { display: grid; gap: 10px; padding: 14px; min-width: 0; }
+.fn-side h2 { font-size: 15px; }
+.fn-side p { margin: 0; }
+.fn-side .hint { font-size: 12.5px; }
+.fn-side progress { width: 100%; accent-color: var(--hot); }
+.fn-job { border-color: var(--hot); }
+.fn-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fn-kinds button { min-height: 44px; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-2); font-weight: 600; }
+.fn-kinds button:hover { border-color: var(--hot); }
+.fn-kinds button[aria-pressed=true] { background: var(--hot); border-color: var(--hot); color: var(--on-hot); }
+.fn-brush { display: flex; align-items: center; gap: 6px; }
+.fn-brush input { flex: 1; min-width: 40px; }
+.fn-how { display: grid; gap: 10px; }
+.fn-how > * { min-width: 0; }
+#fnTool.resting .fn-how { display: none; }
+.fn-chips, .fn-change > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.fn-field { display: grid; gap: 5px; margin: 0; font-size: 13px; color: var(--text-2); }
+.fn-field textarea { width: 100%; resize: vertical; font-size: 14px; }
+.fn-field select { width: 100%; }
+.fn-change { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+#fnWith summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+#fnWith[open] summary { margin-bottom: 8px; }
+#fnWith .fn-change { margin-bottom: 10px; }
+.fn-go { display: flex; gap: 6px; }
+.fn-go .btn { min-height: 44px; }
+#fnGo { flex: 1; }
+.fn-hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 7px 14px; border-radius: 99px; background: #000b; color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none; }
+#fnKept.bad { color: var(--danger); }
+#fnCarry .hint { margin: -6px 0 10px; }
+.fn-newest span { display: flex; flex-wrap: wrap; gap: 6px; }
+.fn-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.fn-tries { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fn-tries:empty { display: none; }
+.fn-tries button { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: var(--media-bg); }
+.fn-tries button[aria-pressed=true] { border-color: var(--panel); outline: 3px solid var(--hot); }
+.fn-tries button[aria-pressed=true] span { background: var(--hot); color: var(--on-hot); }
+.fn-tries canvas { width: 100%; height: 100%; display: block; }
+.fn-tries span { position: absolute; left: 4px; bottom: 4px; padding: 0 5px; border-radius: 5px; background: #000a; color: #fff; font-size: 11px; }
+.fn-now { font-size: 13px; }
+.fn-sizes { display: grid; gap: 6px; }
+.fn-sizes:empty { display: none; }
+#fnLargeUse { justify-self: start; }
+.fn-sizes .btn { display: grid; justify-content: start; justify-items: start; gap: 1px; text-align: left; white-space: normal; }
+.fn-sizes small { color: var(--muted); font-weight: 400; }
+.fn-done { display: grid; gap: 2px; }
+.fn-done button { padding: 6px 9px; border: 0; border-radius: 7px; background: none; text-align: left; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-done button:hover { background: var(--panel-3); }
+.fn-done button[aria-pressed=true] { background: var(--panel-3); font-weight: 600; }
+.fn-done .later { color: var(--muted); text-decoration: line-through; }
+
+@media (max-width: 980px) {
+  .fn-layout { grid-template-columns: minmax(0, 1fr); }
+  .fn-stage { position: static; }
+  .fn-screen { height: clamp(240px, calc((100vw - 60px) * var(--shape, 1) + 10px), 56dvh); }
+}
+@media (max-width: 560px) {
+  .fn-under { flex-wrap: nowrap; gap: 4px; }
+  .fn-under #fnZoom { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 4px; }
+  .fn-under #fnZoom label { display: none; } /* (nobody types a percentage here) */
+  .fn-under #fnZoom input[type=range] { flex: 1 1 30px; width: 30px; min-width: 30px; }
+  .fn-under .btn { padding: 7px 9px; white-space: nowrap; }
+  #fnBefore { min-width: 0; }
+  .fn-top h1 { font-size: 22px; width: 100%; }
+  .fn-steps { margin-left: 0; }
+  .fn-stage { padding: 8px; }
+  .fn-tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px 8px; }
+}

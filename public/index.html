@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="save-to.css">
 <link rel="stylesheet" href="sound.css">
   <link rel="stylesheet" href="video-editor.css">
+  <link rel="stylesheet" href="finish.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="sketch.css">
   <link rel="stylesheet" href="inspector.css">
@@ -47,7 +48,7 @@
 <button type="button" id="navClose" class="icon-btn nav-close" aria-label="Close navigation">×</button>
 <a class="brand" href="#create" aria-label="Prompt Maker home"><img src="icon.svg?v=1.72.4" alt="" width="30" height="30"><span><span class="wordmark">prompt maker</span><small>Your local creative studio</small></span></a>
 <nav class="tabs" aria-label="Sections">
-<div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
+<div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="finish" aria-label="Finish a picture" title="Finish a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l9.5-9.5M13 8l3 3M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"/></svg><span>Finish a picture</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
 <div class="nav-group"><p>Your studio</p><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices & sound" title="Voices & sound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices &amp; sound</span></button></div>
 <div class="nav-group"><p>Automation</p><button type="button" data-view="chains" aria-label="Chains" title="Chains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H6a4 4 0 0 0 0 8h3m6-8h3a4 4 0 0 1 0 8h-3M8 12h8"/></svg><span>Chains</span></button><button type="button" data-view="batches" aria-label="Batches" title="Batches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Batches</span></button><button type="button" data-view="jobs" aria-label="Jobs" title="Jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V3h6v3M3 6h18v15H3zM3 11h18M10 11v3h4v-3"/></svg><span>Jobs</span></button></div>
 <div class="nav-bottom"><button type="button" data-view="help" aria-label="Help" title="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8"/><path d="M12 17h.01"/></svg><span>Help</span></button><button type="button" data-view="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button></div></nav>
@@ -73,7 +74,7 @@
       <span class="dot" id="llmDot"></span>
       <span class="llm-label">Brain</span>
       <select id="llmSelect" aria-label="Brain that writes the prompts" hidden></select>
-      <button type="button" id="llmPick" class="llm-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="llmMenu"><span id="llmPickName"></span></button>
+      <button type="button" id="llmPick" class="llm-pick" aria-haspopup="dialog" aria-expanded="false" aria-controls="llmMenu"><span id="llmPickName"></span><em id="llmPickSight"></em></button>
       <div id="llmMenu" class="llm-menu" role="dialog" aria-label="Pick the Brain" hidden>
         <div class="llm-search">
           <input id="llmSearch" type="search" placeholder="Search Brains or creators…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="llmList">
@@ -115,6 +116,66 @@
     <section id="view-sketch" class="view" aria-label="Sketch"></section>
     <section id="view-studio3d" class="view" aria-label="3D scene"></section>
     <section id="view-pose" class="view" aria-label="Pose"></section>
+    <section id="view-finish" class="view" aria-label="Finish a picture">
+      <header class="fn-top">
+        <h1>Finish a picture</h1>
+        <button id="fnOther" type="button" class="btn small" data-fn-work>Another picture…</button>
+        <span id="fnKept" class="hint" role="status" data-fn-work></span><button id="fnMine" type="button" class="btn small" hidden>Save mine instead</button>
+        <span class="fn-steps" data-fn-work><button id="fnUndo" type="button" class="btn small" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button><button id="fnRedo" type="button" class="btn small" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button></span>
+        <button id="fnKeep" type="button" class="btn primary" data-fn-work title="Saves it as a new picture beside the original. The original stays as it is">Save to Library</button>
+      </header>
+      <div id="fnStart">
+        <p class="fn-lead">Mend a hand, a face or any other spot, take something out, put something else in, or make the picture larger. Your original always stays as it is.</p>
+        <div id="fnCarry" hidden><h2>Go on with</h2><p class="hint">Unfinished ones stay here for 30 days.</p><div id="fnCarryList" class="fn-tiles"></div></div>
+        <div class="fn-newest"><h2>Pick a picture</h2><span><button id="fnPick" type="button" class="btn small" title="Or drop one on this page, or paste it">Open one from your computer…</button><button id="fnLibrary" type="button" class="btn small">Open the Library</button></span></div>
+        <p id="fnNone" class="hint" hidden>The pictures you make appear here. In the Library, open one and press “Fix or enlarge”.</p>
+        <div id="fnNewest" class="fn-tiles"></div>
+        <button id="fnMoreOnes" type="button" class="btn small" hidden>Show more</button>
+      </div>
+      <div id="fnWork" class="fn-layout" hidden>
+        <div class="card fn-stage">
+          <div id="fnScreen" class="fn-screen" tabindex="0" role="application" aria-label="The picture. Paint over the spot to change. Hold the space bar to slide, scroll to zoom.">
+            <canvas id="fnPicture"></canvas><canvas id="fnPaint"></canvas><i id="fnRing" hidden></i><span id="fnHint" class="fn-hint" hidden>Paint over the part you want to change</span><p id="fnSay" role="status"></p>
+          </div>
+          <div class="fn-under"><div id="fnZoom"></div><button id="fnBefore" type="button" class="btn small" aria-pressed="false" title="Shows the picture as it was before the last change. Hold it for a quick look (or hold the \ key)">Before</button></div>
+        </div>
+        <aside class="fn-side" aria-label="What to change">
+          <section id="fnJob" class="card fn-job" role="status" hidden>
+            <h2 id="fnJobWhat"></h2><p id="fnJobSay" class="hint"></p><progress id="fnJobBar" max="1"></progress>
+            <div class="row"><button id="fnRetry" type="button" class="btn small primary" hidden>Try again</button><button id="fnStop" type="button" class="btn small">Stop</button></div>
+          </section>
+          <section id="fnTried" class="card" hidden>
+            <h2>How is it?</h2>
+            <div id="fnTries" class="fn-tries" role="group" aria-label="Your tries"></div>
+            <label class="fn-field"><span id="fnTriedLabel"></span><textarea id="fnTriedWords" rows="2" maxlength="1000"></textarea></label>
+            <div class="fn-buttons"><button id="fnAgain" type="button" class="btn small primary">Try again</button><button id="fnAgainThree" type="button" class="btn small" title="Three more at once, to pick from">3 more tries</button><button id="fnMore" type="button" class="btn small" title="The same spot, and it may change more">Change more</button><button id="fnWider" type="button" class="btn small" title="The same once more, over a spot that is a little larger">Try a wider spot</button><button id="fnRepaint" type="button" class="btn small" title="Puts your paint back, to add to it or erase some">Change the paint</button><button id="fnCloser" type="button" class="btn small" title="Shows the spot at its real size">See it at 100%</button></div>
+            <p class="hint">Good? Paint over the next spot, or save the picture.</p>
+          </section>
+          <section id="fnTool" class="card">
+            <h2 id="fnToolHead">What would you like to do?</h2>
+            <div id="fnKinds" class="fn-kinds" role="group" aria-labelledby="fnToolHead"><button type="button" data-kind="fix">Fix</button><button type="button" data-kind="remove">Remove</button><button type="button" data-kind="replace">Replace</button></div>
+            <p id="fnDoes" class="hint"></p>
+            <div class="fn-brush"><button id="fnPaintOn" type="button" class="chip-btn" title="Paint over the spot (P)">Paint</button><button id="fnErase" type="button" class="chip-btn" title="Take paint away (E)">Erase</button><input id="fnSize" type="range" min="0" max="1000" aria-label="Brush size" title="Brush size ([ and ])"><button id="fnClear" type="button" class="btn small">Clear</button></div>
+            <div class="fn-how">
+              <div id="fnChips" class="fn-chips" role="group" aria-label="What is it?"></div>
+              <label class="fn-field"><span id="fnAsk"></span><textarea id="fnWords" rows="2" maxlength="1000"></textarea></label>
+              <div class="fn-go"><button id="fnGo" type="button" class="btn primary">Fix it</button><button id="fnThree" type="button" class="btn" title="Makes three, to pick from">3 tries</button></div>
+              <p id="fnUndone" class="hint" hidden></p>
+              <p id="fnWhy" class="hint" hidden></p><button id="fnGetDraws" type="button" class="btn small primary" hidden>⬇ Get it</button><div id="fnGettingDraws" role="status" hidden><progress id="fnGetDrawsBar" max="1"></progress><p id="fnGetDrawsSay" class="hint"></p></div><button id="fnFlows" type="button" class="btn small" hidden>Open Models &amp; workflows</button>
+              <details id="fnWith"><summary>More options</summary><div id="fnChange" class="fn-change"><span id="fnChangeAsk">How much may change?</span><div id="fnChanges" role="group" aria-labelledby="fnChangeAsk"></div></div><label class="fn-field"><span>Drawn with this workflow</span><select id="fnFlow"></select></label></details>
+            </div>
+          </section>
+          <section id="fnLarge" class="card" hidden>
+            <h2>Make it larger</h2>
+            <p id="fnLargeNow" class="fn-now" hidden></p><button id="fnLargeUse" type="button" class="btn small" hidden></button><p id="fnLargeSay" class="hint"></p>
+            <div id="fnSizes" class="fn-sizes"></div>
+            <button id="fnGet" type="button" class="btn small primary" hidden>⬇ Get them</button>
+            <div id="fnGetting" role="status" hidden><progress id="fnGetBar" max="1"></progress><p id="fnGetSay" class="hint"></p></div>
+          </section>
+          <section id="fnDone" class="card" hidden><h2>What you did</h2><div id="fnSteps" class="fn-done" role="group" aria-label="Go back to"></div></section>
+        </aside>
+      </div>
+    </section>
     <section id="view-video-editor" class="view" aria-label="Video editor">
       <header class="ve-top">
         <h1>Video editor</h1>
@@ -1066,7 +1127,7 @@
             <div class="row"><input id="sUrl" placeholder="http://127.0.0.1:1234"><button type="button" id="sTest" class="btn small">Test connection</button></div>
           </label>
           <p id="sTestResult" class="test-result" hidden></p>
-          <p class="hint">Offline only: the app refuses anything that isn't this computer or your local network. Start and stop LM Studio's server in <b>Services</b>. Choose the Brain in the top bar. Image input needs a vision model marked 👁.</p>
+          <p class="hint">Offline only: the app refuses anything that isn't this computer or your local network. Start and stop LM Studio's server in <b>Services</b>. Choose the Brain in the top bar. To use pictures, pick one marked 👁 Sees pictures.</p>
         </section>
 
         <section class="card" id="cloudCard" data-panel="set-cloud" data-settings-group="cloud">

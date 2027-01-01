@@ -38,6 +38,14 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 10px; background: var
 .nav-bottom { margin-top: auto; padding-top: 22px; }
 .studio-sidebar .badge { margin-left: auto; font-size: 10px; position: static; }
 .studio-sidebar .tabs button.active .badge { background: color-mix(in srgb, var(--on-hot) 14%, transparent); color: var(--on-media); }
+/* A lower window: closer together, so the pages fit without scrolling. */
+@media (max-height: 1120px) and (min-width: 981px) {
+  .studio-sidebar .tabs { gap: 12px; }
+  .nav-group { gap: 1px; }
+  .nav-group > p { margin-bottom: 4px; }
+  .studio-sidebar .tabs button { min-height: 36px; padding-block: 6px; }
+  .nav-bottom { padding-top: 8px; }
+}
 .studio-status { display: flex; align-items: center; gap: 9px; flex: none; padding: 14px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); text-align: left; font-size: 11px; }
 .studio-status > span:nth-child(2) { flex: 1; }
 .studio-status b { font-size: 12px; font-weight: 500; display: block; }
@@ -510,7 +518,8 @@ main:has(#view-create.active) { padding: 20px 28px; }
 .director .dials:has(#resolution[data-recommended]:not([data-recommended=""])) :is(#aspectField, #resolutionField) {
   grid-column: 1 / -1; display: grid; grid-template-columns: max(52px, 21%) minmax(0, 1fr); align-items: center;
 }
-.director .shape-dial > span { flex-wrap: wrap; }
+.director .shape-dial > span { flex-wrap: wrap; gap: 0 8px; }
+.director .shape-dial .dial-note { min-width: 0; font-size: 11px; letter-spacing: -.01em; white-space: normal; }
 
 .director-steps .prompt-options[open] .manual-row { margin-top: 10px; }
 

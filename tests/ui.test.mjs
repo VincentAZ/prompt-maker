@@ -1344,10 +1344,17 @@ esac
   await test('text-only brain warns and blocks images', async () => {
     await choose('#llmSelect', 'mock/text-only');
     await waitFor('!document.querySelector("#visionWarn").hidden', 'vision warning');
+    eq(await text('#llmPickSight'), '🙈Words only', 'the top bar says what it can\'t do');
     const before = mockCalls();
     await click('#generateBtn');
-    assert((await text('#stageError')).includes("can't see images"), 'blocked with explanation');
+    assert((await text('#stageError')).includes("can't see pictures"), 'blocked with explanation');
     eq(mockCalls(), before, 'no LLM call made');
+    eq(await js('document.querySelector("#visionWarn [data-seeing]").dataset.seeing'), 'mock/vision-8b', 'one that can is offered');
+    await click('#visionWarn [data-seeing]');
+    await waitFor('document.querySelector("#visionWarn").hidden && document.querySelector("#llmSelect").value === "mock/vision-8b"', 'one click and it writes');
+    eq(await text('#llmPickSight'), '👁Sees pictures', 'and the label follows');
+    await choose('#llmSelect', 'mock/text-only');
+    await waitFor('!document.querySelector("#visionWarn").hidden', 'warned again');
     await click('#imageClear');
     assert(!(await visible('#visionWarn')), 'warning gone without image');
     await click('#generateBtn');
@@ -4568,10 +4575,10 @@ esac
     eq(mock.loadedKeys().join(), 'mock/fresh', 'loaded first, alone');
     eq(mockCalls(), before + 2, 'then an image and a video prompt');
     const fresh = await text('#brainList .brain[data-id="mock/fresh"]');
-    assert(fresh && /✓ image .*✓ video/.test(fresh) && !fresh.includes('sees images'), 'results on its card, out of the fold');
+    assert(fresh && /✓ image .*✓ video/.test(fresh) && !fresh.includes('sees pictures'), 'results on its card, out of the fold');
     await click('.brain[data-id="mock/vision-8b"] button[data-act="check"]');
     await toastText('Mock Vision 8B · Q4_K_M passed the Quick check');
-    assert((await text('.brain[data-id="mock/vision-8b"]')).includes('✓ sees images'), 'vision test passed');
+    assert((await text('.brain[data-id="mock/vision-8b"]')).includes('✓ sees pictures'), 'vision test passed');
     await shot('brains');
     await click('.tabs button[data-view="models"]');
     eq(await js('location.hash'), '#models', 'back to the model editor');
@@ -4717,9 +4724,9 @@ esac
     await choose('#llmSort', 'smart');
     // Filters: any number at once, with counts; All clears them.
     await click('#llmFilters [data-trait="vision"]');
-    assert(await js('[...document.querySelectorAll("#llmList [role=option]")].every(o => [...o.querySelectorAll(".d span")].some(s => s.textContent === "Vision"))'), 'vision only');
+    assert(await js('[...document.querySelectorAll("#llmList [role=option]")].every(o => o.querySelector(".sight.sees"))'), 'only the ones that see pictures');
     assert(!(await js('!!document.querySelector(\'#llmList [data-id="mock/text-only"]\')')), 'text-only Brains hidden');
-    assert(/Vision \d+/.test(await text('#llmFilters [data-trait="vision"]')), 'with a count');
+    assert(/Sees pictures \d+/.test(await text('#llmFilters [data-trait="vision"]')), 'with a count');
     await click('#llmFilters [data-trait="loaded"]');
     eq(await js('[...document.querySelectorAll("#llmFilters [aria-pressed=true]")].map(b => b.dataset.trait).join("|")'), 'vision|loaded', 'two at once');
     eq(await js('[...document.querySelectorAll("#llmList [role=option]")].map(o => o.dataset.id).join("|")'), 'mock/vision-8b|mock/small-room', 'only Brains that are both (the small-room Brain is loaded and sees too)');
@@ -6124,7 +6131,10 @@ esac
     eq(await text('#genLabel'), 'Test 2 workflows', 'none of the ticked ones is dropped');
     await click('.tabs [data-view="batches"]');
     const say = await text('#testList li[data-test="picked"] .t-runs');
-    assert(say.includes('Runs on 2') && say.includes('so it writes from Your idea alone') && !say.includes('Left out: Mock Text 7B'), `the card says the same: ${say}`);
+    assert(say.includes('Runs on 2') && !say.includes('Left out: Mock Text 7B'), `both run: ${say}`);
+    assert((await text('#testList li[data-test="picked"] .warn-line')).includes('so it writes from Your idea alone'), 'the card says the same, where you tick the Brain');
+    const tags = await js(`['mock/text-only', 'mock/vision-8b'].map(id => document.querySelector('#testList li[data-test="picked"] .t-brains input[data-id="' + id + '"]').closest('label').querySelector('.sight').textContent).join('|')`);
+    eq(tags, '🙈Words only|👁Sees pictures', 'every Brain to tick says what it can do');
     await shot('ready-made-tests-brain-cannot-see');
     await click('.tabs [data-view="create"]');
     before = comfy.prompts.length;
@@ -6138,6 +6148,16 @@ esac
     await type('#theme', '');
     await waitFor('document.querySelector("#outcomeHint").textContent.includes("and Your idea is empty")', 'without words it has nothing to write from, and it says that');
     await type('#theme', 'a violet kite over the lake');
+    // One click puts a Brain that sees in its place, in this test only.
+    const top = await value('#llmSelect');
+    await click('#visionWarn [data-seeing]');
+    await waitFor('document.querySelector("#visionWarn").hidden && !document.querySelector("#outcomeHint").textContent.includes("can\'t see")', 'the warning is gone');
+    eq(await value('#llmSelect'), top, 'the Brain in the top bar stays');
+    await click('.tabs [data-view="batches"]');
+    assert(await js(`document.querySelector('${writes('mock/vision-8b')}').checked && !document.querySelector('${writes('mock/text-only')}').checked`), 'the one that sees is ticked instead');
+    await click(writes('mock/text-only'));
+    await click(writes('mock/vision-8b'));
+    await click('.tabs [data-view="create"]');
     await click('#imageClear');
     await click('.tabs [data-view="batches"]');
     await click(writes('mock/vision-8b'));
@@ -8303,7 +8323,7 @@ esac
     await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE', headers: { Origin: APP } });
 
     // Every built-in model comes with its workflows, each added by itself, next to the ones you have.
-    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'qwen-image-edit', 'nemotron-image', 'moss-image', 'moss-image-pose', 'dirty-moss']) {
+    for (const id of ['flux-3-klein-base', 'flux-3-klein-base-edit', 'krea-2-raw-i2i', 'krea2-raw', 'ltx-2-3', 'ltx-2-3-t2v', 'minimax-h3', 'minimax-h3-t2v', 'minimax-h3-ref', 'minimax-h3-image', 'minimax-h3-image-edit', 'minimax-h3-orbit', 'wan-animate-2', 'krea-2-character', 'z-image-turbo', 'z-image', 'qwen-image-edit', 'nemotron-image', 'moss-image', 'moss-image-pose', 'dirty-moss']) {
       assert((await fs.readdir(path.join(dir, id)).catch(() => [])).length, `${id} ships with a workflow`);
     }
     const startersFile = path.join(dataDir, 'starters.json');
@@ -8847,6 +8867,293 @@ esac
     assert(!(await fileExists(path.join(dataDir, 'voice', 'clips', entry.line.file))), 'its clip is gone from the data folder');
     assert(!(await fileExists(path.join(comfyRoot, 'input', `prompt-maker_${entry.line.file}`))), "and ComfyUI's copy of it");
     assert(!(await fs.readFile(path.join(dataDir, 'history.json.bak'), 'utf8').catch(() => '')).includes('Nothing ever left my computer'), 'no copy of History from before the delete still has the line');
+  });
+
+  await test('finish a picture: paint over a spot, try again, wider, undo, enlarge, and keep it beside the original', async () => {
+    // A picture in the Library, made with a workflow that can repair.
+    const flow = { id: 'fin-flow', name: 'Repairs: text to image' }, own = (await fs.readdir(path.join(ROOT, 'workflows', 'z-image-turbo')))[0];
+    await fs.writeFile(path.join(dataDir, 'workflows', 'fin-flow.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'z-image-turbo', own), 'utf8')), ...flow }));
+    const file = path.join(dataDir, 'history.json'), id = 'fin-0001', png = makePng(640, 480), before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
+    await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), png);
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry', createdAt: '2027-01-01T10:00:00.000Z', theme: 'a hand on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990001, versions: [{ text: 'A hand on a table.', createdAt: '2027-01-01T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'A hand on a table.', workflowId: flow.id, workflowName: flow.name, size: '640×480', createdAt: '2027-01-01T10:00:00.000Z', files: [{ file: `${id}.png`, kind: 'image', name: 'table.png' }] }] }] }, ...before]));
+    await reloadPage();
+    await click('.tabs button[data-view="gallery"]');
+    await waitFor(`document.querySelector('#reelGrid img[src*="${id}"]')`, 'the picture is in the Library');
+    await js(`document.querySelector('#reelGrid img[src*="${id}"]').closest('.reel-cell').querySelector('.rtile').click()`);
+    await waitFor('!document.querySelector("#lightbox").hidden', 'the viewer');
+    await click('#lbInfo [data-lb="finish"]');
+    await waitFor('/^#finish\\/[a-f0-9]{12}$/.test(location.hash) && !document.querySelector("#fnWork").hidden && document.querySelector("#fnSay").hidden', 'the picture is open, at an address of its own');
+    const address = await js('location.hash'), work = async () => (await fetch(`${APP}/api/finish/${address.split('/')[1]}`)).json();
+    // The colour the page shows at a place in the picture (0 to 1).
+    const shown = (x, y) => js(`(() => { const c = document.querySelector('#fnPicture'), z = Number(document.querySelector('#fnZoom [type=number]').value) / 100, r = c.getBoundingClientRect(), k = c.width / r.width; return [...c.getContext('2d').getImageData(c.width / 2 + (${x} - .5) * 640 * z * k, c.height / 2 + (${y} - .5) * 480 * z * k, 1, 1).data].slice(0, 3); })()`);
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
+    const red = c => c[0] > 180 && c[1] < 70 && c[2] < 70, paint = async (x0, y0, x1, y1) => {
+      const at = (x, y) => js(`(() => { const r = document.querySelector('#fnScreen').getBoundingClientRect(), z = Number(document.querySelector('#fnZoom [type=number]').value) / 100; return { x: r.left + r.width / 2 + (${x} - .5) * 640 * z, y: r.top + r.height / 2 + (${y} - .5) * 480 * z }; })()`);
+      const a = await at(x0, y0), b = await at(x1, y1);
+      for (const [type, pos] of [['mousePressed', a], ['mouseMoved', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }], ['mouseMoved', b], ['mouseReleased', b]]) await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+      await sleep(80);
+    };
+    const made = async label => { await waitFor('document.querySelector("#fnJob").hidden && !document.querySelector("#fnTried").hidden && !document.querySelector("#fnAgain").disabled', label, 15000); await sleep(250); };
+    const plain = await shown(.5, .5), corner = await shown(.1, .1);
+    assert(!red(plain), 'nothing is red yet');
+    await click('#fnGo');
+    await toasted('Paint over the spot in the picture first');
+    await paint(.45, .5, .55, .5);
+    await js(`[...document.querySelectorAll('#fnChips button')].find(b => b.textContent === 'Hand').click()`);
+    assert((await js('document.querySelector("#fnWords").value')).includes('five fingers'), 'a tap on Hand says what a good hand is');
+    await shot('finish-painted');
+    await click('#fnGo');
+    await made('fixed');
+    const sent = comfy.prompts.at(-1).prompt, of = type => Object.values(sent).filter(n => n.class_type === type);
+    assert(of('SetLatentNoiseMask').length === 1 && of('PreviewImage').length === 1 && !of('SaveImage').length && !Object.values(sent).some(n => /^Empty/.test(n.class_type)), 'ComfyUI draws on the piece, inside the paint, and saves nothing of its own');
+    eq(of('KSampler')[0].inputs.denoise, 0.55, 'as far as “More” goes');
+    assert(JSON.stringify(sent).includes('five fingers') && !JSON.stringify(sent).includes('hand on a table'), 'the spot has its own words');
+    assert(red(await shown(.5, .5)), `the spot is new: ${await shown(.5, .5)}`);
+    assert(near(await shown(.1, .1), corner), 'and the rest is as it was');
+    await click('#fnBefore');
+    await sleep(150);
+    assert(near(await shown(.5, .5), plain), 'Before shows it as it was');
+    await click('#fnBefore');
+    await click('#fnAgain');
+    await waitFor('document.querySelectorAll("#fnTries button").length === 2', 'try again: both stay', 15000);
+    await made('a second try');
+    await click('#fnWider');
+    await waitFor('document.querySelectorAll("#fnTries button").length === 3', 'wider is one more try', 15000);
+    await made('a third try');
+    await click('#fnAgainThree');
+    await waitFor('document.querySelectorAll("#fnTries button").length === 6', 'three more at once', 20000);
+    await made('six tries');
+    await waitFor('[...document.querySelectorAll("#fnTries canvas")].every(c => c.dataset.key)', 'each is shown as it looks in the picture');
+    // Its paint can be changed: it comes back on the picture as it was, and the new one is one more try.
+    await click('#fnRepaint');
+    await waitFor('document.querySelector("#fnGo").textContent === "Try again" && document.querySelector("#fnKinds").hidden', 'the paint is back');
+    await sleep(150);
+    assert(near(await shown(.5, .5), plain), 'on the picture as it was before');
+    await click('#fnClear');
+    await waitFor('!document.querySelector("#fnTried").hidden', 'and away again');
+    await js('document.querySelector("#fnTries button").click()');
+    await waitFor('document.querySelector("#fnTries button").getAttribute("aria-pressed") === "true"', 'the first one is picked again');
+    await click('#fnSteps [data-at="0"]');
+    await sleep(200);
+    assert(near(await shown(.5, .5), plain), 'a look at the original');
+    eq((await work()).at, 1, 'undoes nothing');
+    await click('#fnSteps [data-at="0"]');
+    await click('#fnUndo');
+    await waitFor('document.querySelector("#fnKeep").disabled', 'undone: nothing to keep');
+    await sleep(200);
+    assert(near(await shown(.5, .5), plain), 'and the picture is as it was');
+    await click('#fnRedo');
+    await waitFor('!document.querySelector("#fnKeep").disabled', 'redone');
+    // A reload in the middle of one: what was painted and what is being made are still there.
+    await click('#fnKinds [data-kind="replace"]');
+    await paint(.15, .2, .2, .2);
+    await click('#fnGo');
+    await toasted('Say what should be there');
+    await type('#fnWords', 'SLOWRENDER a small lamp');
+    await sleep(900);
+    await reloadPage();
+    await waitFor('document.querySelector("#fnWords").value.includes("a small lamp") && !document.querySelector("#fnUndo").disabled', 'the paint and the words are still here after a reload');
+    eq(await js('location.hash'), address, 'at the same address');
+    await click('#fnGo');
+    await waitFor('document.querySelector("#fnJobWhat").textContent === "Replacing…"', 'being made');
+    await reloadPage();
+    await waitFor('!document.querySelector("#fnJob").hidden', 'still being made after a reload');
+    await made('the lamp is in');
+    assert(red(await shown(.17, .2)) && red(await shown(.5, .5)), 'both repairs show');
+    eq(await js('[...document.querySelectorAll("#fnSteps button")].map(b => b.textContent).join(" | ")'), 'Look at the original | 1. Fix: hand | 2. Replace: SLOWRENDER a small lamp', 'what was done is listed');
+    // Another window goes back a step: this one says so, and shows it.
+    const now = await work();
+    await fetch(`${APP}/api/finish/${now.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: now.revision, at: 1 }) });
+    await click('#fnUndo');
+    await toasted('changed in another window');
+    await waitFor('document.querySelector("#fnSteps button[aria-pressed=true]").textContent.startsWith("1.")', 'it shows the other window’s work');
+    // Larger: the files it needs, then the exact size.
+    Object.assign(comfy.finishing, { enlarger: true, files: false });
+    try {
+      await reloadPage();
+      await waitFor('!document.querySelector("#fnGet").hidden', 'it needs two files');
+      assert((await text('#fnLargeSay')).includes('two free model files'), await text('#fnLargeSay'));
+      comfy.finishing.files = true;
+      await reloadPage();
+      await waitFor('document.querySelectorAll("#fnSizes button").length === 2', 'two sizes');
+      await click('#fnSizes button');
+      await toasted('The larger picture is ready', 15000);
+      assert((await text('#fnLargeNow')).includes('1280 × 960'), await text('#fnLargeNow'));
+      await shot('finish-larger');
+    } finally { Object.assign(comfy.finishing, { enlarger: false, files: true }); }
+    await click('#fnKeep');
+    await toasted('Saved to your Library');
+    await waitFor('document.querySelector("#fnKeep").disabled && document.querySelector("#fnKept").textContent === "In your Library"', 'a second click can’t make another');
+    const entry = JSON.parse(await fs.readFile(file, 'utf8')).find(e => e.id === 'fin-entry'), renders = entry.variations[0].renders;
+    eq(renders.length, 2, 'two pictures now');
+    eq(renders[1].size, '1280×960', 'the new one is the large one');
+    assert((await fs.readFile(path.join(dataDir, 'renders', `${id}.png`))).equals(png), 'the original file is exactly as it was');
+    await js('document.querySelector("#toast button").click()');
+    await waitFor('!document.querySelector("#lightbox").hidden', 'Show it opens the viewer');
+    assert((await text('#lbInfo .lb-facts')).includes('1 repair, made larger'), await text('#lbInfo .lb-facts'));
+    await press('Escape');
+    // Gone for good with its picture.
+    await fetch(`${APP}/api/history/fin-entry`, { method: 'DELETE' });
+    assert((await fs.readdir(path.join(dataDir, 'finish'))).length > 5, 'in Recently deleted the work waits with its picture');
+    await emptyDeleted();
+    eq((await fs.readdir(path.join(dataDir, 'finish'))).length, 0, 'the tries go with the picture');
+    await reloadPage();
+    await waitFor('!document.querySelector("#fnStart").hidden', 'the page starts over');
+    await click('.tabs button[data-view="create"]');
+  });
+
+  await test('finish a picture: a model that edits pictures takes things out, whole, and needs no knob', async () => {
+    const flow = { id: 'fin-edit', name: 'Edits: image to image' }, file = path.join(dataDir, 'history.json'), id = 'fin-0003', before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
+    await fs.writeFile(path.join(dataDir, 'workflows', 'fin-edit.json'), JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'qwen-image-edit', 'image-edit.json'), 'utf8')), ...flow }));
+    await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), makePng(640, 480));
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-3', createdAt: '2027-01-02T10:00:00.000Z', theme: 'a lamp on a table', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990003, versions: [{ text: 'A lamp.', createdAt: '2027-01-02T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'A lamp.', createdAt: '2027-01-02T10:00:00.000Z', rating: 0, workflowId: 'fin-flow', files: [{ file: `${id}.png`, kind: 'image', name: 'lamp.png' }] }] }] }, ...before]));
+    comfy.finishing.edits = true;
+    try {
+      await js('history.replaceState(null, "", "#create")');
+      await reloadPage();
+      await click('.tabs button[data-view="finish"]');
+      await waitFor(`document.querySelector('#fnNewest [data-render="${id}"]')`, 'the picture to pick');
+      await click(`#fnNewest [data-render="${id}"]`);
+      await waitFor('document.querySelector("#fnFlow").value === "fin-edit"', 'the model that edits pictures is picked by itself');
+      assert(await js('document.querySelector("#fnWhy").hidden && document.querySelector("#fnChange").hidden && !document.querySelector("#fnWith").open'), 'nothing to explain, and no “How much may change?”');
+      await click('#fnKinds [data-kind="remove"]');
+      const spot = await js('(() => { const r = document.querySelector("#fnScreen").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
+      for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...spot, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+      await click('#fnGo');
+      await waitFor('document.querySelector("#fnJob").hidden && !document.querySelector("#fnTried").hidden && !document.querySelector("#fnAgain").disabled', 'taken out', 15000);
+      const sent = comfy.prompts.at(-1).prompt, of = type => Object.values(sent).filter(n => n.class_type === type);
+      assert(of('LoadImage').length === 1 && !of('SetLatentNoiseMask').length && of('TextEncodeQwenImageEditPlus').some(n => n.inputs.prompt.startsWith('Erase the solid')), 'it gets one picture, and is told what to do');
+      assert(await js('document.querySelector("#fnMore").hidden'), 'no “Change more”');
+      const made = (await (await fetch(`${APP}/api/finish/${(await js('location.hash')).split('/')[1]}`)).json()).steps[0].tries[0];
+      assert(made.mask, 'it knows how far past the paint the change goes');
+      // Change the paint, undo it, undo the repair: redo brings back first the repair, then the paint.
+      await click('#fnRepaint');
+      await waitFor('document.querySelector("#fnToolHead").textContent === "Change the paint"', 'its paint is back');
+      await click('#fnUndo'); await sleep(250); await click('#fnUndo');
+      await waitFor('!document.querySelector("#fnRedo").disabled && document.querySelector("#fnTried").hidden', 'undone');
+      await click('#fnRedo');
+      await waitFor('!document.querySelector("#fnTried").hidden', 'the repair is back');
+      await click('#fnRedo');
+      await waitFor('document.querySelector("#fnToolHead").textContent === "Change the paint"', 'then its paint');
+      await click('#fnUndo');
+      await waitFor('!document.querySelector("#fnTried").hidden', 'and off again');
+      await click('#fnKeep');
+      await toasted('Saved to your Library');
+      // A picture you brought in from ComfyUI's own folder: deleting its card for good leaves that file alone.
+      const out = path.join(dataDir, 'pretend-comfy-output'), mine = path.join(out, 'mine.png'), was = (await (await fetch(`${APP}/api/settings`)).json()).comfyOutputDir, set = comfyOutputDir => fetch(`${APP}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comfyOutputDir }) });
+      await fs.mkdir(out, { recursive: true });
+      await fs.writeFile(mine, makePng(321, 123));
+      await set(out);
+      try {
+        const { entry } = await (await fetch(`${APP}/api/finish/picture?name=mine.png&width=321&height=123`, { method: 'POST', headers: { Origin: APP }, body: await fs.readFile(mine) })).json();
+        await fetch(`${APP}/api/history/${entry.id}`, { method: 'DELETE' });
+        await emptyDeleted();
+        assert(!(await (await fetch(`${APP}/api/history`)).json()).some(e => e.id === entry.id) && await fileExists(mine), 'the card is gone, your file is still there');
+      } finally { await set(was || ''); await fs.rm(out, { recursive: true, force: true }); }
+    } finally {
+      comfy.finishing.edits = false;
+      await fs.rm(path.join(dataDir, 'workflows', 'fin-edit.json'), { force: true });
+      await fetch(`${APP}/api/history/fin-entry-3`, { method: 'DELETE' });
+      await emptyDeleted();
+    }
+  });
+
+  await test('finish a picture: fits a phone, a tablet and the dark theme; what can’t be drawn says why', async () => {
+    const file = path.join(dataDir, 'history.json'), id = 'fin-0002', before = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '[]'));
+    await fs.writeFile(path.join(dataDir, 'renders', `${id}.png`), makePng(480, 640));
+    await fs.writeFile(file, JSON.stringify([{ id: 'fin-entry-2', createdAt: '2027-01-01T10:00:00.000Z', theme: 'a tall picture', modelId: 'z-image-turbo', manual: true, variations: [{ id: 990002, versions: [{ text: 'Tall.', createdAt: '2027-01-01T10:00:00.000Z' }], renders: [{ id, versionIndex: 0, text: 'Tall.', workflowId: 'gone', size: '480×640', createdAt: '2027-01-01T10:00:00.000Z', files: [{ file: `${id}.png`, kind: 'image', name: 'tall.png' }] }] }] }, ...before]));
+    const edits = path.join(dataDir, 'workflows', 'fin-edit.json');
+    const qwen = JSON.parse(await fs.readFile(path.join(ROOT, 'workflows', 'qwen-image-edit', 'image-edit.json'), 'utf8'));
+    await fs.writeFile(edits, JSON.stringify({ ...qwen, id: 'fin-edit', models: qwen.models.map(m => ({ ...m, url: `http://127.0.0.1:${COMFY_PORT}/hf/${m.name}` })) }));
+    await fetch(`${APP}/api/models/files`); // (asks ComfyUI afresh what it has)
+    await js('history.replaceState(null, "", "#create")');
+    await reloadPage();
+    await click('.tabs button[data-view="finish"]');
+    await waitFor(`document.querySelector('#fnNewest [data-render="${id}"]')`, 'the newest pictures to pick from');
+    await click(`#fnNewest [data-render="${id}"]`);
+    await waitFor('!document.querySelector("#fnWork").hidden && !document.querySelector("#fnWhy").hidden', 'open, and it says another workflow draws');
+    assert(/far better with Qwen Image Edit, a free model \(\d+\.\d GB, once\)\.$/.test(await text('#fnWhy')) && await js('document.querySelector("#fnFlow").options.length > 0'), await text('#fnWhy'));
+    await click('#fnKinds [data-kind="remove"]');
+    await waitFor('document.querySelector("#fnWhy").textContent.startsWith("Taking things out needs")', 'Remove isn’t for models that only make pictures from words');
+    assert(await js('document.querySelector("#fnWith").hidden'), 'so none of them is offered for it');
+    // One click gets the model, with what is still to come on screen; then it draws, without a reload.
+    const many = comfy.prompts.length, got = '[...document.querySelector("#fnGettingDraws").querySelectorAll("p")].map(p => p.textContent).join()';
+    assert(await js('!document.querySelector("#fnGetDraws").hidden && document.querySelector("#fnFlows").hidden'), 'the download is right there');
+    await js(`(() => { const real = window.realFetch ||= window.fetch, jobs = []; window.fakeShare = 0.5; window.fetch = async (url, o) => {
+      if (url !== '/api/comfy/downloads') return real(url, o);
+      if (o?.method === 'POST') { const { name, folder } = JSON.parse(o.body); jobs.push({ id: name, file: name.split('/').pop(), name, folder }); return new Response(JSON.stringify(jobs.at(-1))); }
+      return new Response(JSON.stringify(jobs.map(j => ({ ...j, state: window.fakeShare === 1 ? 'done' : 'running', received: 1e9 * window.fakeShare }))));
+    }; })()`);
+    try {
+      await click('#fnGetDraws');
+      await waitFor(`${got}.includes(' GB. You can go on')`, 'how far it is');
+      assert(await js('document.querySelector("#fnGetDraws").hidden && document.querySelector("#fnGetDrawsBar").value > 0'), 'a bar instead of the button');
+      comfy.finishing.edits = true;
+      await js('window.fakeShare = 1');
+      await toasted('Qwen Image Edit draws your repairs now');
+      await waitFor('document.querySelector("#fnWhy").hidden && document.querySelector("#fnGettingDraws").hidden && !document.querySelector("#fnWith").hidden', 'it draws from now on');
+    } finally { comfy.finishing.edits = false; await js('window.fetch = window.realFetch'); }
+    eq(comfy.prompts.length, many, 'nothing was made');
+    await fs.rm(edits, { force: true });
+    await js('location.reload()');
+    await waitFor('document.readyState === "complete" && document.querySelector("#view-finish.active") && !document.querySelector("#fnWork").hidden && !document.querySelector("#fnWhy").hidden', 'without that workflow');
+    assert((await text('#fnWhy')).endsWith('Add it on Models & workflows.') && await js('!document.querySelector("#fnFlows").hidden && document.querySelector("#fnGetDraws").hidden'), await text('#fnWhy'));
+    // What you typed stays with what you typed it for.
+    await click('#fnKinds [data-kind="replace"]');
+    await type('#fnWords', 'a candle');
+    await click('#fnKinds [data-kind="remove"]');
+    eq(await js('document.querySelector("#fnWords").value'), '', 'Remove doesn’t get the words of Replace');
+    await click('#fnKinds [data-kind="replace"]');
+    eq(await js('document.querySelector("#fnWords").value'), 'a candle', 'Replace still has them');
+    await click('#fnKinds [data-kind="fix"]');
+    for (const [w, h, mobile] of [[390, 844, true], [820, 1180, true], [1280, 800, false]]) {
+      await viewport(w, h, mobile);
+      await sleep(350);
+      assert(await js('document.documentElement.scrollWidth - innerWidth') <= 1, `${w}px scrolls sideways`);
+      const box = await js('(() => { const r = document.querySelector("#fnScreen").getBoundingClientRect(); return [r.width, r.height]; })()');
+      assert(box[0] > 300 && box[1] > 230, `the picture has room at ${w}px: ${box}`);
+      await shot(`finish-${w}`);
+    }
+    await viewport(1440, 900);
+    await js(`(() => { const s = document.querySelector('#fnScreen'), r = s.getBoundingClientRect(); for (const [type, dx] of [['pointerdown', 0], ['pointermove', 20], ['pointerup', 20]]) s.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 })); })()`).catch(() => {});
+    if (await js('document.querySelector("#fnUndo").disabled')) { const at = await js('(() => { const r = document.querySelector("#fnScreen").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()'); for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }); }
+    await type('#fnWords', 'COMFYFAIL');
+    await click('#fnGo');
+    await waitFor('document.querySelector("#fnJobWhat").textContent === "That didn’t work"', 'it says it failed', 15000);
+    assert((await text('#fnJobSay')).includes('exploded') && await js('!document.querySelector("#fnRetry").hidden'), await text('#fnJobSay'));
+    await click('#fnStop');
+    await waitFor('document.querySelector("#fnJob").hidden && document.querySelector("#fnWords").value === "COMFYFAIL" && !document.querySelector("#fnUndo").disabled', 'closed: the paint and the words are back, to do it differently');
+    // Paint from another window is never written over without asking.
+    const at = (await js('location.hash')).split('/')[1], post = draft => fetch(`${APP}/api/finish/${at}/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ over: true, draft }) });
+    await post({ kind: 'fix', change: 'more', words: 'from another window', strokes: [] });
+    await type('#fnWords', 'from this one');
+    await waitFor('!document.querySelector("#fnMine").hidden && document.querySelector("#fnKept").textContent.includes("Another window")', 'it says so');
+    eq((await (await fetch(`${APP}/api/finish/${at}`)).json()).draft.words, 'from another window', 'and leaves it');
+    await click('#fnMine');
+    await waitFor('document.querySelector("#fnMine").hidden', 'this one’s is saved when you say so');
+    eq((await (await fetch(`${APP}/api/finish/${at}`)).json()).draft.words, 'from this one', 'now it is');
+    // A picture from the computer.
+    await click('#fnOther');
+    await waitFor('!document.querySelector("#fnStart").hidden', 'the start');
+    const own = path.join(dataDir, 'my_holiday-photo.png');
+    await fs.writeFile(own, makePng(300, 200));
+    await setFiles('#view-finish > input[type=file]', [own]);
+    await waitFor('!document.querySelector("#fnWork").hidden && document.querySelector("#fnSay").hidden', 'opened');
+    const mine = JSON.parse(await fs.readFile(file, 'utf8')).find(e => e.brought);
+    eq(`${mine.theme}, ${mine.variations[0].renders[0].size}`, 'my holiday photo, 300×200', 'it has a card in the Library');
+    // One that can't be read leaves the open picture where it is.
+    const open = await js('location.hash');
+    await fs.writeFile(own, 'not a picture');
+    await setFiles('#view-finish > input[type=file]', [own]);
+    await waitFor('document.querySelector("#toast").textContent.includes("can’t be read as a picture")', 'it says so');
+    assert(await js(`!document.querySelector("#fnWork").hidden && location.hash === ${JSON.stringify(open)}`), 'the open one stays');
+    await fs.rm(own);
+    await fetch(`${APP}/api/history/${mine.id}`, { method: 'DELETE' });
+    await fetch(`${APP}/api/history/fin-entry-2`, { method: 'DELETE' });
+    await emptyDeleted();
+    await fetch(`${APP}/api/workflows/fin-flow`, { method: 'DELETE' });
+    await reloadPage();
+    await click('.tabs button[data-view="create"]');
   });
 
   await test('video editor: choose clips, reorder, trim, preview and save without changing originals', async () => {

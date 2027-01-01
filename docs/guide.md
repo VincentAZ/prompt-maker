@@ -34,6 +34,7 @@ The full manual for [Prompt Maker](../README.md): every page, setting and trick.
 - **✍️ Your own prompt (off by default).** Already have the prompt? Switch on **Use my own prompt, word for word** under **Your idea → Prompt options**: what you type or paste is sent to the model exactly as it is, with your image and your workflow. No Brain is asked, so LM Studio can even be off.
 - **📜 Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and, when it keeps how it was made, **📜 Recipe inside** puts it all back in one click: its prompt word for word, the model and workflow, its LoRAs at their strengths, the seed, size and length ([more](#make-it-again-from-a-picture-or-video)).
 - **🧾 Same person, every render (Krea 2 Character, MiniMax H3 Reference).** Drop in a picture of someone and they stay themselves in brand-new pictures and clips: the Brain writes their **character sheet** once (face, eyes, hair, skin, build, marks), you can fix any line, and every take carries all of it. **🪪 Turnaround** renders them from every side and makes that the picture to follow. No denoise: the picture is the person, not a picture to repaint ([more](#same-person-every-render)).
+- **✨ Finish a picture.** Paint over a hand, a face or anything else and have just that spot drawn again, taken out or replaced; then make the picture 2 or 4 times larger. Your original stays as it is ([how](#finish-a-picture)).
 - **🎙 Voices, sound effects and music.** Describe a voice once ("a woman in her late twenties, warm light alto, soft Midwestern lilt"), hear it, and keep it by name: every line you write can then be said in it, on this computer, for free. Connect your own ElevenLabs account and you also get its studio voices, any sound effect you can describe, and music. Make a few takes, listen, and star the best. In a video on MiniMax H3 the person in your picture says the line, lips in time. See [Voices](#voices).
 - **🕺 Character animation (Wan Animate 2).** Give it a character image and a motion video: your character performs the video's moves, in a setting and from a camera angle you describe. The Brain watches the video (a sheet of its frames) to name the motion, and ComfyUI's own Wan Animate 2 templates are one click away, set up for you. A model file your ComfyUI lacks is one **⬇ Download** away, and a video's black bars one **✂️ Crop** away.
 - **Spell check where you write.** Your idea, the prompts in the takes, the Tweak it… boxes, the character sheet, looks, voice descriptions, the assistant's message box and the Brain's instructions underline misspelled words; right-click one for suggestions. It uses your browser's own spell check, so it works offline and follows the browser's language (if nothing is underlined, turn spell check on in the browser's settings).
@@ -176,15 +177,15 @@ On **Windows**, the installer does all of this as it installs (see [Installation
 
 ## Quick start
 
-1. **Pick a brain.** Use the **Brain** menu at the top right: models marked 👁 can see images, and "loaded" means it's ready right now.
+1. **Pick a brain.** Use the **Brain** menu at the top right: those marked **👁 Sees pictures** can look at the picture you add, **🙈 Words only** can't, and "loaded" means it's ready right now.
 2. **Choose what to make**, for example **Make a picture**. The task picks a suitable model; **Target model** lets you choose another.
-3. **Describe the shot.** Type a theme, or hit **🎲 Surprise me**. With a picture in your inputs, Surprise me has the Brain look at it first, and at the look you picked, and suggests an idea that fits them: what happens from that first frame when you animate it, a new scene for the person you keep, an idea that grows out of a reference. Words you typed (*playful woman*) stay in and the idea is built around them; each click gives a different one. While it looks, the button turns into **■ Stop** and the step's title line says *Looking at your picture…*; a click on Stop stops it. It needs a Brain that sees images (👁); without a picture, or with a text-only Brain, the idea comes from a list as before (what happens, when you animate). **✕ Clear** empties the box in one click (**↶ Undo** brings it back, after a surprise too).
+3. **Describe the shot.** Type a theme, or hit **🎲 Surprise me**. With a picture in your inputs, Surprise me has the Brain look at it first, and at the look you picked, and suggests an idea that fits them: what happens from that first frame when you animate it, a new scene for the person you keep, an idea that grows out of a reference. Words you typed (*playful woman*) stay in and the idea is built around them; each click gives a different one. While it looks, the button turns into **■ Stop** and the step's title line says *Looking at your picture…*; a click on Stop stops it. It needs a Brain marked **👁 Sees pictures**; without a picture, or with a text-only Brain, the idea comes from a list as before (what happens, when you animate). **✕ Clear** empties the box in one click (**↶ Undo** brings it back, after a surprise too).
 4. Click **Write prompt**, or turn off **Review prompt first** to **Make image** or **Make video** with your configured workflow. `Ctrl+Enter` runs the same action. Existing auto-render preferences are preserved.
 5. **Copy** the prompt, or tweak it: type *"make it night time"* in the box under the take and press Enter.
 
 ## Using Prompt Maker
 
-The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices & sound**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
+The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **3D scene**, **Finish a picture**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices & sound**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
 
 ### Create
 
@@ -483,6 +484,51 @@ Choose **🕘 Earlier versions** in **Sketch**, **Pose**, **3D scene** or the **
 
 After a reload, **Undo** still has the last 60 steps of the pages you worked on most recently.
 
+### Finish a picture
+
+<img src="screenshots/finish.png" alt="Finish a picture: the picture with a spot painted over, and beside it Fix, Remove and Replace, and Make it larger" width="900">
+
+The picture is nearly right, but a hand has six fingers, a stranger walks through the back, or it is too small to print. Here you mend that one spot and leave the rest alone. **Your original is never changed:** what you save is a new picture beside it.
+
+**Open a picture.** In the **Library**, open it and choose **✨ Fix or enlarge**. Or go to **Finish a picture** in the sidebar and pick one there. **Open one from your computer…** takes any PNG, JPEG or WebP (you can also drop it on the page, or paste it); it gets a card in your Library too.
+
+**Mend a spot**
+
+1. Choose what to do. **Fix** draws the same thing better, for a hand, a face or eyes. **Remove** takes something out and fills the spot with what is around it. **Replace** puts something else there.
+2. **Paint over the part you want to change.** The slider sets the brush, **Erase** rubs paint away. Paint a little over the edge, and for **Remove** paint over the shadow too. Scroll to zoom in.
+3. For **Fix**, say what it is: tap **Hand**, **Face** or another one, or type it ("a hand holding a cup"). It helps a lot.
+4. Choose **Fix it**, or **3 tries** to get three to pick from.
+
+The rest of your picture stays exactly as it is, and the edge of the repair is blended in. Only when the new thing sticks out of your paint a little, like the tail of a bird, that bit goes in too, so nothing is cut off.
+
+Now and then the model makes a completely different picture around your spot. Prompt Maker notices, throws it away and draws it again (up to three times).
+
+**Not right yet?** All tries stay beside each other, each as it looks in the picture. Click one to use it.
+
+- **Try again** makes another one, with the same paint and words as the try you picked. You can change the words first.
+- **Try a wider spot** does it over a slightly larger spot. Good when a bit of the old thing still shows beside your paint, or when something odd appears right there.
+- **Change the paint** puts your paint back, so you can add to it or rub some out.
+- **See it at 100%** shows the spot at its real size. **Before** shows it as it was before this repair; hold it (or the `\` key) for a quick look.
+
+Then paint over the next spot. **Undo** goes back one repair at a time, **What you did** jumps to any of them, and **Look at the original** only shows it. Repairs you undid go for good once a new one has worked.
+
+**Make it larger.** Do this last, after your repairs. It adds fine detail and gives you 2 or 4 times the size; each button says what that is good for and how large it prints sharply. The first time it needs two free model files (about 4 GB, [SeedVR2](https://huggingface.co/Comfy-Org/SeedVR2), Apache 2.0), which **⬇ Get them** downloads. **Back to its own size** takes the larger one away again without losing it. It needs a recent ComfyUI.
+
+**Save to Library** puts the finished picture beside the original, in the same folder. Open either one here later to go on. Everything is saved while you work, also when you close the window in the middle of a repair: unfinished work waits under **Go on with** for 30 days. Tries you didn't pick go 30 days after you saved the picture.
+
+**Who draws it.** A model that edits pictures: it sees your whole scene, so light, colours and style fit, in a photo as well as in a drawing. **Qwen Image Edit** did best in our tests and is used first (a repair takes a few seconds on a fast graphics card), then **FLUX 3 Klein Base Edit**. Both are free. If you have neither, **⬇ Get it** on this page fetches Qwen Image Edit (about 31 GB, once), and you can go on with other things meanwhile. Pick another one under **More options**.
+
+Without one of them, **Fix** and **Replace** are drawn by the workflow that made the picture or another one of yours. That works less well, and you then also choose how much a **Fix** may change (**Change more** tries again with more freedom). **Remove** always needs a model that edits pictures. Repairs are made on your own computer, by ComfyUI, and wait their turn like any render.
+
+**Good to know**
+
+- One thing at a time works best: one hand, not both hands and the sleeve. A very large spot comes back less sharp.
+- For a small face far away, paint the whole head.
+- A repaired face can look like somebody else. Paint only the eye or the mouth when the rest is right, and compare with **Before**.
+- Taking a thing out leaves its shadow and its reflection, unless you paint over them too. When an odd shape stands there instead, **Try again** nearly always clears it.
+- A picture with see-through parts keeps them, also when you make it larger. Where something new is drawn over such a part, that shows.
+- Keys: `[` and `]` change the brush, `P` paints, `E` erases, `0` fits the picture, `1` shows it at 100%, and holding the space bar slides it.
+
 ### Change the pose, sketch or scene of a finished picture
 
 <img src="screenshots/change-pose.png" alt="Pose, opened from a finished picture: a small copy of that picture, Back to the picture, and Make the new picture" width="900">
@@ -581,7 +627,7 @@ Two models keep the person in your picture instead of repainting the picture: **
 - **Into your picture** (Krea 2 Character) takes two photos. Add the background first and the person second. Use **Your idea** to say where the person stands or what they do. With an empty idea, the app chooses a pose in the supplied place.
 - **🪞 Recreate** (single-picture Krea 2 Character workflow): under your picture, pick **New scene** (the person, somewhere new: the default) or **Recreate** (this same picture again, with the person kept: their pose, clothes, place, camera and light come from the picture). Drop a photo of someone, pick Recreate and press Generate, with no words needed; anything you write in Your idea is a change to make (*in a red dress*, *at night*).
 
-- **🧾 Character sheet.** Pick one of the two models and add a picture in Add an image: a **Character sheet** box appears under it. When you create, your Brain (one that sees images 👁) looks at the picture and writes the person's traits, one per line: age, face, eyes, eyebrows, nose, lips, skin, hair, facial hair, build, height and marks (freckles, moles, tattoos). Then every take carries **all** of them, in the sheet's words; a trait the Brain leaves out is added back by the app. It's saved with the prompt in Saved prompts.
+- **🧾 Character sheet.** Pick one of the two models and add a picture in Add an image: a **Character sheet** box appears under it. When you create, your Brain (one marked **👁 Sees pictures**) looks at the picture and writes the person's traits, one per line: age, face, eyes, eyebrows, nose, lips, skin, hair, facial hair, build, height and marks (freckles, moles, tattoos). Then every take carries **all** of them, in the sheet's words; a trait the Brain leaves out is added back by the app. It's saved with the prompt in Saved prompts.
   - **Fix a line** by typing in the box (the Brain got the eye color wrong, say): the next prompt uses your sheet as it is.
   - **↻** writes a fresh one from the picture next time you create. A new picture starts a new sheet.
 - **🪪 Turnaround** (Krea 2 Character): one click renders the person on a plain background from the front, three-quarter, side and back, with a close-up of the face, and when it's done it becomes your picture in Add an image (the sheet stays). From then on every render reproduces them from all sides, and a full-body turnaround also lets the sheet name their build and height. It uses the workflow that comes with the model (or yours) in Fine-tune → Rendering.
@@ -769,6 +815,7 @@ Prompt Maker is great on its own. If you run [ComfyUI](https://github.com/comfya
 | **Krea 2 RAW** | Text to image: Krea 2 RAW with Krea's turbo LoRA, 12 steps, about 1.5 megapixels. |
 | **Krea 2 RAW Edit** | Image to image: the same, starting from your picture. |
 | **Z-Image Turbo** | Text to image: ComfyUI's Z-Image Turbo template, 8 steps, no guidance. |
+| **Z-Image** | Text to image: ComfyUI's Z-Image template at 30 steps and CFG 4 (the makers advise 28 to 50 steps and CFG 3 to 5), with an empty negative prompt. It shares its text encoder and VAE with Turbo, so only the model itself (12.3 GB) is extra. On an RTX PRO 6000 a one-megapixel picture takes about 11 seconds (Turbo: 2), one of four megapixels 73. |
 | **Qwen Image Edit** | ComfyUI's Qwen Image Edit 2509 template with its Lightning LoRA, 4 steps; the result keeps your picture's size. Two more optional slots take pictures to bring into it (a product, a person, a style). |
 | **Krea 2 Character** | Krea 2 Turbo with the Krea 2 Identity Edit LoRA v1.2, 10 steps ([more](#same-person-every-render)). Needs the comfyui-krea2edit nodes (one click: **⬇ Install comfyui-krea2edit**). A second one, **Krea 2 Character: into your picture**, takes two pictures: the **Place** (the picture the person goes into: its setting, light and framing stay) and the **Person**. |
 | **LTX 2.3** | ComfyUI's LTX 2.3 image-to-video template: two passes with the distilled LoRA and a 2× upscale, with sound. Its own prompt writer is taken out, so your prompt is used as written. |
@@ -840,7 +887,7 @@ Under your batches, the **Batches** page has three tests that come with the app.
   - **My exact words** sends what you typed as it is, with no Brain.
   - **A Brain: a new prompt for each model.** The Brain writes your idea again for every model, the way that model likes it. Tick **one** Brain, or **several** to have each of them write for every model: 3 models and 2 Brains make 6 prompts, and the main button says **Test 3 models × 2 Brains**.
   - **A Brain: one prompt, used on every model.** The Brain writes **once**, for the first model, and all the others get that same prompt, word for word. So the only thing that differs is the model. The card says which model it is written for: the one on **Create** when it takes part in the test, else the first in the list. With several Brains ticked, each writes one prompt and every model gets each of them. In **Saved prompts** the prompt keeps the name of the Brain that wrote it, with *the same prompt as for …*. If the first prompt can't be written, the others have nothing to use and the test says so; if only its render fails, the others still go on.
-  - With a Brain writing, everything runs on one seed, the results of a model come one after another, and **Takes** and **Renders per take** count as in the Brain test. **With a picture on Create, every model you ticked still runs.** A Brain that can't see pictures writes from **Your idea** alone, and the card and the line above the main button say so; a workflow that works with a picture still gets it. To have the picture used for the words too, tick a Brain that sees images. Only when **Your idea** is empty is such a Brain left out: it has nothing to write from. Switch **✍️ Use my own prompt** off first: with it on, the test says so and doesn't start.
+  - With a Brain writing, everything runs on one seed, the results of a model come one after another, and **Takes** and **Renders per take** count as in the Brain test. **With a picture on Create, every model you ticked still runs.** A Brain that can't see pictures writes from **Your idea** alone, and the card and the line above the main button say so; a workflow that works with a picture still gets it. To have the picture used for the words too, tick a Brain marked **👁 Sees pictures**, or click the button on the note, which does it for this test. Only when **Your idea** is empty is such a Brain left out: it has nothing to write from. Switch **✍️ Use my own prompt** off first: with it on, the test says so and doesn't start.
 - **🎨 Every image model** (every video model, when Create is on one). With **My exact words**, what you typed in **Your idea** goes to each model word for word, with no Brain. You don't need **✍️ Use my own prompt, word for word** for this: the test sends your exact words whether it's on or off. **Choose models and workflows** lists every model with a workflow. A model with several (Dirty-Moss has one for each version, full and 8-bit) lists them under its name: tick the ones to compare, and each renders your prompt. It starts with the workflow picked on Create; the tick on the model itself takes all of its workflows or leaves the model out. Everything renders in the shape on Create and the size nearest the one on Create that it offers. **Takes** is how many each workflow makes (with ✍️ on, **Renders**). The card lists the models it runs on and the ones left out, with why: no workflow yet, a workflow that still needs files, a picture the model needs and you didn't add, or a model that only uses its own prompt.
 - **☑ The models you choose.** The same test, for the models you tick on the card, with their workflows to tick under them. The ticks are kept, apart from those of the other test.
 
@@ -1175,7 +1222,7 @@ On the computer running Prompt Maker, every **⬇ Download** (renders, sketches,
 
 ## Target models
 
-Twenty models come with ready-made playbooks, researched from their official prompting guides (September to December 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
+Twenty-one models come with ready-made playbooks, researched from their official prompting guides (September to December 2026). More are on the way, and you can [add your own](#adding-or-updating-a-model) any time:
 
 | Model | Type | Prompt style |
 |---|---|---|
@@ -1183,6 +1230,7 @@ Twenty models come with ready-made playbooks, researched from their official pro
 | **Krea 2 RAW Edit** | Image (image-to-image) | Krea 2 RAW changing a picture you give it: the caption describes the picture as it is, then states the one change you want and what stays. Its workflow (12 steps with Krea's turbo LoRA) comes with the app. Add an image's **🎚️ How much to change your picture** slider sets how far it goes ([Denoise](#denoise-image-to-image)). |
 | **Krea 2 Character** | Image (same person) | Krea 2 with the Identity Edit LoRA: an instruction (*"Create a photo of this woman…"*), every trait of the [character sheet](#same-person-every-render), the new clothes, pose, camera and light, then "Preserve the exact facial identity and body". Its workflow comes with the app. |
 | **Z-Image Turbo** | Image | Tongyi-MAI's fast 6B model, 8 steps: one caption paragraph with the medium first, skin texture for realism, and the exact words of any sign or label in quotes, which it renders correctly in English and Chinese. |
+| **Z-Image** | Image | The full model Turbo was made from, written for the same way. It is slower, and its pictures differ much more from one render to the next: other faces, other layouts, other light. Use it to explore an idea, and Turbo to try one quickly. |
 | **Qwen Image Edit** | Image (editing) | Qwen-Image-Edit-2509: one short instruction, not a caption: the change, then what must stay ("keep her face and the background"). The person, the product and the layout stay as they are; edited text keeps its font. Its workflow (4 steps with the Lightning LoRA) comes with the app. |
 | **LTX 2.3** | Video + audio (from a picture) | One chronological paragraph: shot, subject, action beats, explicit camera, and ambience, sound effects and dialogue woven in. |
 | **LTX 2.3: video from words** | Video + audio (from words) | The same prompt style, for a clip that starts from your words alone: Add an image takes no picture. Under **Make a video** in What would you like to make?. |
@@ -1266,7 +1314,7 @@ Each model is a single `.json` file (built-ins in `playbooks/<id>.json`, yours i
 
 The **Brain** is the AI model in LM Studio that writes your prompts. Pick it from the **Brain** menu at the top right. Type a few letters to narrow the list (words in any order: `qwen 27` finds *Qwen3.8 27B…*), use ↑ ↓ and Enter, and sort it by **Recommended** (suggestions first), use, name, **Size** (the file on your computer, biggest first; cloud Brains go last) or your star rating. The button beside the sort menu reverses the order: newest / oldest, A–Z / Z–A, biggest / smallest, or highest / lowest rating. Search and filters combine with the chosen order. The picker keeps your search when you close and reopen it. Provider and capability badges keep those details out of the Brain's name, and the selected row has a clear check. Each Brain has four faces on its row: click one to rate that Brain right there, without picking it, handy when you compare Brains on the same idea: 😞 Poor, 😐 OK, 🙂 Good, 🤩 Wow. Poor is a rating of its own, so a Brain you tried and didn't like stays apart from the ones you haven't rated yet. Click the same face again to take the rating off. The row stays put; the list reorders the next time the menu opens. (Renders are rated with stars; Brains with faces.)
 
-- **👁 vision** models can see images. Text-only models still work for themes, and the app tells you if you try to use an image with one. With no Brain that can see, the **Brains** page offers **⬇ Get a Brain that can see** (Qwen3-VL, through LM Studio's own downloader; see [Setting up LM Studio](#setting-up-lm-studio-and-a-brain-that-can-see)).
+- **👁 Sees pictures** or **🙈 Words only** is marked on every Brain: in the bar at the top, in the menu, on the **Brains** page and wherever you tick Brains for a test. A Brain that sees pictures looks at the one you add. One with words only writes from **Your idea** alone; if there is a picture too, a note says so, and its button puts a Brain in its place that can see it (one on this computer first). On a phone, the bar at the top shows only the 🙈. With no Brain that can see, the **Brains** page offers **⬇ Get a Brain that can see** (Qwen3-VL, through LM Studio's own downloader; see [Setting up LM Studio](#setting-up-lm-studio-and-a-brain-that-can-see)).
 - **📌 Your picks.** Found the Brain that writes best for a model? Click the **📌** on its row. It is kept for the model you have on Create (say, Krea 2 RAW), and from then on it leads the Brain menu under **📌 Your picks for Krea 2 RAW** whenever you make something with that model, ahead of what Prompt Maker suggests from your runs. Keeping a Brain doesn't switch to it. Keep as many as you like for a model, and the same Brain for several models. A pick belongs to the model, so it covers every workflow you render that model with. Click a lit 📌 again to let the pick go. To see only them, in any sort order, click the **📌 My picks** filter above the list.
   - **One click back to it.** When the model on Create has a pick and another Brain is in use, **📌 Your pick** appears beside the Brain menu: click it to use your pick (with several picks, it opens the menu on them). The Brain in use shows 📌 before its name when it is one of your picks for that model.
 
@@ -1401,6 +1449,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── sketch-pictures/  # pictures you brought into a sketch (removed 30 days after the last sketch or picture that used them is gone)
 ├── scene-models/  # 3D models you brought into a 3D scene (removed 30 days after the last scene or picture that used them is gone)
 ├── films.json      # the films in the Video editor: which part of which video, in which order, and the sounds under them
+├── finish/         # your repairs in Finish a picture: your paint, each try and the larger picture (goes with its picture; unfinished work after 30 days)
 ├── page-versions/ # earlier versions of your sketches, poses, 3D scenes and films, and the deleted ones (30 days)
 ├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video
@@ -1503,9 +1552,9 @@ Keep in mind that **opening** the LM Studio app doesn't turn its server on, unle
 </details>
 
 <details>
-<summary><b>"… is text-only and can't see images"</b></summary>
+<summary><b>"… can't see pictures, only words"</b></summary>
 
-The Brain you picked can't see pictures. Pick a model marked 👁 in the **Brain** menu, or remove the image.
+The Brain you picked can't see pictures. Pick one marked **👁 Sees pictures** in the **Brain** menu (the note under your picture has a button that does it), or remove the picture.
 </details>
 
 <details>
@@ -1703,6 +1752,6 @@ Screenshots go to `/tmp/prompt-maker-ui/` (or `$SHOTS`). The suite needs Node 22
 
 `node --test tests/gpu-lines.test.mjs` checks who gets a graphics card: one piece of work at a time on this computer's card, and a render going to a second card only when this one is taken. It needs no ComfyUI, LM Studio or graphics card.
 
-To retake the guide's screenshots, run `node tests/demo-shots.mjs wipe wipe-progress model-update model-setup help create fine-tune loras shape-menu batch-tests gallery render-again ratings sketch models voices comfy-setup lms-setup model-files model-delete ask themes prompt-sets desktop-shortcut system-prompt brain-picker your-picks brains hugging-face workflow-help place-and-person video-editor loaded-models shared-render moss-pose flux-edit live-thinking`. It builds two demo copies of the app using mock services and the sample renders in `docs/renders/`. It saves the pictures in `/tmp/promptmaker-demo/shots/` and stops both copies. Review the screenshots before copying them into the guide. Keep prompts and personal data out of the pictures.
+To retake the guide's screenshots, run `node tests/demo-shots.mjs wipe wipe-progress model-update model-setup help create fine-tune loras shape-menu batch-tests gallery render-again ratings sketch models voices comfy-setup lms-setup model-files model-delete ask themes prompt-sets desktop-shortcut system-prompt brain-picker your-picks brains hugging-face workflow-help place-and-person video-editor loaded-models shared-render moss-pose flux-edit live-thinking finish`. It builds two demo copies of the app using mock services and the sample renders in `docs/renders/`. It saves the pictures in `/tmp/promptmaker-demo/shots/` and stops both copies. Review the screenshots before copying them into the guide. Keep prompts and personal data out of the pictures.
 
 For the 1.63 changes, including parameter cycles, Brain ratings/thinking, voice storage, and GPU coordination, see the [24-item update log](prompt-maker-updates.md).

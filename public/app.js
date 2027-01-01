@@ -6,6 +6,7 @@ import { readRecipe } from './recipe.js';
 import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
+import { createFinish } from './finish.js';
 import { createLibraryFolders } from './library-folders.js';
 import { recentlyDeleted } from './recently-deleted.js';
 import { justified } from './justify.js';
@@ -915,8 +916,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'sketch', 'pose', 'studio3d', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', finish: 'Finish a picture', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -944,14 +945,15 @@ function showView(name, { push = true, byUser = false } = {}) {
   $$('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
   reelFullScreen(false);
   placeReel(name);
-  const hash = name === 'help' && sub ? `#help/${sub}` : `#${name}`; // (a help page has its own address)
+  const hash = ['help', 'finish'].includes(name) && sub ? `#${name}/${sub}` : `#${name}`; // (a help page has its own address, and so has the work on a picture)
   $('#studioPage').textContent = VIEW_LABELS[name];
-  $('#studioGroup').textContent = ['create', 'gallery', 'sketch', 'pose', 'studio3d', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
+  $('#studioGroup').textContent = ['create', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
   setNavigation(false);
   if (push && location.hash !== hash) history.pushState(null, '', hash);
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
+  if (name === 'finish') finishing.open(/^[a-f0-9]{12}$/.test(sub || '') ? sub : ''); else finishing.close();
   if (name === 'sketch') sketch.open();
   if (name === 'pose') pose.open();
   if (name === 'studio3d') openStudio3d();
@@ -1302,6 +1304,25 @@ const videoEditor = createVideoEditor({
   watch: r => openLightbox([{ entry: r.entry, index: 0, render: r.render, file: r.render.files[0] }], 0),
   library: () => showView('gallery', { byUser: true }),
 });
+// Finish a picture (public/finish.js).
+const finishing = createFinish({
+  api, esc, toast, friendly,
+  items: async () => pictureItems(state.history.length ? state.history : await api('/api/history').catch(() => [])),
+  kept: async r => {
+    const at = state.history.findIndex(e => e.id === r.entry.id);
+    if (at >= 0) state.history[at] = r.entry;
+    if (state.entry?.id === r.entry.id) state.entry = r.entry;
+    noteSession(r.entry); renderReel();
+  },
+  show: id => { const all = pictureItems(state.history), at = all.findIndex(it => it.render.id === id); if (at >= 0) openLightbox(all, at, { fromGallery: true }); else showView('gallery', { byUser: true }); },
+  goTo: id => { if (isView('finish')) history.replaceState(null, '', id ? `#finish/${id}` : '#finish'); },
+  brought: entry => { if (!state.history.some(e => e.id === entry.id)) state.history.unshift(entry); noteSession(entry); renderReel(); },
+  back: id => showView(`finish/${id}`, { byUser: true }),
+  library: () => showView('gallery', { byUser: true }), flows: id => { showView('models', { byUser: true }); if (id && modelById(id)) guardDirty(id, () => editModel(id)); },
+});
+// Every picture there is, the newest first.
+const pictureItems = list => list.flatMap(entry => (entry.variations || []).flatMap((v, index) => (v.renders || []).flatMap(render => render.files.filter(f => f.kind === 'image' && !f.missing).map(file => ({ entry, index, render, file }))))).sort((a, b) => String(b.render.createdAt).localeCompare(String(a.render.createdAt)));
+function finishPicture(it) { closeLightbox(); showView('finish', { byUser: true }); finishing.begin(it.render.id, it.file.file); }
 function updateReelJoin(items = reelItems) {
   const picked = items.filter(it => reelPicked.has(reelKey(it)));
   const count = (picked.length ? picked : items).filter(it => it.file.kind === 'video').length;
@@ -1779,8 +1800,8 @@ function renderLlmSelect() {
     group(`📌 Your picks for ${model?.name}`, picks) +
     group(`Suggested for ${model?.name}`, suggested.filter(x => reasons.has(x.m.id)).map(x => x.m), m => ` — ${reasons.get(m.id)}`) +
     group('Loaded now', rest.filter(m => !m.cloud && m.loaded)) +
-    group('Vision models 👁 (can see images)', rest.filter(m => !m.cloud && !m.loaded && m.vision)) +
-    group('Text-only models', rest.filter(m => !m.cloud && !m.loaded && !m.vision)) +
+    group('👁 See pictures', rest.filter(m => !m.cloud && !m.loaded && m.vision)) +
+    group('🙈 Words only', rest.filter(m => !m.cloud && !m.loaded && !m.vision)) +
     group('☁️ Cloud (sends your prompts to the provider)', rest.filter(m => m.cloud));
   sel.value = current;
   updateLlmDot();
@@ -1791,6 +1812,27 @@ function renderLlmSelect() {
 // A searchable menu over the hidden #llmSelect: type to narrow it down, sort it smart, by use, name or rating.
 
 const brainIcon = m => (m.cloud ? '☁️ ' : m.vision ? '👁 ' : '');
+// Whether a Brain can look at your pictures: the same label wherever you pick one.
+function sightTag(m) {
+  const [kind, icon, words, title] = m.vision ? ['sees', '👁', 'Sees pictures', 'Looks at the picture you add']
+    : m.vision === false ? ['words', '🙈', 'Words only', 'Can\'t see pictures: it writes from your words alone']
+      : ['', '', 'Pictures: not known', 'Nobody told Prompt Maker whether this one can see pictures'];
+  return `<span class="sight ${kind}" title="${title}">${icon ? `<i aria-hidden="true">${icon}</i>` : ''}<span>${words}</span></span>`;
+}
+// The Brain to offer when the one in use can't see your picture: on this computer first, and there your pick or the
+// best one for this model, else one that is loaded.
+function seeingBrain(model = currentModel()) {
+  const can = state.llms.filter(b => b.vision && !b.hiddenInPicker && (!b.cloud || cloudTrusted(b)));
+  const best = [...keptBrains(model), ...(model ? suggestedBrains(model, true).map(x => x.m) : [])];
+  const from = list => best.find(b => list.includes(b)) || list.find(b => b.loaded) || list[0] || null;
+  return from(can.filter(b => !b.cloud)) || from(can);
+}
+// One click out of it: a Brain that sees, or where to get one.
+function seeingButton() {
+  const b = seeingBrain();
+  return b ? `<button type="button" class="btn small" data-seeing="${esc(b.id)}">Use ${esc(`${b.cloud ? '☁️ ' : ''}${brainDisplayName(b)}`)} 👁</button>`
+    : '<button type="button" class="btn small" data-seeing="">Get a Brain that can</button>';
+}
 // Cloud catalogs often append the provider to every model name. The provider gets its own badge in the picker,
 // so repeating it in the title makes hundreds of otherwise useful names harder to scan.
 function brainDisplayName(m) {
@@ -1908,6 +1950,7 @@ function renderLlmPick() {
   $('#llmPickName').textContent = !state.llmOk ? (current ? m?.name || current : state.appDown ? 'Not connected' : 'LM Studio offline')
     : !current ? (selectedLlm() ? `Automatic · ${brainDisplayName(selectedLlm())}` : 'Choose a Brain')
     : m ? `${m.cloud ? '☁️ ' : ''}${brainDisplayName(m)}` : `${current} (missing)`;
+  $('#llmPickSight').innerHTML = state.llmOk && brain ? sightTag(brain) : '';
   // 📌 Your pick: shown when you keep Brains for the model on Create and the one in use isn't among them.
   const model = currentModel();
   const picks = state.llmOk && model && !wordForWord(model) ? keptBrains(model) : [];
@@ -1930,7 +1973,7 @@ const BRAIN_TRAITS = {
   // the ones you keep for any model. The chip shows once you have a pick.
   picks: { label: '📌 My picks', test: (m, model) => (model ? isKept(m, model) : Boolean(m.keptFor?.some(id => modelById(id)))) },
   thinking: { label: '🧠 Thinking', test: m => m.reasoning || m.thinkSwitch || m.thinkLine || ['trick', 'stubborn'].includes(m.thinkOff) || /think|reason|deepseek.*r1|qwq/i.test(`${m.name} ${m.id}`) },
-  vision: { label: '👁 Vision', test: m => m.vision },
+  vision: { label: '👁 Sees pictures', test: m => m.vision },
   dark: { label: '🎬 Dark scenes', test: writesDarkScenes },
   loaded: { label: '⚡ Loaded', test: m => !m.cloud && m.loaded },
 };
@@ -2039,8 +2082,8 @@ function llmMenuGroups(q, suggested, visible) {
     { title: `📌 Your picks for ${currentModel()?.name}`, items: picks },
     { title: `Suggested for ${currentModel()?.name}`, items: fitting.map(x => x.m) },
     { title: 'Loaded now', items: rest.filter(m => !m.cloud && m.loaded) },
-    { title: 'Vision 👁 (can see images)', items: rest.filter(m => !m.cloud && !m.loaded && m.vision) },
-    { title: 'Text-only', items: rest.filter(m => !m.cloud && !m.loaded && !m.vision) },
+    { title: '👁 See pictures', items: rest.filter(m => !m.cloud && !m.loaded && m.vision) },
+    { title: '🙈 Words only', items: rest.filter(m => !m.cloud && !m.loaded && !m.vision) },
     { title: '☁️ Cloud (sends your prompts to the provider)', items: rest.filter(m => m.cloud) },
   ];
 }
@@ -2175,11 +2218,11 @@ function renderLlmMenu() {
     const speed = m.id && brainSpeed(m);
     const last = m.id && lastUsedAt(m);
     const details = !m.id ? ['Automatic', 'Uses whichever local model is already loaded']
-      : [why.get(m.id), m.vision ? 'Vision' : m.vision === false ? 'Text only' : '', speed && `~${fmtSecs(speed.seconds)}`, last && `Used ${timeAgo(last)}`, !m.cloud && m.loaded && 'Loaded', isNewBrain(m) && 'New'].filter(Boolean);
+      : [why.get(m.id), speed && `~${fmtSecs(speed.seconds)}`, last && `Used ${timeAgo(last)}`, !m.cloud && m.loaded && 'Loaded', isNewBrain(m) && 'New'].filter(Boolean);
     const provider = m.id ? (m.cloud || 'LM Studio') : '';
     const badges = [provider, m.id && writesDarkScenes(m) && 'Dark scenes'].filter(Boolean)
       .map((text, k) => `<span class="llm-meta${k === 0 ? ' provider' : ''}">${esc(text)}</span>`).join('');
-    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span>${m.note ? `<span class="llm-note">📝 ${highlight(cut(m.note, 140), q)}</span>` : ''}</span>${llmActions(m)}</li>`;
+    return `<li role="option" id="llmOpt${i}" data-i="${i++}" data-id="${esc(m.id)}" aria-selected="${m.id === current}"><span class="llm-option-check" aria-hidden="true">✓</span><span class="llm-option-copy"><span class="n">${highlight(m.id ? brainDisplayName(m) : m.name, q)}</span><span class="d">${m.id ? sightTag(m) : ''}${m.publisher ? `<span class="brain-creator">by ${highlight(m.publisher, q)}</span>` : ''}${badges}${m.id ? brainSizeHtml(m) : ''}${details.map(x => `<span>${esc(x)}</span>`).join('')}</span>${m.note ? `<span class="llm-note">📝 ${highlight(cut(m.note, 140), q)}</span>` : ''}</span>${llmActions(m)}</li>`;
   };
   const groups = viewingHiddenBrains
     ? [{ title: 'Hidden Brains', items: hidden.filter(m => brainMatch(m, q)).sort(byName) }]
@@ -2326,7 +2369,7 @@ function updateLlmDot() {
     box.title = 'Nothing loaded yet. Pick a model; LM Studio loads it on first use.';
   } else if (m.loaded) {
     dot.className = 'dot ok';
-    box.title = `${m.name} is loaded and ready${m.vision ? ' (can see images)' : ' (text-only)'}`;
+    box.title = `${m.name} is loaded and ready${m.vision ? ' (can see pictures)' : m.vision === false ? ' (words only: it can\'t see pictures)' : ''}`;
   } else {
     dot.className = 'dot warn';
     box.title = `${m.name} loads on first use, so the first run takes a few extra seconds`;
@@ -2416,13 +2459,32 @@ function suggestedBrains(model, needsVision) {
     .slice(0, 3);
 }
 
-function renderVisionWarning() {
+// plan: the test the main button runs, if any (then the Brains ticked there write, not the one in the top bar).
+function renderVisionWarning(plan = chainOn() ? null : testPlan()) {
   const llm = selectedLlm();
-  const blind = Boolean(state.image && llm && llm.vision === false && !wordForWord());
+  const blind = plan ? plan.blind || [] : state.image && llm?.vision === false && !wordForWord() && !currentModel()?.noImage ? [llm] : [];
   const warn = $('#visionWarn');
-  warn.hidden = !blind;
-  if (blind) warn.textContent = `🙈 ${llm.name} can't see images. Switch the Brain (top right) to a 👁 vision model.`;
+  const html = blind.length ? blindWords(blind, plan) : '';
+  warn.hidden = !html;
+  if (warn.dataset.html !== html) { warn.dataset.html = html; warn.innerHTML = html; } // (a button you are about to click stays put)
 }
+// "X can't see your picture", what that means, and the way out.
+function blindWords(blind, plan = null) {
+  const names = blind.map(b => b.label || brainDisplayName(b)).map(n => `<b>${esc(n)}</b>`).join(' and '), many = blind.length > 1;
+  return `<span>🙈 ${names} can't see your picture${!plan ? '.' : $('#theme').value.trim() ? `, so ${many ? 'they write' : 'it writes'} from Your idea alone.` : ', and Your idea is empty.'}</span> ${seeingButton()}`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-seeing]');
+  if (!b) return;
+  const id = b.dataset.seeing, kind = b.closest('li[data-test]')?.dataset.test || (chainOn() ? null : testKind());
+  if (!id) return showView('brains');
+  const plan = kind && testPlan(kind);
+  if (!plan?.blind?.length) return setBrain(id);
+  // In a test: it takes the place of the ones that can't see.
+  const prefs = testPrefs(), was = prefs.writers?.[kind] || {}, out = plan.blind.map(x => x.id);
+  saveTestPrefs({ writers: { ...prefs.writers, [kind]: { ...was, brains: [...new Set([...(was.brains || []).filter(x => !out.includes(x)), id])] } } });
+  toast(`🧠 ${brainDisplayName(llmById(id))} writes in this test now, and it sees your picture`);
+});
 
 // Makes a model the Brain (or '' for "whatever is loaded"). The pick counts from the click: the page uses it at once
 // (a prompt lined up a moment later is written by it), and the server saves the picks in the order they were made,
@@ -2585,7 +2647,7 @@ $('#surpriseBtn').addEventListener('click', async () => {
   if (state.llmOk === false || llm?.vision === false) {
     if (paired) return toast(state.llmOk === false ? 'Connect LM Studio to get an idea from your two photos.' : 'Choose a Brain that can see pictures to get an idea from your two photos.', true);
     surpriseFromList();
-    return toast(state.llmOk === false ? '🎲 LM Studio isn\'t answering, so this idea is from the list, not from your picture' : `🎲 ${llm.name} can't see pictures, so this idea is from the list. Pick a Brain marked 👁 for ideas from your picture.`);
+    return toast(state.llmOk === false ? '🎲 LM Studio isn\'t answering, so this idea is from the list, not from your picture' : `🎲 ${llm.name} can't see pictures, so this idea is from the list. Pick a Brain marked 👁 Sees pictures for ideas from your picture.`);
   }
   const typed = $('#theme').value.trim();
   const btn = $('#surpriseBtn');
@@ -5812,7 +5874,8 @@ function againTarget(it) {
   const { entry, index, render } = it;
   const versions = entry.variations?.[index]?.versions || [];
   const t = { it, entry, index, again: true, el: document.createElement('div'), model: modelById(entry.modelId) || modelById(render.modelId) || null, rb: null, why: '', lost: '', reworded: '', guessed: false };
-  if (entry.joined) t.why = 'joined in the Video editor, so there is no prompt to render';
+  if (entry.brought) t.why = 'a picture of your own, so there is no prompt to render';
+  else if (entry.joined) t.why = 'joined in the Video editor, so there is no prompt to render';
   else if (!versions.length || !t.model) t.why = 'the prompt or the model it was made with is gone';
   if (t.why) return t;
   const made = versions[render.versionIndex];
@@ -7024,7 +7087,7 @@ async function formRequest({ exact = false, write = false, anyBrain = false, com
   if (state.llmOk === false) await loadLlms();
   if (state.llmOk === false) return showError(`Can't reach LM Studio at ${state.settings.lmStudioUrl}. Its local server is off (quitting the LM Studio app turns it off too).`);
   const llm = llmById(brain) || (brain ? null : selectedLlm());
-  if (sees && llm?.vision === false && !anyBrain) return showError(`${llm.name} is text-only and can't see images. Pick a vision model (👁) in the top bar.`);
+  if (sees && llm?.vision === false && !anyBrain) return showError(`${llm.name} can't see pictures, only words. Pick a Brain marked 👁 Sees pictures in the top bar.`);
   return read;
 }
 
@@ -7177,7 +7240,7 @@ async function addTake() {
   if (state.llmOk === false) await loadLlms();
   if (state.llmOk === false) return showError(`Can't reach LM Studio at ${state.settings.lmStudioUrl}. Its local server is off (quitting the LM Studio app turns it off too).`);
   const llm = selectedLlm();
-  if (entry.imageFile && !entry.unseen && llm?.vision === false) return showError(`${llm.name} is text-only and can't see this set's image. Pick a vision model (👁) in the top bar.`);
+  if (entry.imageFile && !entry.unseen && llm?.vision === false) return showError(`${llm.name} can't see pictures, only words, and this set was made from one. Pick a Brain marked 👁 Sees pictures in the top bar.`);
   await flushEdits();
   showError('');
   const index = entry.variations.length;
@@ -7296,7 +7359,7 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
   showError('');
   const llm = llmById(by.llmModel) || selectedLlm();
   if (state.entry.imageFile && !state.entry.unseen && llm?.vision === false) {
-    showError(`${llm.name} is text-only and can't see this take's image. Pick a vision model (👁) in the top bar.`);
+    showError(`${llm.name} can't see pictures, only words, and this take was made from one. Pick a Brain marked 👁 Sees pictures in the top bar.`);
     return false;
   }
   const trigger = document.activeElement;
@@ -7795,7 +7858,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain'];
+const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain', 'finishDraft'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -8511,7 +8574,7 @@ function brainCard(m, fit, model, inUse, q = '') {
       ${m.publisher ? `<span class="brain-creator muted small">by ${highlight(m.publisher, q)}</span>` : ''}
       ${m.id === inUse ? '<span class="tag ok">in use</span>' : ''}
       ${m.cloud ? `<span class="tag cloud" title="Your prompts go to ${esc(m.cloud)}">☁️ ${esc(m.cloud)}</span>` : m.loaded ? '<span class="tag">loaded</span>' : ''}
-      <span class="tag">${m.vision ? '👁 sees images' : m.vision === false ? 'text-only' : 'vision unknown'}</span>
+      ${sightTag(m)}
       ${m.tools ? '<span class="tag" title="Trained for tool calling, which ✦ Ask uses">🛠 tools</span>' : ''}
       ${size ? `<span class="muted small">${esc(size)}</span>` : ''}${(fit => (fit ? `<span class="muted small brain-size"><i class="fit-dot ${fit.level}" aria-hidden="true"></i>${esc(fit.text)}</span>` : ''))(brainCardFit(m))}
       ${lastUsedAt(m) ? `<span class="muted small">· used ${timeAgo(lastUsedAt(m))}</span>` : ''}
@@ -8576,7 +8639,7 @@ function checkSummary(c) {
     const words = x.words ? `, ${x.words} words${x.limited ? ' (stopped at word limit)' : x.inRange === false ? ` (asked ${x.target})` : ''}` : '';
     return `<span title="${esc(x.sample || x.answer || '')}">✓ ${label} ${fmtSecs(x.seconds)}${esc(words)}${x.tidy === false ? ', needed tidying' : ''}</span>`;
   };
-  const parts = [part(c.image, 'image'), part(c.video, 'video'), part(c.vision, 'sees images')].filter(Boolean).join(' · ');
+  const parts = [part(c.image, 'image'), part(c.video, 'video'), part(c.vision, 'sees pictures')].filter(Boolean).join(' · ');
   return `<span>${parts}</span><span class="muted small">${timeAgo(c.at)}${c.loadSeconds ? ` · loaded in ${fmtSecs(c.loadSeconds)}` : ''}</span>`;
 }
 
@@ -12797,7 +12860,7 @@ function testPlan(kind = testKind()) {
   const t = TESTS[kind];
   const writers = testWriters(kind);
   const brainRows = on => state.llms.filter(b => !b.hiddenInPicker || (writers && on(b))).map(b => ({
-    id: b.id, label: brainDisplayName(b), on: on(b), blind: b.vision === false,
+    id: b.id, label: brainDisplayName(b), on: on(b), blind: b.vision === false, tag: sightTag(b),
     why: b.cloud && !cloudTrusted(b) ? 'a cloud Brain: pick it once in the top bar and allow it always' : '',
   })).map((r, i, all) => {
     // Two with the same name: who made each, else what LM Studio calls it.
@@ -12838,10 +12901,10 @@ function testPlan(kind = testKind()) {
   const called = b => (b.note ? `${b.label}, ${b.note}` : b.label); // (two Brains can have the same name)
   const items = run.flatMap(r => ready.filter(b => words || !blindTo(b, writtenFor(r))).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, unseen: blindTo(b, r.model), same: once && r !== run[0], label: ready.length > 1 ? `${r.label} · ${called(b)}` : r.label })));
   const blind = ready.filter(b => run.some(r => blindTo(b, writtenFor(r))));
-  const fromWords = words && blind.length ? `${blind.map(called).join(' and ')} can't see your picture, so ${blind.length > 1 ? 'they write' : 'it writes'} from Your idea alone. To have the picture used, tick a Brain that sees images.` : '';
+  const fromWords = words && blind.length ? `${blind.map(called).join(' and ')} can't see your picture, so ${blind.length > 1 ? 'they write' : 'it writes'} from Your idea alone.` : '';
   // (a model none of the Brains can write for isn't in the test)
   const runs = run.filter(r => items.some(i => i.model === r.model && i.flow === r.flow));
-  return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${called(b)} (${b.why})`), ...(words ? [] : blind.map(b => `${called(b)} (can't see your picture, and Your idea is empty)`))], writing: ready.filter(b => items.some(i => i.brain === b.id)).map(b => ({ ...b, label: called(b) })), fromWords, runs, models: new Set(runs.map(r => r.model.id)).size, items };
+  return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${called(b)} (${b.why})`), ...(words ? [] : blind.map(b => `${called(b)} (can't see your picture, and Your idea is empty)`))], writing: ready.filter(b => items.some(i => i.brain === b.id)).map(b => ({ ...b, label: called(b) })), fromWords, blind, runs, models: new Set(runs.map(r => r.model.id)).size, items };
 }
 // "3 models", "2 Brains".
 const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -12916,14 +12979,14 @@ function renderTests() {
       <p>${words}</p>${body}
     </li>`;
   };
-  const checks = (rows, kind) => rows.map(r => `<label class="check-row${r.why ? ' off' : ''}"><input type="checkbox" data-id="${esc(r.id)}" data-kind="${kind}" ${r.on ? 'checked' : ''}><span>${esc(r.label)}${r.note ? ` <small>${esc(r.note)}</small>` : ''}${r.why ? ` <small>${esc(r.why)}</small>` : ''}</span></label>`).join('');
+  const checks = (rows, kind) => rows.map(r => `<label class="check-row${r.why ? ' off' : ''}"><input type="checkbox" data-id="${esc(r.id)}" data-kind="${kind}" ${r.on ? 'checked' : ''}><span>${esc(r.label)}${r.tag ? ` ${r.tag}` : ''}${r.note ? ` <small>${esc(r.note)}</small>` : ''}${r.why ? ` <small>${esc(r.why)}</small>` : ''}</span></label>`).join('');
   const brains = m ? testPlan('brains') : null;
   const models = m ? testPlan('models') : null;
   const picked = m ? testPlan('picked') : null;
   const runs = plan => {
     const list = plan.runs || plan.items;
     if (plan.brains && !plan.brains.some(b => b.on)) return 'Tick at least one Brain to write the prompts.';
-    const cant = `${plan.fromWords ? ` ${esc(plan.fromWords)}` : ''}${plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : ''}`;
+    const cant = `${plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : ''}`;
     if (!list.length) return plan.brains && plan.rows.some(r => r.on && !r.why) ? `No Brain can write for these models right now.${cant}` : `Nothing to run it on yet.${cant}`;
     const each = testCounts(plan).takes > 1 ? ' a take' : '';
     const names = () => plan.writing.map(b => esc(b.label)).join(', ');
@@ -12936,7 +12999,7 @@ function renderTests() {
     const by = Boolean(plan?.brains);
     const way = (on, value, words) => `<label class="check-row"><input type="radio" name="writer-${plan.kind}" data-kind="writer" data-id="${value}" ${on ? 'checked' : ''}><span>${words}</span></label>`;
     return !plan ? '' : `<div class="t-writer" role="radiogroup" aria-label="Who writes the prompt?"><b>Who writes the prompt?</b>${way(!by, 'me', '✍️ My exact words')}${way(by && !plan.once, 'brains', '🧠 A Brain: a new prompt for each model')}${way(by && plan.once, 'once', '🔁 A Brain: one prompt, used on every model')}</div>
-      ${by ? `<div class="t-checks t-brains">${checks(plan.brains, 'writer-brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div>` : ''}`;
+      ${by ? `<div class="t-checks t-brains">${checks(plan.brains, 'writer-brain') || '<p class="hint">No Brains yet. Start LM Studio, or add one in Brains.</p>'}</div>${plan.blind.length ? `<p class="warn-line">${blindWords(plan.blind, plan)}</p>` : ''}` : ''}`;
   };
   // Left out, said once per reason: "no workflow yet: A, B, C".
   const out = plan => {
@@ -14102,6 +14165,7 @@ function updateGenerateLabel() {
   const chained = chainOn();
   const list = chained ? [] : pickedBatches();
   const plan = chained ? null : testPlan();
+  renderVisionWarning(plan);
   const run = state.batchRun;
   const model = currentModel();
   const flow = model && activeFlow();
@@ -14464,7 +14528,7 @@ async function runChain(onAccepted, folder) {
   const body = await formRequest();
   if (!body) return;
   const llm = selectedLlm();
-  if (llm?.vision === false) return showError(`${llm.name} is text-only, and each Then step shows the image to the Brain. Pick a vision model (👁) in the top bar.`);
+  if (llm?.vision === false) return showError(`${llm.name} can't see pictures, only words, and each Then step shows the Brain a picture. Pick a Brain marked 👁 Sees pictures in the top bar.`);
   const m0 = currentModel();
   const recipe = chainRecipe();
   onAccepted?.();
@@ -14963,6 +15027,7 @@ function lbRender() {
     render.sampler ? ['Sampler', `${render.sampler}${render.steps ? ` · ${render.steps} steps` : ''}${render.cfg != null ? ` · CFG ${render.cfg}` : ''}`] : null,
     render.loras?.length ? ['LoRAs', render.loras.map(l => `${loraShort(l.name)} ${Number(l.strength).toFixed(2)}${lb.changedLoras?.id === render.id && lb.changedLoras.names.includes(l.name) ? ' ⚠️ file changed since' : ''}`).join(', ')] : null,
     render.size || render.aspect ? ['Size', render.size || render.aspect] : null,
+    render.finished ? ['Finished', [render.finished.repairs ? `${render.finished.repairs} ${render.finished.repairs === 1 ? 'repair' : 'repairs'}` : '', render.finished.enlarged ? 'made larger' : ''].filter(Boolean).join(', ')] : null,
     render.frames ? ['Frames', `${render.frames}${render.duration ? ` (${render.duration})` : ''}`] : render.duration ? ['Duration', render.duration] : null,
     render.cut ? ['Cut to the line', `${render.cut.to} s (the model made ${render.cut.from} s and went on past the words)`] : null,
     render.secs ? ['Took', `${render.secs}s`] : null,
@@ -14984,6 +15049,7 @@ function lbRender() {
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}" data-lb="download">${utilityIcon('download')} Download</a>
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
       <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
+      ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="finish" title="Mend a hand or a face, take something out, or make it larger. This one stays as it is">✨ Fix or enlarge</button>' : ''}
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
       ${entry.joined && render.joined?.length ? '<button type="button" class="btn small" data-lb="film" title="Opens its clips in the Video editor, in their order and with their trims. This one stays">✂ Edit this film</button>' : ''}
@@ -15016,6 +15082,7 @@ function lbRender() {
     e.currentTarget.setAttribute('aria-expanded', open);
     e.currentTarget.textContent = `${open ? '▾' : '▸'} Your idea`;
   });
+  $('[data-lb="finish"]', $('#lbInfo'))?.addEventListener('click', () => finishPicture(it));
   $('[data-lb="copy"]', $('#lbInfo')).addEventListener('click', e => copyText(render.text, e.currentTarget));
   $('[data-lb="download"]', $('#lbInfo')).addEventListener('click', e => {
     if (!saveTo.downloads()) return; // the link itself: the browser downloads it
@@ -16411,7 +16478,7 @@ async function brainJudges(items, purpose) {
 
 function needVision() {
   const llm = selectedLlm();
-  if (llm && llm.vision === false) throw new Error(`${llm.name} can't see images. Switch the Brain (top bar) to a 👁 vision model.`);
+  if (llm && llm.vision === false) throw new Error(`${llm.name} can't see pictures. Pick a Brain marked 👁 Sees pictures in the top bar.`);
 }
 
 const whereWords = (where, title) => ({ job: title ? `from the job “${title}”` : 'from this job', this_run: 'from this run', on_screen: 'on screen', gallery: 'in the Library' })[where] || 'this session';
@@ -16496,7 +16563,7 @@ async function lookAtFiles({ folder, files, max }) {
 const TOOL_IMPL = {
   look_at: async ({ what = 'takes', take, renders, limit, find, folder, files }) => {
     const llm = selectedLlm();
-    if (llm && llm.vision === false) throw new Error(`${llm.name} can't see images. Switch the Brain (top bar) to a 👁 vision model, then ask again.`);
+    if (llm && llm.vision === false) throw new Error(`${llm.name} can't see pictures. Pick a Brain marked 👁 Sees pictures in the top bar, then ask again.`);
     const max = clampInt(limit ?? 6, 1, 8);
     if (what === 'files') return lookAtFiles({ folder, files, max });
     let items = [];
@@ -17942,7 +18009,7 @@ async function attachPictures(files) {
   const pics = [...files].filter(f => f.type.startsWith('image/'));
   if (!pics.length) return false;
   const llm = selectedLlm();
-  if (llm && llm.vision === false) { toast(`🙈 ${llm.name} can't see images. Switch the Brain (top bar) to a 👁 vision model.`, true); return true; }
+  if (llm && llm.vision === false) { toast(`🙈 ${llm.name} can't see pictures. Pick a Brain marked 👁 Sees pictures in the top bar.`, true); return true; }
   for (const f of pics.slice(0, Math.max(0, 8 - as.attach.length))) {
     const src = URL.createObjectURL(f);
     try {

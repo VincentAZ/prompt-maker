@@ -5,6 +5,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { decode, encode } from '../lib/png.js';
 
 // A small saved (editor-format) workflow: checkpoint → prompts → sampler → decode → save.
 export const SAVED_WORKFLOW = {
@@ -215,6 +216,33 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
   let outputDir = null; // where it saves instead of root/output (as if started with --output-directory)
   const prompts = [];
   const uploads = [];
+  const pictures = new Map(); // what was really uploaded, and what "Finish a picture" got back: name → PNG
+  const finishing = { enlarger: false, edits: false, strays: 0 }; // edits: has Qwen Image Edit; strays: its next so many answers are misses; enlarger: has SeedVR2 and its files (also: other model files it has; slowView: ms a picture takes to fetch; viewed: how many were)
+  // Finish a picture: a repair paints red where the mask is white. One by a model that edits pictures paints red where it
+  // is shown a flat colour, and a fifth further to the right, as something new that sticks out (or, when nothing is
+  // covered, in the middle). Enlarging gives the same picture, larger.
+  const finished = async prompt => {
+    const nodes = Object.values(prompt), of = t => nodes.find(n => n.class_type === t), up = nodes.some(n => n.class_type === 'SeedVR2Conditioning');
+    const edits = !up && prompt.finish_back && !of('SetLatentNoiseMask'), stray = edits && finishing.strays > 0 && finishing.strays--; // (it made another picture around the spot)
+    if (!up && !edits && !of('SetLatentNoiseMask')) return null;
+    const from = await decode(pictures.get(of('LoadImage').inputs.image)), mask = up ? null : edits ? edited(from) : await decode(pictures.get(of('LoadImageMask').inputs.image));
+    const scales = nodes.filter(n => n.class_type === 'ImageScale'), { width, height } = (up ? scales[0] : prompt.finish_back).inputs, data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (Math.floor(y * from.height / height) * from.width + Math.floor(x * from.width / width)) * 4;
+      data.set(mask?.data[i] ? [220, 30, 30, 255] : stray ? [250, 250, 250, 255] : from.data.subarray(i, i + 4), (y * width + x) * 4);
+    }
+    return encode({ width, height, data, keep: [] });
+  };
+  function edited({ width, height, data }) {
+    const mask = { data: new Uint8ClampedArray(data.length) }, flat = i => ['255,0,200', '0,255,60', '0,60,255'].includes(data.slice(i, i + 3).join()), set = (x, y) => { if (x < width) mask.data[(y * width + x) * 4] = 255; };
+    let any = false;
+    for (let y = 0; y < height; y++) {
+      const row = []; for (let x = 0; x < width; x++) if (flat((y * width + x) * 4)) row.push(x);
+      if (row.length) { any = true; for (let x = row[0]; x <= row.at(-1) + row.length / 5; x++) set(x, y); }
+    }
+    if (!any) for (let y = Math.round(height * .4); y < height * .6; y++) for (let x = Math.round(width * .4); x < width * .6; x++) set(x, y);
+    return mask;
+  }
   const history = {};
   // The saved "Mock T2I" workflow, as if it lived in ComfyUI's library (editSaved = you changed it in ComfyUI).
   const saved = { json: SAVED_WORKFLOW, modified: Date.now() - 3600e3 };
@@ -274,6 +302,16 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       running = null;
       return;
     }
+    const piece = await finished(prompt);
+    if (piece) {
+      const name = `ComfyUI_temp_${id.slice(0, 6)}.png`;
+      pictures.set(name, piece);
+      history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['9']], outputs: { 9: { images: [{ filename: name, subfolder: '', type: 'temp' }] } }, status: { status_str: 'success', completed: true, messages: [] } };
+      send(clientId, { type: 'executing', data: { node: null, prompt_id: id } });
+      send(clientId, { type: 'execution_success', data: { prompt_id: id } });
+      running = null;
+      return;
+    }
     const made = `mock_${id.slice(0, 6)}.${video ? 'mp4' : 'png'}`;
     if (outputDir || root) fs.writeFileSync(path.join(outputDir || path.join(root, 'output'), made), video ? mp4 : png);
     history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['9']], outputs: { 9: { [video ? 'videos' : 'images']: [{ filename: made, subfolder: '', type: 'output' }] } }, status: { status_str: 'success', completed: true, messages: [] } };
@@ -315,6 +353,15 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       info.LoraLoaderModelOnly.input.required.lora_name[0] = lorasNow();
       if (root && parts) for (const [type, input, folder] of [['UNETLoader', 'unet_name', 'diffusion_models'], ['CLIPLoader', 'clip_name', 'text_encoders'], ['VAELoader', 'vae_name', 'vae']]) {
         info[type] = { ...info[type], input: { required: { ...info[type]?.input?.required, [input]: [filesIn(path.join(root, 'models', folder))] } } };
+      }
+      if (finishing.enlarger) {
+        for (const node of ['LoadImage', 'ImageScale', 'SeedVR2Preprocess', 'VAEEncode', 'SeedVR2Conditioning', 'KSampler', 'VAEDecode', 'SeedVR2PostProcessing', 'PreviewImage']) info[node] ||= {};
+        for (const [node, input, file] of [['UNETLoader', 'unet_name', 'seedvr2_3b_int8_convrot.safetensors'], ['VAELoader', 'vae_name', 'seedvr2_ema_vae_fp16.safetensors']]) info[node] = { ...info[node], input: { required: { ...info[node]?.input?.required, [input]: [[...(info[node]?.input?.required?.[input]?.[0] || []), ...(finishing.also || []), ...(finishing.files === false ? [] : [file])]] } } };
+      }
+      // (the files and nodes of Qwen Image Edit)
+      if (finishing.edits) {
+        for (const node of ['LoadImage', 'FluxKontextImageScale', 'ImageScale', 'SaveImageAdvanced', 'CFGNorm', 'TextEncodeQwenImageEditPlus', 'ModelSamplingAuraFlow', 'VAEEncode', 'VAEDecode', 'KSampler', 'PreviewImage']) info[node] ||= {};
+        for (const [node, input, file] of [['UNETLoader', 'unet_name', 'qwen_image_edit_2509_fp8_e4m3fn.safetensors'], ['CLIPLoader', 'clip_name', 'qwen_2.5_vl_7b_fp8_scaled.safetensors'], ['VAELoader', 'vae_name', 'qwen_image_vae.safetensors'], ['LoraLoaderModelOnly', 'lora_name', 'Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors']]) info[node] = { ...info[node], input: { required: { ...info[node]?.input?.required, [input]: [[...(info[node]?.input?.required?.[input]?.[0] || []), file]] } } };
       }
       if (photo) {
         for (const node of ['LoadImage', 'PreviewAny', 'RTDETR_detect', 'SAM3DBody_Predict', 'MoGeInference', 'MoGeGeometryToFOV']) info[node] ||= {};
@@ -392,6 +439,8 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     if (p === '/upload/image' && req.method === 'POST') {
       const name = /filename="([^"]+)"/.exec(raw.toString('latin1'))?.[1] || 'upload.png';
       uploads.push(name);
+      const start = raw.indexOf('\r\n\r\n', raw.indexOf(`filename="${name}"`)) + 4; // (of a form with the picture first)
+      if (name.includes('_finish-')) pictures.set(name, raw.subarray(start, raw.indexOf(raw.subarray(0, raw.indexOf('\r\n')), start) - 2));
       if (root) fs.writeFileSync(path.join(root, 'input', name), png);
       return json(200, { name, subfolder: '', type: 'input' });
     }
@@ -432,6 +481,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       res.writeHead(200);
       return res.end();
     }
+    if (p === '/view' && pictures.has(url.searchParams.get('filename'))) { finishing.viewed = (finishing.viewed || 0) + 1; if (finishing.slowView) await new Promise(r => setTimeout(r, finishing.slowView)); res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(pictures.get(url.searchParams.get('filename'))); }
     if (p === '/view') {
       const video = mp4 && /\.mp4$/.test(url.searchParams.get('filename') || '');
       res.writeHead(200, { 'Content-Type': video ? 'video/mp4' : 'image/png' });
@@ -461,6 +511,8 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     setPhoto(value) { photo = value; }, // { ready: its model files are here, things, people: the texts it answers }
     prompts,
     uploads,
+    pictures,
+    finishing,
     history,
     setHealthFailed(value) { healthFailed = value; },
     setMemoryExtension(value) { memoryExtension = value; },

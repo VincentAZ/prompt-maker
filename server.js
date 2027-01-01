@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as store from './lib/store.js';
-import { MAX_BODY, CSP, PRIVATE, LOOPBACK_ADDRESS, readBody, sendJson, serveFile, isTrustedRequest, openStream, runs } from './lib/http.js';
+import { CSP, PRIVATE, LOOPBACK_ADDRESS, readBody, readBytes, sendJson, serveFile, isTrustedRequest, openStream, runs } from './lib/http.js';
 import { listLlms, streamCompletion, EMPTY_THINK, assertLocalUrl, startServer, setRoom, validateRoom, loadAlone, ROOM_SIZES, MIN_ROOM, MAX_AUTO_ROOM, autoRoom, forgetServerLogs, brainFiles, unloadBrain } from './lib/lmstudio.js';
 import * as windowProfile from './lib/browser-profile.js';
 import * as assistant from './lib/assistant.js';
@@ -42,6 +42,7 @@ import * as loras from './lib/loras.js';
 import * as recipe from './lib/recipe.js';
 import * as saveTo from './lib/save-to.js';
 import * as secondCard from './lib/second-card.js';
+import * as finish from './lib/finish.js';
 import { planZip, writeZip } from './lib/zip.js';
 import { convertUiWorkflow, isApiWorkflow, isUiWorkflow, pruneToOutputs, ConvertError } from './lib/comfy-convert.js';
 
@@ -1277,7 +1278,7 @@ async function fingerprint(f) {
 }
 async function fingerprints(renders) {
   const out = [];
-  for (const f of renders.flatMap(r => r.files || [])) {
+  for (const f of renders.filter(r => !r.own).flatMap(r => r.files || [])) { // (own: a picture you brought in. The same file in ComfyUI's folder is yours, and stays)
     const fp = await fingerprint(f);
     if (fp) out.push(fp);
   }
@@ -1372,6 +1373,7 @@ async function sweepComfyLeftovers({ all = false } = {}) {
   if (!every && !all) return 0;
   const used = store.filesInUse(every || []);
   const keep = new Set([...used.images, ...used.renders, ...used.videos, ...used.lines, ...await store.heldFiles({ form: true })]);
+  for (const r of Object.values(await store.listRendering())) for (const name of r.inputs || []) keep.add(String(name).replace(/^prompt-maker_/, '')); // (still waiting in ComfyUI)
   const stems = new Set([...keep].map(n => n.slice(0, 20))); // a video's 24 fps copy is named after it
   let removed = 0;
   for (const dirs of await comfyFolders(settings)) {
@@ -1406,6 +1408,7 @@ async function deleteTake(id, take = null) {
   if (!entry) return others ? { others } : { ok: true, gone: true };
   const done = await forgetEverywhere(settings, entry, renders, copies, rest);
   const also = await purgeAll(more);
+  await tidyFinish();
   return { ...done, ...(done.left || also.left ? { left: [done.left, also.left].filter(Boolean).join(' ') } : {}) };
 }
 // Recently deleted: one that goes for good (its month is over, or you say so), and what else was deleted of the same card.
@@ -1426,6 +1429,7 @@ async function purgeAll(items) {
     if (done.left) left.add(done.left);
     await store.dropDeleted(t.id);
   }
+  await tidyFinish();
   return { ok: true, ...(left.size ? { left: [...left].join(' ') } : {}) };
 }
 async function purgeOld() {
@@ -1463,6 +1467,7 @@ async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
   sounds.stopAll();
+  await finish.stopAll();
   const aside = (await store.listDeleted().catch(() => [])).flatMap(t => t.entry || []), before = [...await store.listHistory(), ...aside];
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
   const copies = await fingerprints(renders);
@@ -1583,6 +1588,7 @@ async function deleteOneRender(entryId, renderId) {
   const copies = render ? await fingerprints([render]) : [];
   const { entry, removed, rest } = await store.deleteRender(entryId, renderId);
   await forgetInComfy(settings, { promptIds: [removed.promptId], copies, inputs: renderUploads([removed]), rest });
+  await tidyFinish();
   return entry;
 }
 
@@ -1643,11 +1649,12 @@ async function shippedNodePacks() {
 // The model files a workflow needs that ComfyUI doesn't have (with their download links), as the render would use
 // it: a LoRA switched off doesn't count, and the nodes it uses that ComfyUI doesn't offer (with the pack that failed
 // to load, when the log says). fresh: ask ComfyUI again (a model was just added). Returns { info, missing, fixes, nodes }.
-async function workflowModels(workflow, base, { fresh = false } = {}) {
+// again: what is missing is looked for once more in a fresh answer from ComfyUI (not needed when it was just asked).
+async function workflowModels(workflow, base, { fresh = false, again = !fresh } = {}) {
   let info = await comfy.objectInfo(base, { fresh }).catch(() => null);
   if (!info) return { info, missing: [], fixes: [], nodes: [], checked: false };
   let nodes = models.checkNodes(workflow.prompt, info);
-  if (nodes.length && !fresh) { // maybe installed since Prompt Maker last asked
+  if (nodes.length && again) { // maybe installed since Prompt Maker last asked
     info = await comfy.objectInfo(base, { fresh: true }).catch(() => info);
     nodes = models.checkNodes(workflow.prompt, info);
   }
@@ -1676,7 +1683,7 @@ async function workflowModels(workflow, base, { fresh = false } = {}) {
     probe = workflow.prompt;
   }
   let check = models.checkModels(probe, info);
-  if (check.missing.length && !fresh) { // maybe added since Prompt Maker last asked
+  if (check.missing.length && again) { // maybe added since Prompt Maker last asked
     info = await comfy.objectInfo(base, { fresh: true }).catch(() => info);
     check = models.checkModels(probe, info);
   }
@@ -2317,6 +2324,34 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
 // Renders Prompt Maker sent to ComfyUI before it stopped (a restart, an update, a crash): each is followed again, the
 // way it would have been, and kept on its take, whether it's still running or ComfyUI finished it meanwhile. One that
 // ComfyUI no longer has (it restarted too) is let go. Renders of a ×2–×4 that hadn't been sent yet aren't sent now.
+// Finish a picture (lib/finish.js): what it needs from here.
+finish.setUp({
+  settings: () => store.getSettings(),
+  workflows: async () => (await Promise.all((await wf.listWorkflows()).map(w => wf.getWorkflow(w.id)))).filter(Boolean),
+  info: async (fresh = false) => comfy.objectInfo((await store.getSettings()).comfyUrl, { fresh }),
+  cant: async () => { if (!health.at) await checkAllWorkflows(await store.getSettings()); return new Set(health.workflows.map(w => w.id)); },
+  near: settings => comfy.onThisComputer(settings.comfyUrl),
+  lacks: async (flow, again) => { const r = await workflowModels(flow, (await store.getSettings()).comfyUrl, { again }); return r.checked ? { missing: r.missing, nodes: r.nodes } : null; },
+  gpu: (settings, { signal, onStatus }) => acquireGpu('render', settings, { signal, onStatus }),
+  // The words that switch its LoRAs on, where the picture was asked for with them.
+  lead: async (render, flow) => {
+    if (render?.workflowId !== flow.id) return '';
+    const said = String(render.text || '').toLowerCase(), all = (await Promise.all((render.loras || []).map(l => loras.wordsOf(l.name)))).flat();
+    return [...new Set(all.filter(w => said.includes(w.toLowerCase())))].join(', ');
+  },
+  // (trial: only to see whether it could be asked; whether ComfyUI has its files doesn't matter then.)
+  graph: async (flow, { words, seed, render, image, trial = false }) => {
+    const workflow = render?.workflowId === flow.id ? wf.asMade(flow, render) : flow;
+    if (trial) return wf.buildPrompt(workflow, { text: words, seed, imageNames: [image] }, await comfy.objectInfo((await store.getSettings()).comfyUrl).catch(() => null)).prompt;
+    const info = await checkWorkflowModels(workflow, (await store.getSettings()).comfyUrl);
+    const { prompt } = wf.buildPrompt(workflow, { text: words, seed, imageNames: [image] }, info);
+    models.applyFixes(prompt, models.checkModels(prompt, info).fixes);
+    return prompt;
+  },
+  forget: async (settings, promptId, inputs) => forgetInComfy(settings, { promptIds: [promptId], inputs, rest: [] }),
+});
+const tidyFinish = () => finish.tidy().catch(err => console.warn(`Couldn't tidy the repairs of pictures: ${err.message}`));
+
 const adopting = new Set();
 async function adoptRenders(settings) {
   const all = await store.listRendering().catch(() => ({}));
@@ -2327,6 +2362,7 @@ async function adoptRenders(settings) {
   }
 }
 async function adoptRender(settings, promptId, rec) {
+  if (rec.finish) return finish.adopt(settings, promptId, rec);
   const base = rec.comfyUrl || settings.comfyUrl;
   const entry = await store.getHistory(rec.historyId || '');
   const at = entry ? takeNow(entry, rec.index, { fromRender: rec.fromRender || null, take: rec.take ?? null }) : -1;
@@ -3392,14 +3428,8 @@ async function route(req, res) {
   // ⬇ Download in the Gallery's selection bar: the renders picked, as one .zip. A form posts it (files: a JSON list
   // of render file names), so the browser saves the answer as it comes, however big.
   if (p === '/api/renders/download' && m === 'POST') {
-    const chunks = [];
-    let size = 0;
-    for await (const c of req) {
-      if ((size += c.length) > MAX_BODY) throw store.httpError(413, 'Request too large.');
-      chunks.push(c);
-    }
     let names;
-    try { names = JSON.parse(new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('files') || '[]'); } catch { names = null; }
+    try { names = JSON.parse(new URLSearchParams((await readBytes(req)).toString('utf8')).get('files') || '[]'); } catch { names = null; }
     if (!Array.isArray(names) || !names.every(n => typeof n === 'string')) return sendJson(res, 400, { error: 'Which renders?' });
     const plan = await planZip(names.map(n => ({ path: within(store.RENDERS_DIR, n), name: path.basename(n) })).filter(f => f.path));
     if (!plan.entries.length) return sendJson(res, 404, { error: 'Those renders are gone.' });
@@ -3446,6 +3476,44 @@ async function route(req, res) {
     const file = /^[\w.-]+\.(png|jpe?g|webp)$/i.test(name) ? within(HELP_SHOTS, name) : null;
     return file ? serveFile(req, res, file) : sendJson(res, 404, { error: 'Not found' });
   }
+  // ---- Finish a picture: repairs of spots, and enlarging (lib/finish.js) ----
+  if (p === '/api/finish' && m === 'GET') return sendJson(res, 200, await finish.list());
+  if (p === '/api/finish' && m === 'POST') return sendJson(res, 200, await finish.open(await readBody(req)));
+  // A picture from your computer: a card of its own in the Library (without a prompt, like a joined film), opened there.
+  if (p === '/api/finish/picture' && m === 'POST') {
+    const since = store.timesErased(), bytes = await readBytes(req, 100 * 1024 * 1024), head = bytes.toString('latin1', 0, 12), type = head.startsWith('\x89PNG') ? 'png' : head.startsWith('\xff\xd8\xff') ? 'jpg' : head.startsWith('RIFF') && head.endsWith('WEBP') ? 'webp' : null;
+    const [width, height] = ['width', 'height'].map(k => Number(url.searchParams.get(k))), id = crypto.randomUUID(), file = `${id}_0.${type}`, now = new Date().toISOString();
+    if (!type || ![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 30_000)) throw store.httpError(400, 'Pick a PNG, JPEG or WebP picture.');
+    const name = path.basename(String(url.searchParams.get('name') || '')).replace(/\.\w+$/, ''), title = name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Your picture';
+    await fs.writeFile(path.join(store.RENDERS_DIR, file), bytes);
+    const render = { id, own: true, text: title, workflowName: 'From your computer', seed: null, count: 1, size: `${width}×${height}`, files: [{ file, kind: 'image', name: `${store.slugify(title).slice(0, 60) || 'picture'}.${type}` }], createdAt: now };
+    const entry = await store.addHistory({ since, modelId: 'own', modelName: 'Your picture', modelKind: 'image', theme: title, joined: true, brought: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] })
+      .catch(async err => { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw err; });
+    return sendJson(res, 200, { entry, work: await finish.open({ renderId: id }) });
+  }
+  if ((match = p.match(/^\/api\/finish\/([a-f0-9]{12})$/))) {
+    if (m === 'GET') return sendJson(res, 200, await finish.get(match[1]));
+    if (m === 'PATCH') return sendJson(res, 200, await finish.update(match[1], await readBody(req)));
+    if (m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(() => finish.forget(match[1])));
+  }
+  if ((match = p.match(/^\/api\/finish\/([a-f0-9]{12})\/(helpers|base|draft|try|stop|enlarge|keep)$/))) {
+    const [, id, what] = match;
+    if (what === 'helpers' && m === 'GET') return sendJson(res, 200, await finish.helpers(id));
+    if (what === 'base' && m === 'PUT') return sendJson(res, 200, await finish.setBase(id, await readBytes(req, 250 * 1024 * 1024)));
+    if (what === 'draft' && m === 'POST') return sendJson(res, 200, await finish.noteDraft(id, await readBody(req)));
+    if (what === 'stop' && m === 'POST') return sendJson(res, 200, await finish.stop(id));
+    if (what === 'try' && m === 'POST') return sendJson(res, 200, await finish.attempt(id, await readBody(req)));
+    if (what === 'enlarge' && m === 'POST') return sendJson(res, 200, await finish.enlarge(id, await readBody(req)));
+    if (what === 'keep' && m === 'POST') {
+      const { render, work, entryId } = await finish.keep(id, await readBody(req)), folder = await libraryFolders.folderOf(work.source.renderId).catch(() => null);
+      if (folder) await libraryFolders.move([render.id], folder).catch(err => console.warn(`Couldn't put a finished picture in its folder: ${err.message}`));
+      return sendJson(res, 200, { work, render, entry: await store.withPresentFiles(await store.getHistory(entryId)) });
+    }
+  }
+  if (p.startsWith('/finish/') && m === 'GET') {
+    const file = await finish.filePath(decodeURIComponent(p.slice('/finish/'.length)));
+    return file ? serveFile(req, res, file, { ...PRIVATE, 'X-Content-Type-Options': 'nosniff' }) : sendJson(res, 404, { error: 'Not found' });
+  }
   if (p.startsWith('/renders/') && m === 'GET') {
     const file = within(store.RENDERS_DIR, decodeURIComponent(p.slice('/renders/'.length)));
     return file ? serveFile(req, res, file, PRIVATE) : sendJson(res, 404, { error: 'Not found' });
@@ -3484,8 +3552,9 @@ if (swept) console.log(`Removed ${swept} file${swept === 1 ? '' : 's'} no Histor
 const leftovers = await sweepComfyLeftovers().catch(err => (console.warn(`Couldn't tidy ComfyUI's input folder: ${err.message}`), 0));
 if (leftovers) console.log(`Removed ${leftovers} file${leftovers === 1 ? '' : 's'} Prompt Maker had put in ComfyUI's input folder that nothing uses anymore.`);
 await wf.initWorkflows();
-purgeOld();
-setInterval(purgeOld, 12 * 60 * 60 * 1000).unref(); // (Recently deleted: what has been there for a month)
+await finish.recover().catch(err => console.warn(`Couldn't look after the repairs of pictures: ${err.message}`));
+purgeOld().then(tidyFinish);
+setInterval(() => purgeOld().then(tidyFinish), 12 * 60 * 60 * 1000).unref(); // (Recently deleted: what has been there for a month)
 if ((await store.getWindowPrefs().catch(() => null))?.scrub) watchWindow(); // a 🗑 Delete everything whose window was still open when Prompt Maker stopped
 
 const server = http.createServer(async (req, res) => {
@@ -3495,7 +3564,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status = err.status || (err instanceof URIError ? 404 : 500); // an address that can't be read names nothing
     if (status === 500) console.error(err);
-    if (!res.headersSent) sendJson(res, status, { error: err.message || 'Server error', ...(err.missingModels ? { missing: err.missingModels } : {}) });
+    if (!res.headersSent) sendJson(res, status, { error: err.message || 'Server error', ...(err.missingModels ? { missing: err.missingModels } : {}), ...(err.work ? { work: err.work } : {}) });
     else res.end();
   }
 });
