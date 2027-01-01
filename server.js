@@ -15,6 +15,7 @@ import * as autostart from './lib/autostart.js';
 import * as services from './lib/services.js';
 import * as voice from './lib/voice.js';
 import * as eleven from './lib/elevenlabs.js';
+import * as people from './lib/people.js';
 import * as sounds from './lib/sounds.js';
 import { validSounds } from './lib/films.js';
 import { PAGE_ID } from './lib/page-versions.js';
@@ -393,9 +394,27 @@ function pickParams(body, model, looks = []) {
     duration: model.kind === 'video' ? String(body.duration || model.defaults.duration || '') : '',
     length: store.LENGTHS.includes(body.length) ? body.length : model.defaults.length,
     ...lookParams(body, looks), // the camera-and-light look picked in step 2; nothing: the Brain picks
-    ...(model.characterSheet && cleanSheet(body.characterSheet) ? { characterSheet: cleanSheet(body.characterSheet) } : {}), // the person's traits (step 3)
+    ...(model.characterSheet && (body.characterSheet === '' || cleanSheet(body.characterSheet)) ? { characterSheet: cleanSheet(body.characterSheet) || '' } : {}), // the person's traits (step 3); '': left out on purpose, so none is written
     ...(model.kind === 'video' && body.line?.voice && String(body.line.text || '').trim() ? { line: { voice: String(body.line.voice).slice(0, 80), text: String(body.line.text).replace(/\s+/g, ' ').trim().slice(0, 600) } } : {}), // what they say, in which voice (step 3)
   };
+}
+
+// Who is in it (lib/people.js): the card keeps who they were by then, and which of its pictures is their photo, so it can
+// be compared and found again. was: an older card's, which keeps them also when they are deleted since.
+async function personIn(body, imageSlots, pictures, was = null) {
+  const id = String(body.person?.id || '');
+  const p = id && await people.get(id);
+  if (!p) return was;
+  const before = body.source ? await personOf(body.source) : null; // (started from a picture of them: compared with the photo that one was made from)
+  if (before?.id === p.id) return { ...before, name: p.name };
+  const photo = pictures[Math.max(0, imageSlots.findIndex(x => x.label === 'Person'))];
+  return photo ? { id: p.id, name: p.name, photo } : null;
+}
+
+// A picture made with someone, used for the next one: they are in that too, unless you said it isn't them.
+async function personOf(src) {
+  const entry = src ? await store.getHistory(String(src.entryId || '')) : null, render = entry?.variations?.[Number(src.index)]?.renders?.find(r => r.id === src.renderId);
+  return entry?.person && render && render.likeness !== 'no' && render.person !== false ? entry.person : null;
 }
 
 // 🎙 The line said in the voice, as a clip the video model follows: { voice: { id, name }, text, file, seconds }.
@@ -477,7 +496,13 @@ function chainRef(c) {
   return ref;
 }
 
+// Everything was deleted while a prompt was being written: the pictures it held on to go too.
+async function leftBehind(since, files) {
+  if (store.timesErased() !== since) for (const f of files) if (f) await store.deleteImageIfUnused(f).catch(() => {});
+}
+
 async function generate(req, res) {
+  const since = store.timesErased(); // (Delete everything may run while this is written: then it isn't kept)
   let body = await readBody(req);
   const settings = store.withKept(await store.getSettings(), body.kept);
   // ＋ Add a take: one more take for a saved set, from everything that set was made with (its words, picture,
@@ -508,6 +533,11 @@ async function generate(req, res) {
   if (model.fixedPrompt && !imageDataUrl) throw store.httpError(400, `Add a picture in step 3: ${model.name} makes its video from it.`);
   if (!params.theme && !imageDataUrl && !video) throw store.httpError(400, 'Enter a theme, add an image, or both.');
   const source = imageDataUrl ? await resolveSource(body.source) : null;
+  // (A model that keeps a person, or a clip that starts from their photo or from a picture of them.)
+  const canKeep = model.characterSheet || model.kind === 'video' || model.task === 'edit';
+  // (body.person null: you said nobody. Not there at all: an order that doesn't know about people, like a chain's next step.)
+  const person = canKeep && imageFile && (await personIn(body, imageSlots, [imageFile, ...images], set?.person || null) || (body.person === undefined && !usesPlaceAndPerson(model, imageSlots) ? await personOf(body.source) : null));
+  if (person) params.person = person;
   const chain = chainRef(body.chain);
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
   // The line is said last, when nothing else can be missing any more: in an ElevenLabs voice it costs credits.
@@ -516,7 +546,7 @@ async function generate(req, res) {
   const written = model.fixedPrompt ? null : writtenBefore(body);
   // A Brain that can't see may write from the words alone (a model test asks for it): the picture goes to the workflow only.
   if (body.unseen === true && imageDataUrl) params.unseen = true;
-  if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { model, params, imageFile, images, video, source, chain, batch, written }); }
+  if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { since, model, params, imageFile, images, video, source, chain, batch, written }); }
 
   const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl) && !params.unseen), body.kept);
   if (llm.vision !== false) delete params.unseen; // (this one sees it)
@@ -537,7 +567,7 @@ async function generate(req, res) {
   const letGo = store.holdFiles([imageFile, ...images, video?.file, video?.sheet]); // a card sharing them may be deleted meanwhile
   let messages = null;
   try {
-    if (model.characterSheet && shown && !params.characterSheet) { // first, the person's traits from the image
+    if (model.characterSheet && shown && params.characterSheet === undefined) { // first, the person's traits from the image
       stream.send({ type: 'status', text: 'Writing the character sheet from your picture…' });
       // The person is the picture in the slot called so (a two-picture workflow: place + person), else the first.
       const personAt = imageSlots.findIndex(x => /person|character|who|face/i.test(x.label || ''));
@@ -546,6 +576,7 @@ async function generate(req, res) {
       const sheet = cleanSheet(raw);
       if (sheet) {
         params.characterSheet = sheet;
+        if (params.person) await people.change(params.person.id, { wrote: sheet }).catch(() => {}); // theirs from now on (one that is there stays)
         stream.send({ type: 'sheet', text: sheet });
       }
     }
@@ -585,6 +616,7 @@ async function generate(req, res) {
     } else if (texts.length) {
       const now = new Date().toISOString();
       const entry = await store.addHistory({
+        since,
         modelId: model.id,
         modelName: model.name,
         modelKind: model.kind,
@@ -602,8 +634,12 @@ async function generate(req, res) {
       });
       stream.send({ type: 'saved', entry });
     }
+  } catch (err) {
+    if (err.status !== 409) throw err; // (everything was deleted meanwhile: said in the window that waits for it)
+    stream.send({ type: 'error', message: err.message });
   } finally {
     letGo();
+    await leftBehind(since, [imageFile, ...images]);
   }
   stream.end();
 }
@@ -611,7 +647,7 @@ async function generate(req, res) {
 // ✍️ Your own prompt: the theme is the take, word for word, and no Brain is asked. It streams like a written take,
 // so the page shows and renders it the same way. A model with a fixed prompt (fixed) takes that one instead.
 // written: takes a Brain wrote for another model (writtenBefore), kept as that Brain's.
-async function saveManual(res, { model, params, imageFile, images = [], video, source, chain, batch, written = null }) {
+async function saveManual(res, { since, model, params, imageFile, images = [], video, source, chain, batch, written = null }) {
   const texts = written ? written.texts : [model.fixedPrompt || params.theme];
   if (!texts[0]) throw store.httpError(400, 'Type or paste your prompt in step 2.');
   const by = written ? { llmModel: written.llmModel, llmName: written.llmName } : {};
@@ -622,6 +658,7 @@ async function saveManual(res, { model, params, imageFile, images = [], video, s
     texts.forEach((text, index) => stream.send({ type: 'done', index, text }));
     const now = new Date().toISOString();
     const entry = await store.addHistory({
+      since,
       modelId: model.id,
       modelName: model.name,
       modelKind: model.kind,
@@ -637,8 +674,12 @@ async function saveManual(res, { model, params, imageFile, images = [], video, s
       variations: texts.map(text => ({ versions: [{ text, instruction: null, createdAt: now, ...by }] })),
     });
     stream.send({ type: 'saved', entry });
+  } catch (err) {
+    if (err.status !== 409) throw err; // (everything was deleted meanwhile: said in the window that waits for it)
+    stream.send({ type: 'error', message: err.message });
   } finally {
     letGo();
+    await leftBehind(since, [imageFile, ...images]);
   }
   stream.end();
 }
@@ -802,6 +843,26 @@ async function surprise(req, res) {
     const messages = buildSurpriseMessages({ model, role: params.imageRole, staging: Boolean(model.motionVideo), look: lookOf(params), theme: params.theme.slice(0, 300), previous, imageDataUrl, personDataUrl });
     const raw = await writeText(settings, llm, { model: llm.id, messages, ...sampling(settings, 1, llm) }, { signal: stream.signal, onStatus: text => stream.send({ type: 'status', text }) });
     const text = cleanSurprise(raw);
+    if (!text) throw brainFailure('empty', EMPTY_HINT);
+    stream.send({ type: 'done', index: 0, text });
+  } catch (err) {
+    if (err.name !== 'AbortError') stream.send({ type: 'error', message: err.message });
+  }
+  stream.end();
+}
+
+// 🧾 A person's character sheet, written from their main photo by a Brain that sees pictures. It is sent back to be read
+// and kept (or not); nothing is written over here.
+async function personSheet(id, req, res) {
+  const body = await readBody(req), settings = await store.getSettings();
+  if (!await people.get(id)) throw store.httpError(404, 'This person is no longer here.');
+  if (!/^data:image\/(?:jpeg|png|webp);base64,/.test(body.image || '')) throw store.httpError(400, 'Their photo is missing.'); // (sent along at a size a Brain takes)
+  const llm = await prepareLlm(settings, body.llmModel, true);
+  const stream = await startStream(res, settings, llm, 1, true);
+  try {
+    const messages = buildSheetMessages(body.image);
+    const raw = await writeText(settings, llm, { model: llm.id, messages, ...sampling(settings, 0.2, llm) }, { signal: stream.signal, onStatus: text => stream.send({ type: 'status', text }) });
+    const text = cleanSheet(raw);
     if (!text) throw brainFailure('empty', EMPTY_HINT);
     stream.send({ type: 'done', index: 0, text });
   } catch (err) {
@@ -1556,6 +1617,7 @@ function aboutDeleted(t, all) {
     const its = new Set(t.renders), there = all.flatMap(e => e.variations.flatMap(v => v.renders || [])).filter(r => its.has(r.id));
     return { id: t.id, kind: 'folder', at: t.at, title: t.folder.name, count: there.length, files: there.slice(0, 4).flatMap(r => (r.files || []).slice(0, 1)).map(({ file, kind }) => ({ file, kind })) };
   }
+  if (t.kind === 'person') return { id: t.id, kind: 'person', at: t.at, title: t.person.name, count: 0, files: [], photo: t.person.photos[0]?.file || null };
   if (t.kind === 'sound') return { id: t.id, kind: 'sound', at: t.at, title: t.sound.title, sound: { kind: t.sound.kind, file: t.sound.file, seconds: t.sound.seconds }, count: 0, files: [] };
   const renders = t.entry.variations.flatMap(v => v.renders || []), files = renders.flatMap(r => r.files || []);
   return { id: t.id, kind: t.kind, at: t.at, entry: t.entry.id, take: t.kind === 'card' ? null : t.entry.variations[0].id, words: (t.entry.variations[0]?.versions.at(-1)?.text || '').slice(0, 160), title: t.entry.theme || '', model: t.entry.modelName || '', takes: t.entry.variations.length, count: renders.length, files: files.slice(0, 4).map(({ file, kind }) => ({ file, kind })) };
@@ -2049,7 +2111,13 @@ async function renderTake(req, res) {
     throw store.httpError(400, `"${workflow.name}" needs an input image (it has a Load Image node), but this take has none. Add an image on the Create page, or pick a text-to-image/video workflow.`);
   }
   const slots = workflow.mapping.images || [];
-  const slotFiles = slots.map((t, i) => (i === 0 ? entry.imageFile : entry.images?.[i - 1] || null));
+  // A place and a person, given to a workflow that takes the person alone: the person goes, not the place.
+  const alone = usesPlaceAndPerson({ characterSheet: true }, entry.imageSlots) && renderModel?.characterSheet && !usesPlaceAndPerson(renderModel, slots) && entry.images?.[0];
+  const firstFile = alone || entry.imageFile;
+  const slotFiles = slots.map((t, i) => (i === 0 ? firstFile : alone ? null : entry.images?.[i - 1] || null));
+  // Whether the person the card is made with is in what the workflow gets: if not, this render isn't called theirs.
+  const shows = entry.person && ([entry.imageFile, ...(entry.images || [])].includes(entry.person.photo) ? entry.person.photo : entry.imageFile);
+  if (shows && !(workflow.mapping.image ? [firstFile, ...slotFiles] : []).includes(shows)) renderIdentity.person = false;
   const missing = slots.findIndex((t, i) => i > 0 && !t.optional && !slotFiles[i]);
   if (missing > 0) throw store.httpError(400, `"${workflow.name}" needs a picture in its "${slots[missing].label || `Picture ${missing + 1}`}" slot, which this take has none for. Add it in step 3 on the Create page and Generate again.`);
   if (workflow.mapping.video && !entry.video?.file) {
@@ -2061,10 +2129,10 @@ async function renderTake(req, res) {
   let imageName = null;
   if (workflow.mapping.image && entry.imageFile) {
     // A take started from a render sends that original file (full size, lossless), not the smaller copy the LLM saw.
-    const original = entry.source?.file ? within(store.RENDERS_DIR, entry.source.file) : null;
+    const original = !alone && entry.source?.file ? within(store.RENDERS_DIR, entry.source.file) : null;
     const useOriginal = Boolean(original) && (await fs.access(original).then(() => true, () => false));
-    const name = useOriginal ? entry.source.file : entry.imageFile;
-    const buf = await fs.readFile(useOriginal ? original : path.join(store.IMAGES_DIR, entry.imageFile));
+    const name = useOriginal ? entry.source.file : firstFile;
+    const buf = await fs.readFile(useOriginal ? original : path.join(store.IMAGES_DIR, firstFile));
     const ext = name.split('.').pop().toLowerCase();
     imageName = await comfy.uploadImage(base, buf, `prompt-maker_${name}`, IMAGE_MIME[ext] || 'image/png');
   }
@@ -2284,6 +2352,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         workflowName: workflow.name,
         modelId: workflow.modelId,
         modelName: workflow.modelName,
+        ...(workflow.person === false ? { person: false } : {}), // (the person of its card was not in what this workflow got)
         seed: applied.seed ?? null,
         sampler: applied.sampler,
         steps: applied.steps,
@@ -2383,7 +2452,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
+    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, ...(rec.person === false ? { person: false } : {}), seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
     stream.send({ type: 'render', i: 0, render, folder: rec.folder || null });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
@@ -2518,7 +2587,7 @@ async function route(req, res) {
   const m = req.method;
   let match;
   // Your renders, pictures and videos are as private as the API: another website can't fetch them either.
-  if (/^\/(api|renders|videos|images|sketch-pictures|sounds|voice)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (/^\/(api|renders|videos|images|people|sketch-pictures|sounds|voice)\//.test(p) && !isTrustedRequest(req, HOST)) return sendJson(res, 403, { error: 'Forbidden' });
 
   if (p === '/api/models' && m === 'GET') return sendJson(res, 200, (await store.listModels()).map(x => ({ ...x, family: loras.familyOf(x) })));
   if (p === '/api/models' && m === 'POST') {
@@ -3111,7 +3180,7 @@ async function route(req, res) {
   // 🗑 Recently deleted: what is in it, bringing one back, and deleting for good.
   if (p === '/api/deleted' && m === 'GET') {
     const all = await store.listHistory();
-    return sendJson(res, 200, { days: 30, items: (await store.listDeleted()).filter(t => !t.going && (t.entry || t.folder || t.sound)).map(t => aboutDeleted(t, all)) }); // (another kind: put there by a newer version)
+    return sendJson(res, 200, { days: 30, items: (await store.listDeleted()).filter(t => !t.going && (t.entry || t.folder || t.sound || t.person)).map(t => aboutDeleted(t, all)) }); // (another kind: put there by a newer version)
   }
   // Into Recently deleted: { entry }, with { take, index, was } for one take or { render } for one render. (Its own
   // address, so a page that promises it can come back never reaches a delete that is for good.)
@@ -3260,6 +3329,17 @@ async function route(req, res) {
     const kept = await voice.addOnline({ voiceId, name, description: body.description, text: body.text, sample: await fs.readFile(clip) });
     await sounds.designKept(body.id, kept.name);
     return sendJson(res, 200, kept);
+  }
+  if (p === '/api/people' && m === 'GET') return sendJson(res, 200, { people: await people.list() });
+  if (p === '/api/people' && m === 'POST') return sendJson(res, 200, await people.create(await readBody(req)));
+  if ((match = p.match(/^\/api\/people\/([\w-]{1,60})$/)) && m === 'PATCH') return sendJson(res, 200, await people.change(match[1], await readBody(req)));
+  if ((match = p.match(/^\/api\/people\/([\w-]{1,60})$/)) && m === 'DELETE') return sendJson(res, 200, await store.withWipeReport(async () => { await people.remove(match[1], { aside: aside() }); purgeOld(); return { ok: true, kept: aside() }; }));
+  if ((match = p.match(/^\/api\/people\/([\w-]{1,60})\/sheet$/)) && m === 'POST') return personSheet(match[1], req, res);
+  if ((match = p.match(/^\/api\/people\/([\w-]{1,60})\/photos$/)) && m === 'POST') return sendJson(res, 200, await people.addPhoto(match[1], await readBody(req)));
+  if ((match = p.match(/^\/api\/people\/([\w-]{1,60})\/photos\/([\w.]{1,40})$/)) && m === 'DELETE') return sendJson(res, 200, await people.removePhoto(match[1], match[2]));
+  if (p.startsWith('/people/') && m === 'GET') {
+    const file = await people.photoPath(decodeURIComponent(p.slice('/people/'.length)));
+    return file ? serveFile(req, res, file, PRIVATE) : sendJson(res, 404, { error: 'Not found' });
   }
   if (p === '/api/sounds' && m === 'GET') return sendJson(res, 200, { sounds: await sounds.list(), making: sounds.making() });
   if (p === '/api/sounds' && m === 'POST') return sendJson(res, 200, await sounds.make(await store.getSettings(), await readBody(req)));
@@ -3450,6 +3530,10 @@ async function route(req, res) {
     return sendJson(res, 200, await store.withPresentFiles(await store.updateHistory(match[1], e => {
       const r = e.variations.flatMap(v => v.renders || []).find(x => x.id === match[2]);
       if (!r) throw store.httpError(404, 'Render not found.');
+      if (Object.hasOwn(body, 'likeness')) { // is it the person? Your own word for it; never measured
+        if (![null, 'yes', 'close', 'no'].includes(body.likeness)) throw store.httpError(400, 'Say yes, close or no.');
+        if (body.likeness === null) delete r.likeness; else r.likeness = body.likeness;
+      }
       // Zero is an explicit rating. Clearing removes the field, as it did before the five-point scale.
       if (Object.hasOwn(body, 'rating') || typeof body.favorite === 'boolean') {
         const rating = Object.hasOwn(body, 'rating') ? body.rating : (body.favorite ? 3 : null);
@@ -3545,6 +3629,7 @@ async function route(req, res) {
 const moved = await store.init();
 if (moved.length) console.log(`Moved your data out of the app folder into ${store.DATA_DIR}: ${moved.join(', ')}`);
 const swept = await store.sweepOrphans().catch(err => (console.warn(`Couldn't tidy the data folder: ${err.message}`), 0));
+await people.tidy().catch(err => console.warn(`Couldn't look after your people: ${err.message}`));
 await sounds.recover().catch(err => console.warn(`Couldn't look after your sounds: ${err.message}`));
 const every = await store.allKnown().catch(() => null);
 if (every) voice.sweepClips(every.map(e => e.line?.file).filter(Boolean)).catch(() => {});

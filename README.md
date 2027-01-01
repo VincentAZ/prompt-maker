@@ -50,7 +50,7 @@ You don't write the long, technical prompts these models want. You type a few wo
 - **[Pose](docs/guide.md#pose) one person or several.** Drag hands, feet, knees and hips, turn your view, zoom in for a close-up, and send what you see to Create. Try the same pose with MOSS SFT, MOSS Base or three versions of Dirty-Moss.
 - **[Sketch](docs/guide.md#sketch) the layout.** Draw with pens and brushes on layers, drag shapes and people onto the paper, or turn a photo into lines. Use the sketch as a reference on Create or download it as a PNG.
 - **[3D scene](docs/guide.md#3d-scene).** Arrange people and objects in a room or street, choose your view, and use the picture on Create as a reference or send just the people’s poses.
-- **The same person in every shot.** Drop in one picture of someone and they stay themselves in new places, new light, new scenes. See below.
+- **The same person in every shot.** Keep someone once, with one photo and a name, and pick their face whenever you make a picture or a clip: new places, new light, new scenes, and they speak in their own voice. [How it works](docs/guide.md#people).
 - **Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and **📜 Recipe inside** puts its prompt, model, LoRAs, seed and size back in one click.
 - **Finish a picture.** Paint over a hand, a face or a stranger in the back, and just that spot is drawn again, taken out or replaced. Then make it 2 or 4 times larger for print. Your original always stays. [How it works](docs/guide.md#finish-a-picture).
 - **Make more of your best.** Pick several pictures or videos in the Library and **🎨 Render again**: each is drawn again the way it was made, with a new seed, and one box changes the settings for all of them. **Folders** keep them sorted, and **📁 Save to…** copies them where you want.
@@ -69,6 +69,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 </div>
 
 ## What's new
+
+**1.123.0 — The same person, everywhere.** The new **People** page keeps someone with one photo and a name. On Create, click their face under **Who is in it?** and say what happens. They come back in pictures and in clips, and can say a line in their own voice. Want other hair, just this once? Leave that one trait out for this picture. In the Library, show one person's work, and say whether it really is them with their photo beside it. You can also open any picture you made and choose **👤 Keep this person**. [How it works](docs/guide.md#people). Restart Prompt Maker once after updating.
+
+<img src="docs/screenshots/people.png" alt="The People page: one person with their photo, name, voice and what they look like" width="900">
 
 **1.122.0 — Finish a picture.** Nearly right, but the hand isn't? Open it in the Library, choose **✨ Fix or enlarge** and paint over the spot. **Fix** draws it better, **Remove** takes it out, **Replace** puts something else there, and the rest of the picture stays as it is. Ask for three tries and pick the best, then **make it larger** for print. It is drawn by a model that edits pictures (Qwen Image Edit, free), so light and style fit, and your original is never changed. Pictures from your computer work too. [How it works](docs/guide.md#finish-a-picture). Restart Prompt Maker once after updating.
 

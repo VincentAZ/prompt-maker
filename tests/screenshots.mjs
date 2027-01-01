@@ -358,6 +358,14 @@ const steps = {
     await shot('finish');
     await js(`fetch('/api/finish').then(r => r.json()).then(l => Promise.all(l.map(w => fetch('/api/finish/' + w.id, { method: 'DELETE' }))))`);
   },
+  async people() {
+    await open(`${DEMO}/#people`);
+    await sleep(1500);
+    await js(`document.querySelector('#peList [data-person]').click(); 1`);
+    await sleep(1500);
+    if (await js(`document.querySelector('#peSheet').value !== '' || document.querySelectorAll('#peMade .pe-made').length !== 2`)) throw new Error('Expected a person with two pictures, and no words.');
+    await shot('people');
+  },
   // A film of the sample videos (Ramen cook, Fisherman, Pier), with a voice, an effect and music under it.
   async ['video-editor']() {
     const { ask, made, clean } = await sampleSounds(), [song, rain, , , voice] = made;

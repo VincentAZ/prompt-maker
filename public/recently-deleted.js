@@ -2,9 +2,9 @@
 // 30 days. (Sketches, poses, scenes and films have their own, under Earlier versions: see page-keeper.js.)
 import { clock, sure } from './page-keeper.js';
 
-const KIND = { card: 'Everything of one idea', take: 'One prompt', render: 'Picture or video', folder: 'Folder', sound: 'Sound' };
+const KIND = { card: 'Everything of one idea', take: 'One prompt', render: 'Picture or video', folder: 'Folder', sound: 'Sound', person: 'Person' };
 const several = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const about = t => t.kind === 'sound' ? { speech: 'Speech', effect: 'Sound effect', music: 'Music' }[t.sound.kind] || 'Sound'
+const about = t => t.kind === 'person' ? 'Person' : t.kind === 'sound' ? { speech: 'Speech', effect: 'Sound effect', music: 'Music' }[t.sound.kind] || 'Sound'
   : t.kind === 'folder' ? (t.count ? `Folder with ${several(t.count, 'picture')}` : 'Empty folder')
   : t.kind === 'render' ? (t.files[0]?.kind === 'video' ? 'Video' : 'Picture')
     : [t.kind === 'take' ? 'One prompt' : several(t.takes, 'prompt'), t.count ? several(t.count, 'render') : ''].filter(Boolean).join(' · ');
@@ -27,7 +27,7 @@ export function recentlyDeleted({ buttons, api, toast, friendly, before, back, o
     const { items } = await api('/api/deleted');
     shown = items;
     list.replaceChildren(...items.map(card));
-    if (!items.length) list.textContent = 'Nothing here. What you delete in the Library, in Saved prompts or from Your sounds comes here first.';
+    if (!items.length) list.textContent = 'Nothing here. What you delete in the Library, in Saved prompts, on the People page or from Your sounds comes here first.';
     all.hidden = !items.length;
   }
   function card(t) {
@@ -42,7 +42,8 @@ export function recentlyDeleted({ buttons, api, toast, friendly, before, back, o
       const url = `/renders/${encodeURIComponent(file)}`;
       pics.append(kind === 'video' ? Object.assign(document.createElement('video'), { src: `${url}#t=0.1`, muted: true, preload: 'metadata' }) : Object.assign(new Image(), { src: url, alt: '', loading: 'lazy' }));
     }
-    if (t.kind === 'sound') pics.append(Object.assign(new Audio(), { src: `/sounds/${encodeURIComponent(t.sound.file)}`, controls: true, preload: 'none' }));
+    if (t.photo) pics.append(Object.assign(new Image(), { src: `/people/${encodeURIComponent(t.photo)}`, alt: '', loading: 'lazy' }));
+    else if (t.kind === 'sound') pics.append(Object.assign(new Audio(), { src: `/sounds/${encodeURIComponent(t.sound.file)}`, controls: true, preload: 'none' }));
     else if (!t.files.length) pics.textContent = t.kind === 'folder' ? '📁' : '📝';
     // Several prompts of one idea have the same title: its own words tell them apart.
     const words = t.kind === 'folder' ? '' : t.words, name = t.title || words || KIND[t.kind];

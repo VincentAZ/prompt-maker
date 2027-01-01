@@ -390,7 +390,11 @@ body.narrow .settings-nav { position: static; display: flex; flex-direction: row
 @media (max-width: 800px) {
   .lightbox { grid-template-columns: minmax(0, 1fr); }
   .lb-close, .lb-next { right: 14px; }
-  .lb-info { max-height: 65dvh; }
+  /* (The picture keeps to its own half: it never lies over the buttons.) */
+  .lb-info { max-height: 54dvh; }
+  .lb-stage { grid-template-rows: minmax(0, 1fr); }
+  .lb-stage img, .lb-stage video { max-height: 100%; min-height: 0; }
+  .lb-nav { top: 23dvh; }
 }
 
 /* Keep optional controls quiet and give words enough room. */

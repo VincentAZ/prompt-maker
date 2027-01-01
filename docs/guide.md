@@ -619,7 +619,33 @@ Put your videos in order, keep the best moments, and add voices, sound effects a
 - If a video or a sound in a film was deleted, it says so. **Take it out** under the timeline removes it, or bring it back from **Recently deleted**.
 - The film has the shape of its first clip; a clip in another shape gets black bars. Up to 60 clips and 60 sounds. Exporting needs ffmpeg (**Settings → Services**).
 
+### People
+
+Keep someone once, and bring them back in every picture and clip. Open **People** in the side bar.
+
+<img src="screenshots/people.png" alt="The People page: one person with their photo, name, voice and what they look like" width="900">
+
+**Add someone.** Click **＋ New person**, drop one clear photo and type a name. The best photo shows the face large and sharp, in even light, with nobody else in it. Or open a picture in your Library and choose **👤 Keep this person**. Prompt Maker keeps its own copy, so deleting the picture later changes nothing. If it is a real person, ask them first. The photos stay on your computer, with two exceptions. A **Cloud Brain** gets the photo each time it writes: a prompt with them, or what they look like. Create says so under their face. And a **ComfyUI on another computer** gets it to make the picture.
+
+**Use them.** On Create, under **Who is in it?**, click their face. Their photo and what they look like go into your prompt, and you type what happens: *reading on a balcony at sunrise*. If the model you picked can't keep the same person, Create says so and offers one that can: **Krea 2 Character** for pictures, **MiniMax H3 Reference** for clips. If you already had a picture of a place on Create, they are put into that place. On a video model that animates a picture, the clip starts from the picture you have there, with them in it; without a picture it starts from their photo. **As in my idea** takes them out again, and **↶ Undo** brings back what you had.
+
+**Change them for one picture.** Every prompt with them carries everything that makes them look like themselves. For one picture with other hair, or older, open **Change** (their name) **for this picture**, click what should change, and say how it is now in **Your idea**. It is left out until you click it again; what you saved for them stays as it is. When your idea mentions their hair, age, glasses or the like, Create offers to leave out their own. If you correct their character sheet on Create, **Save for** (their name) keeps the correction for every next picture.
+
+**On their own page**, click a face on **People** to:
+
+- **Make a picture**, **Make a clip**, or **Make them speak**. For speaking, the clip starts from their photo and they say your line in their own voice. To let them speak in a picture you already made, open it and choose **🗣 Make … speak**.
+- Give them a **voice** from [Voices & sound](#voices). It is used when you make them speak; in other clips the model makes up a voice. If they have none, or you deleted it, Prompt Maker never picks another one by itself: it tells you.
+- Change **What they look like**, one trait on a line. A Brain marked **👁 Sees pictures** writes it the first time you use them, or when you click **Write it from the photo**. Correct what it got wrong: that helps the likeness most.
+- Add **another photo**, up to four: another angle, or other light. MiniMax H3 Reference looks at two. **Make it the main photo** changes the one that is used for pictures. New pictures use it, also when they are on Create right now; older ones keep theirs.
+- See everything you **made with them**. In the Library, **Filters → Anyone** shows one person only.
+
+**Is it them?** Open a picture made with someone, and the viewer asks: **That's Sara**, **Close** or **Not Sara**. **Compare with the photo** puts their photo beside the picture. Prompt Maker gives no score, because a number would promise more than it knows: you know the face. Not them? **Try again** first, because every try differs. If it keeps failing, use a sharper photo: **Use another photo** takes you there. A picture made again with a workflow that didn't get their photo isn't counted as theirs.
+
+**Delete** puts a person in [Recently deleted](#recently-deleted) for 30 days (with the [DoD wipe](#deleting-for-good) on, it is for good, and the button asks first). What you made with them stays in your Library, with the photo it was made from. Opening such a prompt shows them as *deleted* under **Who is in it?**. Taking out one photo is for good. **Delete everything** takes everyone you keep, and their photos, too.
+
 ### Same person, every render
+
+To keep someone for more than one picture, use [People](#people). This part explains the two models behind it.
 
 Two models keep the person in your picture instead of repainting the picture: **Krea 2 Character** (pictures) and **MiniMax H3 Reference** (video clips with sound, MiniMax's *ref2va*). Your picture only tells them *who*: the place, clothes, pose, camera and light come from your theme. There is no denoise to set.
 
@@ -1178,7 +1204,7 @@ Drag a picture up to a folder, **No folder**, or **＋ New folder** (then name i
 
 #### Recently deleted
 
-Deleted the wrong one? Click **🗑 Recently deleted** in the **Library**, beside **Your renders**, or in **Saved prompts**. What you deleted waits there, newest first: a whole idea with its prompts and renders, one prompt, one picture or video, or a folder.
+Deleted the wrong one? Click **🗑 Recently deleted** in the **Library**, beside **Your renders**, or in **Saved prompts**. What you deleted waits there, newest first: a whole idea with its prompts and renders, one prompt, one picture or video, a folder, or a person.
 
 - **Bring back** puts it where it was: in its place, in its folder, with its stars, and with any change to the prompt you hadn't saved yet. Then **Show me** takes you straight to it.
 - Several prompts of one idea have the same title. The words under it tell them apart.
@@ -1462,6 +1488,8 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── huggingface.json # your Hugging Face token, for the model files behind an account (readable by you only)
 ├── civitai.json    # your Civitai API key, for the LoRAs and models Civitai hands to an account only (readable by you only)
 ├── elevenlabs.json # your ElevenLabs key, if you connected it (readable by you only)
+├── people.json     # the people you keep: their names, what they look like, and whose voice is whose
+├── people/         # your copies of their photos
 ├── sounds.json     # the speech, sound effects and music you made: their words, settings and stars
 ├── sounds/         # their files
 ├── model-files.json # the fingerprint of a model file that was read to check for a newer version, and the versions you said "not now" to

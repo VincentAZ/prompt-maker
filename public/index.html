@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="sound.css">
   <link rel="stylesheet" href="video-editor.css">
   <link rel="stylesheet" href="finish.css">
+  <link rel="stylesheet" href="people.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="sketch.css">
   <link rel="stylesheet" href="inspector.css">
@@ -49,7 +50,7 @@
 <a class="brand" href="#create" aria-label="Prompt Maker home"><img src="icon.svg?v=1.72.4" alt="" width="30" height="30"><span><span class="wordmark">prompt maker</span><small>Your local creative studio</small></span></a>
 <nav class="tabs" aria-label="Sections">
 <div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="finish" aria-label="Finish a picture" title="Finish a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l9.5-9.5M13 8l3 3M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"/></svg><span>Finish a picture</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
-<div class="nav-group"><p>Your studio</p><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices & sound" title="Voices & sound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices &amp; sound</span></button></div>
+<div class="nav-group"><p>Your studio</p><button type="button" data-view="people" aria-label="People" title="People"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.2 2.6 3.5 5.5"/></svg><span>People</span></button><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices & sound" title="Voices & sound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices &amp; sound</span></button></div>
 <div class="nav-group"><p>Automation</p><button type="button" data-view="chains" aria-label="Chains" title="Chains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H6a4 4 0 0 0 0 8h3m6-8h3a4 4 0 0 1 0 8h-3M8 12h8"/></svg><span>Chains</span></button><button type="button" data-view="batches" aria-label="Batches" title="Batches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Batches</span></button><button type="button" data-view="jobs" aria-label="Jobs" title="Jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V3h6v3M3 6h18v15H3zM3 11h18M10 11v3h4v-3"/></svg><span>Jobs</span></button></div>
 <div class="nav-bottom"><button type="button" data-view="help" aria-label="Help" title="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8"/><path d="M12 17h.01"/></svg><span>Help</span></button><button type="button" data-view="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button></div></nav>
 <button type="button" id="studioStatus" class="studio-status"><span class="dot"></span><span><b id="studioStatusTitle">Checking your studio</b><small id="studioStatusDetail">Local, private, and yours</small></span><span aria-hidden="true">›</span></button><p class="studio-version" id="studioVersion"></p></aside>
@@ -174,6 +175,39 @@
           </section>
           <section id="fnDone" class="card" hidden><h2>What you did</h2><div id="fnSteps" class="fn-done" role="group" aria-label="Go back to"></div></section>
         </aside>
+      </div>
+    </section>
+    <section id="view-people" class="view" aria-label="People">
+      <header class="pe-top">
+        <button id="peBack" type="button" class="btn small" hidden>← Everyone</button>
+        <h1 id="peTitle">People</h1>
+        <button id="peNew" type="button" class="btn primary">＋ New person</button>
+        <button id="peDeleted" type="button" class="btn small" title="What you deleted, for 30 days">Recently deleted</button>
+      </header>
+      <div id="peAll">
+        <p class="pe-lead">Keep someone once, and bring them back in every picture and clip: the same face, in any place, doing anything.</p>
+        <div id="peList" class="pe-list"></div>
+        <div id="peNone" class="card pe-none" hidden><h2>Nobody here yet</h2><p>One clear photo and a name is all it takes. Then pick them on Create under “Who is in it?”. You can also open a picture in your Library and press “Keep this person”.</p><p class="hint">Pictures are made with Krea 2 Character, clips with MiniMax H3 Reference. Both are free downloads, on the Models page.</p><button id="peFirst" type="button" class="btn primary">＋ New person</button></div>
+      </div>
+      <div id="peOne" class="pe-one" hidden>
+        <div class="pe-left">
+          <div id="pePhotos" class="pe-photos"></div>
+          <button id="peMore" type="button" class="btn small" title="Another angle or other light">＋ Another photo</button><input id="peMoreFile" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+          <p class="hint">Pictures use the main photo. Clips with MiniMax H3 Reference also look at the one after it.</p>
+        </div>
+        <div class="pe-right">
+          <div class="pe-go"><button id="pePicture" type="button" class="btn primary"></button><button id="peClip" type="button" class="btn"></button><button id="peSpeak" type="button" class="btn"></button></div>
+          <section class="card">
+            <label class="pe-field"><span>Name</span><input id="peName" maxlength="60" autocomplete="off"></label>
+            <div class="pe-field"><label for="peVoice">Voice</label><div class="pe-voice"><select id="peVoice"></select><button id="peHear" type="button" class="btn small">▶ Hear it</button><button id="peVoices" type="button" class="btn small">Make a voice</button></div><p id="peVoiceSay" class="hint"></p></div>
+          </section>
+          <section class="card">
+            <div class="pe-field"><label for="peSheet">What they look like</label><p id="peSheetHint" class="hint">All of this goes into every prompt with them. One thing on a line; correct what is wrong.</p><textarea aria-describedby="peSheetHint" id="peSheet" rows="9" maxlength="4000" spellcheck="true" placeholder="Face: round, soft jaw&#10;Eyes: light green&#10;Hair: long, red, wavy"></textarea></div>
+            <div class="row"><button id="peWrite" type="button" class="btn small"></button></div><p id="peWriteSay" class="hint" role="status"></p>
+          </section>
+          <button id="peDelete" type="button" class="btn small danger">Delete this person</button>
+        </div>
+        <section class="pe-works"><div class="pe-works-head"><h2 id="peMadeHead"></h2><button id="peInLibrary" type="button" class="btn small">See them in the Library</button></div><p id="peMadeNone" class="hint">What you make with them shows up here.</p><div id="peMade" class="pe-made-grid"></div></section>
       </div>
     </section>
     <section id="view-video-editor" class="view" aria-label="Video editor">
@@ -308,6 +342,15 @@
             </details>
           </section>
 
+          <section id="whoBlock" class="step who" aria-labelledby="whoTitle" hidden>
+            <header class="step-head"><h2 id="whoTitle">Who is in it?</h2></header>
+              <div id="whoFaces" class="who-faces"></div>
+              <div id="whoOffer" class="who-offer" role="status" hidden></div>
+              <p id="whoKeep" class="who-keep hint" hidden>Want to use this person again? <button type="button" id="whoKeepBtn" class="link-btn">Keep this person</button></p>
+              <details id="whoDiffer" class="who-differ" hidden><summary id="whoDifferHead"></summary><div id="whoTraits" class="who-traits"></div><p id="whoDifferSay" class="hint"></p></details>
+              <p id="whoMention" class="who-keep hint" hidden><span id="whoMentionSay"></span> <button type="button" id="whoMentionBtn" class="link-btn"></button></p>
+              <p id="whoCloud" class="hint" hidden></p>
+          </section>
           <section class="step" data-panel="create-image" data-default="collapsed">
             <header class="step-head"><span class="num">3</span><h2 id="imageStepTitle">Add an image</h2><span class="opt" id="imageStepOpt">optional</span></header>
             <p id="charLabel" class="zone-label" hidden><b>Character</b> <span class="muted">who performs: a clear, full shot of one character works best</span></p>
@@ -343,6 +386,7 @@
               <div class="sheet-head">
                 <span class="zone-label"><b>Character sheet</b> <span class="muted">same in every render</span></span>
                 <span class="sheet-acts">
+                <button type="button" id="sheetKeep" class="chip-btn" title="What you changed here goes on their page, for every next picture" hidden></button>
                 <button type="button" id="turnaroundBtn" class="chip-btn" title="Render a turnaround of this person (front, three-quarter, side, back and a face close-up) and use it as the picture: every render after that reproduces them from it">🪪 Turnaround</button>
                 <button type="button" id="sheetRedo" class="icon-btn" title="Write it again from the picture next time you create" aria-label="Write the character sheet again">↻</button>
                 </span>
@@ -698,6 +742,7 @@
                 </div>
                 <button type="button" id="reelUnrated" class="chip-btn" aria-pressed="false" title="Renders you haven't rated yet">Not rated yet</button>
                 <button type="button" id="reelLine" class="chip-btn" aria-pressed="false" title="Videos made with a spoken line" hidden>Spoken line</button>
+                <select id="reelPerson" class="reel-model" aria-label="Filter by person" hidden></select>
                 <select id="reelWorkflow" class="reel-model" aria-label="Filter by workflow" hidden></select>
                 <select id="reelLora" class="reel-model" aria-label="Filter by LoRA" hidden></select>
                 <select id="reelLook" class="reel-model" aria-label="Filter by look" hidden></select>
@@ -1286,6 +1331,19 @@
     </section>
   </main>
 
+  <dialog id="peAdd" class="modal pe-add" aria-labelledby="peAddTitle">
+    <form id="peAddForm" class="modal-body" autocomplete="off">
+      <header class="modal-head"><h2 id="peAddTitle">New person</h2></header>
+      <div>
+      <button id="peAddDrop" type="button" class="pe-drop"><img id="peAddPhoto" alt="The photo" hidden><span id="peAddAsk"><b>Add one clear photo</b><small>Drop it here, paste it, or click to browse. Best: the face large and sharp, in even light, one person.</small></span><span id="peAddOther" class="btn small glass" hidden>Another photo</span></button>
+      <input id="peAddFile" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+      <p class="hint">A real person? Ask them first. Photos stay on this computer, unless you use a Brain that runs online or a ComfyUI on another computer: those get the photo each time they work with it.</p>
+      <label class="pe-field"><span>Name</span><input id="peAddName" maxlength="60" placeholder="What you call them"></label>
+      <p id="peAddSay" class="warn-line" role="alert"></p>
+      </div>
+      <footer class="modal-foot"><button id="peAddCancel" type="button" class="btn">Cancel</button><button id="peAddGo" type="submit" class="btn primary">Save</button></footer>
+    </form>
+  </dialog>
   <dialog id="saveToDialog" class="modal" aria-labelledby="saveToTitle" data-not-assistant>
     <header class="modal-head">
       <h2 id="saveToTitle">📁 Save to…</h2>

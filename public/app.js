@@ -7,6 +7,7 @@ import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
 import { createFinish } from './finish.js';
+import { createPeople, whoOf } from './people.js';
 import { createLibraryFolders } from './library-folders.js';
 import { recentlyDeleted } from './recently-deleted.js';
 import { justified } from './justify.js';
@@ -916,8 +917,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', finish: 'Finish a picture', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'people', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', finish: 'Finish a picture', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', people: 'People', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -945,7 +946,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   $$('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
   reelFullScreen(false);
   placeReel(name);
-  const hash = ['help', 'finish'].includes(name) && sub ? `#${name}/${sub}` : `#${name}`; // (a help page has its own address, and so has the work on a picture)
+  const hash = ['help', 'finish', 'people'].includes(name) && sub ? `#${name}/${sub}` : `#${name}`; // (a help page has its own address, and so has the work on a picture)
   $('#studioPage').textContent = VIEW_LABELS[name];
   $('#studioGroup').textContent = ['create', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
@@ -954,6 +955,7 @@ function showView(name, { push = true, byUser = false } = {}) {
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
   if (name === 'finish') finishing.open(/^[a-f0-9]{12}$/.test(sub || '') ? sub : ''); else finishing.close();
+  if (name === 'people') people.open(/^[\w-]{1,60}$/.test(sub || '') ? sub : ''); else people.close();
   if (name === 'sketch') sketch.open();
   if (name === 'pose') pose.open();
   if (name === 'studio3d') openStudio3d();
@@ -1320,8 +1322,107 @@ const finishing = createFinish({
   back: id => showView(`finish/${id}`, { byUser: true }),
   library: () => showView('gallery', { byUser: true }), flows: id => { showView('models', { byUser: true }); if (id && modelById(id)) guardDirty(id, () => editModel(id)); },
 });
-// Every picture there is, the newest first.
-const pictureItems = list => list.flatMap(entry => (entry.variations || []).flatMap((v, index) => (v.renders || []).flatMap(render => render.files.filter(f => f.kind === 'image' && !f.missing).map(file => ({ entry, index, render, file }))))).sort((a, b) => String(b.render.createdAt).localeCompare(String(a.render.createdAt)));
+// People (public/people.js): someone you keep, and who is in it on Create. state.who: see there.
+const keepsPerson = m => Boolean(m?.characterSheet && !m.noImage);
+const personSlot = () => (keepsPerson(currentModel()) ? Math.max(0, pictureSlots().findIndex(s => s.label === 'Person')) : -1);
+function setWho(who, sheet) {
+  state.who = who;
+  saved.set('who', who);
+  if (sheet !== undefined) setSheet(sheet);
+}
+// A workflow that puts a person into a picture you have: the model's own, or the one that comes with the app.
+async function placeWorkflow(m) {
+  const find = () => workflowsFor(m.id).find(f => usesPlaceAndPerson(m, f.imageSlots));
+  if (find()) return find();
+  for (const t of await api(`/api/workflows/starters?model=${encodeURIComponent(m.id)}`).catch(() => [])) {
+    const p = await api('/api/workflows/prepare', { method: 'POST', body: { starter: t.key } }).catch(() => null);
+    if (!usesPlaceAndPerson(m, p?.mapping?.images)) continue;
+    await api('/api/workflows', { method: 'POST', body: { modelId: m.id, name: p.name, source: p.source, prompt: p.prompt, mapping: p.mapping, options: p.options, models: p.models } });
+    await loadWorkflows();
+    return find() || null;
+  }
+  return null;
+}
+// To the words they say, unfolded.
+function toLine() {
+  const p = $('#lineBlock').closest('[data-panel]') || $('#lineBlock');
+  if (p._btn) setPanel(p, false, false);
+  $('#lineBlock').scrollIntoView({ block: 'center' });
+  $('#lineText').focus({ preventScroll: true });
+}
+// A turnaround would take the place of their photo, so it isn't offered for someone you keep.
+function turnaroundShown(kept = Boolean(people.now())) { const m = currentModel(); $('#turnaroundBtn').hidden = kept || m?.kind !== 'image' || usesPlaceAndPerson(m, pictureSlots()); }
+// A model that makes a photo speak: it animates a picture and takes a spoken line. The one you have set up comes first.
+const TALKERS = ['minimax-h3', 'ltx-2-3'];
+const talker = () => { const all = TALKERS.map(modelById).filter(Boolean), says = m => workflowsFor(m.id).some(f => f.maps?.audio); return all.find(m => m.id === state.modelId && says(m)) || all.find(says) || all[0] || null; };
+const people = createPeople({
+  api, stream: streamApi, esc, toast, friendly, announce, confirmClick, final: () => Boolean(state.dodWipe),
+  readPhoto: f => readImage(f, 2048),
+  scaled: async url => readImage(await (await fetch(url)).blob()),
+  bring: async url => {
+    const { dataUrl, ratio } = await readImage(await (await fetch(url)).blob());
+    return { file: (await api('/api/images', { method: 'POST', body: { image: dataUrl } })).file, ratio };
+  },
+  made: () => renderItems(state.history), media: file => mediaTag(file), watch: (items, at) => openLightbox(items, at),
+  brain: () => { const b = selectedLlm(); return b && { id: b.id, name: b.name, vision: b.vision, cloud: Boolean(b.cloud) }; },
+  voices: async () => { if (!voices.status) await loadVoices(); return voices.list; },
+  hear: id => { const v = voiceById(id); if (v?.file) new Audio(`/voice/${encodeURIComponent(v.file)}`).play().catch(() => {}); },
+  voicesPage: () => showView('voices', { byUser: true }),
+  open: (page = 'create') => { showView(page, { byUser: true }); if (page === 'create') setCreateWorkspace('create'); },
+  goTo: id => { if (isView('people')) history.replaceState(null, '', id ? `#people/${id}` : '#people'); },
+  changed: () => { if (isView('gallery')) renderReel(); },
+  form: {
+    model: currentModel, models: kind => state.models.filter(m => keepsPerson(m) && (!kind || m.kind === kind)),
+    slot: personSlot, pictures: () => [state.image, ...state.extras], sheet: () => state.sheet, byHand: () => state.manual,
+    another: () => pictureSlots().findIndex(s => s.label === 'Another picture of them'),
+    who: () => state.who, setWho,
+    first: () => { const m = currentModel(); return m?.kind === 'video' && !m.noImage && !m.motionVideo && !m.fixedPrompt && modelTask(m) === 'animate'; },
+    speaker: talker, toLine, arrives, idea: () => $('#theme').value, drawn: on => { turnaroundShown(on); imageStepSays(); },
+    // Their photo starts a clip, or goes somewhere new (not: this same photo again).
+    role() {
+      const want = personSlot() < 0 ? 'animate' : effectiveRole() === 'recreate' ? rolesFor(currentModel())[0] : '';
+      if (!want) return;
+      state.imageRole = want; saved.set('imageRole', want); renderRole();
+    },
+    // The picture on the form once it is stored (a moment after it was dropped).
+    async stored() {
+      for (let i = 0; i < 100 && state.image && !state.image.file; i++) await new Promise(r => setTimeout(r, 50));
+      return state.image?.file ? state.image : null;
+    },
+    // Their voice, or none: never the voice of whoever was there before.
+    voice: () => state.line.voice, setVoice: id => { const v = voices.list.some(x => x.id === id) ? id : ''; if (v !== state.line.voice) setLine({ ...state.line, voice: v }); },
+    async speak() { const m = talker(); selectModel(m.id); await ensureLineWorkflow(m); renderRole(); },
+    put(at, pic) {
+      if (at === 0) return setImage(pic);
+      const files = state.extras.map(x => x?.file || null);
+      while (files.length < at) files.push(null);
+      files[at - 1] = pic?.file || null;
+      setExtras(files);
+    },
+    snapshot: () => ({ model: state.modelId, flow: activeWorkflowId(state.modelId), image: state.image, extras: state.extras.map(x => x?.file || null), sheet: state.sheet, who: state.who, role: state.imageRole, line: { ...state.line } }),
+    restore(s) {
+      if (s.model !== state.modelId) selectModel(s.model);
+      if (s.flow && s.flow !== activeWorkflowId(s.model)) { pickWorkflow(s.model, s.flow); renderRole(); }
+      setImage(s.image); setExtras(s.extras); setWho(s.who, s.sheet);
+      state.imageRole = s.role; saved.set('imageRole', s.role);
+      setLine(s.line); renderRole();
+    },
+    // Switches to a model that keeps a person. The picture that was in step 3 stays as the place they are put into.
+    async use(m, alone) {
+      const place = !alone && personSlot() < 0 && state.image && state.image.file !== state.who?.file ? state.image : null;
+      const flow = m.kind === 'image' && place ? await placeWorkflow(m) : null;
+      selectModel(m.id);
+      const plain = !flow && workflowsFor(m.id).find(f => !usesPlaceAndPerson(m, f.imageSlots));
+      if (flow || (plain && usesPlaceAndPerson(m, pictureSlots()))) { pickWorkflow(m.id, (flow || plain).id); renderRole(); }
+      if (flow) setImage(place); else setExtras([]);
+      return flow ? 'place' : place ? 'out' : '';
+    },
+    library: id => { setReelFilter({ ...REEL_FILTER_NONE, person: id }); showView('gallery', { byUser: true }); },
+  },
+});
+// Everything there is to see, the newest first; and the pictures of it.
+const renderItems = list => list.flatMap(entry => (entry.variations || []).flatMap((v, index) => (v.renders || []).flatMap(render => render.files.filter(f => (f.kind === 'image' || f.kind === 'video') && !f.missing).map(file => ({ entry, index, render, file }))))).sort((a, b) => String(b.render.createdAt).localeCompare(String(a.render.createdAt)));
+const pictureItems = list => renderItems(list).filter(it => it.file.kind === 'image');
 function finishPicture(it) { closeLightbox(); showView('finish', { byUser: true }); finishing.begin(it.render.id, it.file.file); }
 function updateReelJoin(items = reelItems) {
   const picked = items.filter(it => reelPicked.has(reelKey(it)));
@@ -1408,7 +1509,7 @@ function renderVoices() {
         <button type="button" class="btn small" data-act="sample" title="Hear its sample" ${v.file ? '' : 'disabled'}>▶ Sample</button>
         <button type="button" class="btn small primary" data-act="say" title="Write what it should say">🗣 Use it</button>
         <button type="button" class="btn small" data-act="rename" title="Rename">✏</button>
-        <button type="button" class="btn small ${v.sure ? 'danger' : ''}" data-act="delete" title="Delete this voice">${v.sure ? 'Sure? 🗑' : '🗑'}</button>
+        <button type="button" class="btn small ${v.sure ? 'danger' : ''}" data-act="delete" title="Delete this voice">${v.sure ? `${people.withVoice(v.id) ? `It is the voice of ${esc(people.withVoice(v.id))}. ` : ''}Sure? 🗑` : '🗑'}</button>
       </span>
       <span class="vl-desc">${esc(v.description || '')}</span>
       <div class="vl-audio">${v.playing ? `<audio controls src="${esc(v.playing.url)}"></audio><p class="vl-said">${esc(v.playing.label)}</p>` : ''}</div>
@@ -1638,7 +1739,10 @@ function renderLine() {
   const sel = $('#lineVoice');
   const options = `<option value="">No line</option>${voices.list.map(v => `<option value="${esc(v.id)}">🎙 ${esc(v.name)}${localVoice(v) ? '' : ' (ElevenLabs, uses credits)'}</option>`).join('')}`;
   if (sel.innerHTML !== options) sel.innerHTML = options;
-  if (state.line.voice && !voices.list.some(v => v.id === state.line.voice)) state.line.voice = freeVoice()?.id || '';
+  // A voice that was deleted is never replaced by another one unasked: the line then has none, and says so.
+  const lost = Boolean(state.line.voice) && !voices.list.some(v => v.id === state.line.voice);
+  if (lost) state.line.voice = '';
+  $('#lineVoice').classList.toggle('lost', lost || Boolean(state.line.text && !state.line.voice));
   sel.value = state.line.voice;
   if (document.activeElement !== $('#lineText')) $('#lineText').value = state.line.text;
   $('#lineText').disabled = !voices.list.length;
@@ -1652,12 +1756,13 @@ function lineCosts() {
   const v = voices.list.find(x => x.id === state.line?.voice), text = clean(state.line?.text), paid = v && text && !localVoice(v);
   clearTimeout(lineCostTimer);
   if (paid) lineCostTimer = setTimeout(() => sound.known().then(() => { if (clean(state.line?.text) === text && state.line.voice === v.id) say(); }, () => {}), 300); // (said before? then it is free)
+  if (text && !v && voices.list.length) { $('#lineHint').textContent = 'Nobody says this yet: pick a voice, or the video is made without the line.'; return; }
   const say = () => { $('#lineHint').textContent = `When you create, the line is said in that voice, and the video follows it (it's made at least as long as the line).${paid ? ` ${sound.lineCost(v, text)}` : ''}`; };
   say();
 }
 $('#lineVoice').addEventListener('change', () => { setLine({ ...state.line, voice: $('#lineVoice').value }); if ($('#lineVoice').value && !state.line.text) $('#lineText').focus(); });
 $('#lineText').addEventListener('input', () => { state.line.text = $('#lineText').value; saved.set('line', state.line); lineCosts(); $('#lineClear').hidden = !state.line.text && !state.line.voice; });
-$('#lineText').addEventListener('change', () => setLine({ voice: state.line.voice || freeVoice()?.id || '', text: $('#lineText').value }));
+$('#lineText').addEventListener('change', () => setLine({ voice: state.line.voice || (people.now() ? '' : freeVoice()?.id) || '', text: $('#lineText').value }));
 $('#lineClear').addEventListener('click', () => { setLine({ voice: '', text: '' }); $('#lineText').focus(); });
 $('#lineSwitchBtn').addEventListener('click', async () => {
   const b = $('#lineSwitchBtn');
@@ -3014,6 +3119,15 @@ const SHEET_HINT = {
 const ROLE_WORDS = { character: ['Character', 'It does the moves'], recreate: ['Recreate', 'Rebuild this image'] };
 const PERSON_ROLE_WORDS = { character: ['New scene', 'Same person, somewhere new'], recreate: ['Recreate', 'Same person, this picture'] };
 
+// The picture on the form is someone's own photo: it says so, instead of asking for one.
+let imageStep = null;
+function imageStepSays() {
+  if (!imageStep) return;
+  const on = people.now(), theirs = on && !on.mine && state.image?.file === on.file;
+  $('#imageStepTitle').textContent = theirs ? `${on.name}’s photo` : imageStep[0];
+  $('#imageStepOpt').textContent = theirs ? 'from People' : imageStep[1];
+}
+
 function renderRole() {
   const m = currentModel();
   const editing = m?.task === 'edit';
@@ -3068,8 +3182,10 @@ function renderRole() {
     $('#roleHint').textContent = 'Your first photo sets the scene and lighting. The second shows who goes there.';
   }
   $('#sheetBlock').hidden = !m?.characterSheet || !hasImage || state.manual || Boolean(m?.noImage);
+  imageStep = [$('#imageStepTitle').textContent, $('#imageStepOpt').textContent];
+  people.drawWho();
   try { renderLine(); } catch (err) { console.error('line block:', err); } // never in the way of the rest of your inputs
-  $('#turnaroundBtn').hidden = paired || m?.kind !== 'image';
+  turnaroundShown();
   renderExtraSlots();
   if (isView('sketch')) sketch.updateSlots(); // workflows can arrive after a reload on Sketch
   $('#themeOpt').textContent = m?.fixedPrompt ? 'not needed' : state.manual ? 'sent word for word' : hasImage || (motion && state.video) ? 'optional' : '';
@@ -3086,9 +3202,10 @@ function setSheet(text, { persist = true } = {}) {
   if ($('#sheetText').value !== state.sheet) $('#sheetText').value = state.sheet;
   if (persist) saved.set('sheet', state.sheet);
 }
-$('#sheetText').addEventListener('input', () => setSheet($('#sheetText').value));
+$('#sheetText').addEventListener('input', () => { setSheet($('#sheetText').value); people.drawWho(); });
 $('#sheetRedo').addEventListener('click', () => {
   setSheet('');
+  if (state.who) { setWho({ ...state.who, without: [] }); people.drawWho(); }
   toast('🧾 A fresh character sheet is written from your picture next time you create');
 });
 
@@ -3469,9 +3586,8 @@ $('#theme').addEventListener('input', e => {
 // source: the render this image came from, when it's the next step of a chain (kept as a link, and its
 // original file is what ComfyUI gets).
 // An image as the LLM gets it: a JPEG data URL of at most 1536px, plus its shape (width / height).
-async function readImage(blob) {
+async function readImage(blob, max = 1536) {
   const bitmap = await createImageBitmap(blob);
-  const max = 1536;
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
@@ -3480,7 +3596,7 @@ async function readImage(blob) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return { dataUrl: canvas.toDataURL('image/jpeg', 0.9), ratio: bitmap.width / bitmap.height };
+  return { dataUrl: canvas.toDataURL('image/jpeg', 0.9), ratio: bitmap.width / bitmap.height, width: canvas.width, height: canvas.height };
 }
 
 // A render as the next step's input image, stored like an upload (ComfyUI still gets the original).
@@ -3526,6 +3642,7 @@ async function loadImageFile(file, { source = null, quiet = false } = {}) {
     if (state.image?.dataUrl === dataUrl) {
       state.image = { file: name, dataUrl, ratio, source };
       saved.set('image', name);
+      people.drawWho(); // (a photo that is stored can be kept as someone)
     }
     if (quiet) return;
     toast(aspect ? `🖼️ Image added · aspect set to ${aspect} to match` : '🖼️ Image added');
@@ -3652,6 +3769,7 @@ async function loadExtraFile(i, file, { source = null } = {}) {
     saved.set('extras', state.extras.map(x => x?.file || null));
     syncHolds();
     renderWorkflowWarning();
+    people.drawWho();
     toast(`🖼️ ${pictureSlots()[i + 1]?.label || `Picture ${i + 2}`} added`);
   } catch (err) {
     state.extras[i] = null;
@@ -3665,6 +3783,7 @@ function setExtras(files) {
   while (state.extras.length && !state.extras.at(-1)) state.extras.pop();
   saved.set('extras', state.extras.map(x => x?.file || null));
   renderExtraSlots();
+  people.drawWho();
   syncHolds();
 }
 $('#extraSlots').addEventListener('click', e => {
@@ -4911,11 +5030,12 @@ const libraryFolders = createLibraryFolders({ api, $, $$, esc, toast, announce, 
   cover: file => mediaTag(file),
   // (After a move the selection has done its work: left on, the next Delete would take all of it.)
   clearPicked: () => { if (reelSelecting) $('#reelSelect').click(); else clearReelPicked(); } });
-recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted'), $('#sndDeleted')], api, toast, friendly,
+recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted'), $('#sndDeleted'), $('#peDeleted')], api, toast, friendly,
   before: () => (state.busy ? Promise.reject(new Error('Hold on, a prompt is still being written.')) : flushEdits()), // (what you are changing in the takes on the stage)
   gone: ({ kind, entry, take }) => { if (kind === 'card' || kind === 'take') dropEdits(d => isEdit(d, { entry, take })); },
   // The one that came back, on screen.
-  async open({ kind, entry, folder, take, render, sound: s }) {
+  async open({ kind, entry, folder, take, render, sound: s, person }) {
+    if (kind === 'person') return showView(`people/${person.id}`, { byUser: true });
     if (kind === 'sound') { showView('voices', { byUser: true }); return sound.show(s.id); }
     if (kind === 'folder') { showView('gallery', { byUser: true }); return libraryFolders.open(folder.id); }
     const card = state.history.find(e => e.id === entry.id);
@@ -4930,8 +5050,9 @@ recentlyDeleted({ buttons: [$('#reelDeleted'), $('#historyDeleted'), $('#sndDele
     state.cards.find(c => c.index === at)?.el.scrollIntoView({ block: 'nearest' });
   },
   // Back in the Library, in Saved prompts, and on the stage when its card is open there.
-  async back({ entry, sound: s }) {
+  async back({ entry, sound: s, person }) {
     if (s) return sound.reload();
+    if (person) return people.reload();
     await libraryFolders.load();
     if (entry) {
       historyDeletes++; // (a list asked for before this is without it)
@@ -4993,7 +5114,7 @@ function allRenders() {
 
 // The filters, remembered (all but the words to find).
 // (stars: the ratings picked, as digits: '13' shows the ★ and the ★★★ ones.)
-const REEL_FILTER_NONE = { kind: '', session: false, stars: '', model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '' };
+const REEL_FILTER_NONE = { kind: '', session: false, stars: '', model: '', when: '', shape: '', unrated: false, line: false, workflow: '', lora: '', look: '', person: '' };
 const reelFilter = { ...REEL_FILTER_NONE, ...saved.get('reelFilter', {}), q: '', hidden: false };
 if ('min' in reelFilter) { if (!reelFilter.stars && reelFilter.min > 0) reelFilter.stars = '1234'.slice(reelFilter.min - 1); delete reelFilter.min; } // (saved by an older version, as "★★ & up")
 // (model: the ids of the models picked, with | between them.)
@@ -5094,7 +5215,8 @@ function reelMatch(it) {
   if (f.workflow && (it.render.workflowName || '') !== f.workflow) return false;
   if (f.lora && !(it.render.loras || []).some(l => l.name === f.lora)) return false;
   if (f.look && reelLookOf(it.entry) !== f.look) return false;
-  const text = `${it.entry.theme || ''} ${it.render.text || ''} ${renderModelOf(it).name || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
+  if (f.person && whoOf(it)?.id !== f.person) return false;
+  const text = `${it.entry.theme || ''} ${whoOf(it) ? people.nameIn(it.entry) : ''} ${it.render.text || ''} ${renderModelOf(it).name || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
   return reelWords(f.q).every(w => text.includes(w));
 }
 
@@ -5105,7 +5227,7 @@ function reelJobMatch(j) {
   if (!libraryFolders.jobMatches(j)) return false;
   const kind = modelById(j.modelId)?.kind === 'video' ? 'video' : 'image';
   if ((f.stars && !f.unrated) || (f.kind && kind !== f.kind) || (f.model && !reelModels().includes(j.modelId))) return false;
-  if ((f.when && f.when !== 'today') || f.line || f.lora || f.look || (f.workflow && j.workflowName !== f.workflow)) return false;
+  if ((f.when && f.when !== 'today') || f.line || f.lora || f.look || f.person || (f.workflow && j.workflowName !== f.workflow)) return false;
   if (f.shape) { const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(j.aspectRatio || ''); if (!m || shapeOf(m[1] / m[2]) !== f.shape) return false; }
   const text = `${j.theme || ''} ${j.modelName || ''} ${j.workflowName || ''}`.toLowerCase();
   return reelWords(f.q).every(w => text.includes(w));
@@ -5212,7 +5334,7 @@ function renderReelFilters(all) {
   }
   $$('button', row).forEach(b => b.setAttribute('aria-pressed', b.dataset.model ? picked.includes(b.dataset.model) : !picked.length));
   // Menus of what the renders were made with: a workflow, a LoRA, a look. Each shows once there's a choice.
-  const menuOf = (id, field, label, pairs) => {
+  const menuOf = (id, field, label, pairs, least = 2) => {
     const items = [...new Map(pairs.filter(([v]) => v).map(([v, name]) => [v, name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
     if (f[field] && !items.some(([v]) => v === f[field])) f[field] = '';
     const el = $(id);
@@ -5220,8 +5342,9 @@ function renderReelFilters(all) {
     const k = JSON.stringify(opts);
     if (el.dataset.key !== k) { el.dataset.key = k; el.innerHTML = opts.map(([v, name]) => `<option value="${esc(v)}">${esc(name)}</option>`).join(''); }
     el.value = f[field];
-    el.hidden = items.length < 2 && !f[field];
+    el.hidden = items.length < least && !f[field];
   };
+  menuOf('#reelPerson', 'person', 'Anyone', all.map(it => [whoOf(it)?.id || '', people.nameIn(it.entry)]), 1);
   menuOf('#reelWorkflow', 'workflow', 'Any workflow', all.map(it => [it.render.workflowName || '', it.render.workflowName || '']));
   menuOf('#reelLora', 'lora', 'Any LoRA', all.flatMap(it => (it.render.loras || []).map(l => [l.name, loraShort(l.name)])));
   menuOf('#reelLook', 'look', 'Any look', all.map(it => [reelLookOf(it.entry), reelLookOf(it.entry)]));
@@ -5235,7 +5358,7 @@ function renderReelFilters(all) {
   $('#reelLine').setAttribute('aria-pressed', f.line);
   if ($('#reelFind') !== document.activeElement) $('#reelFind').value = f.q;
   const count = reelActive().length + Number(Boolean(f.hidden)) + Number(Boolean(f.q.trim()));
-  const fine = ['when', 'shape', 'unrated', 'line', 'workflow', 'lora', 'look'];
+  const fine = ['when', 'shape', 'unrated', 'line', 'person', 'workflow', 'lora', 'look'];
   if (reelActive().some(k => fine.includes(k)) && $('#reelFilterToggle').getAttribute('aria-expanded') !== 'true') { // a finer filter is on: show it
     $('#reelFilterToggle').setAttribute('aria-expanded', 'true');
     $('#reelFilters').classList.add('filters-open');
@@ -5255,7 +5378,7 @@ $('#reelWhen').addEventListener('click', e => { const b = e.target.closest('butt
 $('#reelShape').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setReelFilter({ shape: b.dataset.shape === reelFilter.shape ? '' : b.dataset.shape }); });
 $('#reelUnrated').addEventListener('click', () => setReelFilter({ unrated: !reelFilter.unrated }));
 $('#reelLine').addEventListener('click', () => setReelFilter({ line: !reelFilter.line }));
-for (const [id, field] of [['#reelWorkflow', 'workflow'], ['#reelLora', 'lora'], ['#reelLook', 'look']]) $(id).addEventListener('change', e => setReelFilter({ [field]: e.target.value }));
+for (const [id, field] of [['#reelPerson', 'person'], ['#reelWorkflow', 'workflow'], ['#reelLora', 'lora'], ['#reelLook', 'look']]) $(id).addEventListener('change', e => setReelFilter({ [field]: e.target.value }));
 
 function setReelFilter(change) {
   Object.assign(reelFilter, change);
@@ -5361,7 +5484,7 @@ function reelTile(it) {
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
   const flowName = it.render.workflowName || '';
-  const made = $('#reelSort').value === 'workflow' && flowName ? flowName : [model.name, flowTag(flowName, model.name)].filter(Boolean).join(' · ');
+  const made = [people.nameIn(it.entry), ...($('#reelSort').value === 'workflow' && flowName ? [flowName] : [model.name, flowTag(flowName, model.name)])].filter(Boolean).join(' · '); // (who is in it comes first)
   const who = brainLine(it);
   $('.rt-model', cell).textContent = $('.rt-model', cell).title = made;
   $('.rt-brain', cell).textContent = $('.rt-brain', cell).title = who;
@@ -6813,11 +6936,13 @@ function setThemeQuietly(text) {
 async function newSession() {
   if (state.busy) return;
   await flushEdits();
-  const before = { theme: $('#theme').value, image: state.image, extras: state.extras.map(x => x?.file || null), sheet: state.sheet, video: state.video?.file ? state.video : null, entry: state.entry?.id ? state.entry : null, timings: state.timings };
+  const before = { theme: $('#theme').value, image: state.image, extras: state.extras.map(x => x?.file || null), sheet: state.sheet, who: state.who, video: state.video?.file ? state.video : null, entry: state.entry?.id ? state.entry : null, timings: state.timings };
   showError('');
   setThemeQuietly('');
   setImage(null);
   setExtras([]);
+  setWho(null);
+  people.drawWho();
   setVideo(null);
   state.timings = {};
   closeRun();
@@ -6837,6 +6962,8 @@ async function newSession() {
       setImage(before.image);
       setExtras(before.extras);
       if (before.image) setSheet(before.sheet); // (after both pictures: a new one starts a fresh sheet)
+      setWho(before.who);
+      people.drawWho();
       if (before.video) restoreVideo(before.video);
       if (before.entry) {
         state.timings = before.timings;
@@ -7100,10 +7227,11 @@ async function formRead(body, m, coming = null) {
     // The picture that was being read at the click is on the form now: the request takes the pictures as they are
     // (and the shape and size the picture brought, on the model it was clicked for). The rest stays as read.
     await coming;
-    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet']) delete body[k];
+    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet', 'person']) delete body[k];
     const now = formBody(m, body.theme, body.video || null);
-    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet']) if (k in now) body[k] = now[k];
+    for (const k of ['imageFile', 'image', 'source', 'images', 'imageSlots', 'characterSheet', 'person']) if (k in now) body[k] = now[k];
     if (currentModel() === m) Object.assign(body, { aspectRatio: now.aspectRatio, resolution: now.resolution });
+    if (body.line) { if (now.line) body.line = { ...body.line, voice: now.line.voice }; else delete body.line; } // (the voice came with them)
     slots = body.images ? pictureSlots().slice(1).map((sl, i) => state.extras[i] || null) : null;
   }
   await flushEdits();
@@ -7128,6 +7256,7 @@ function formBody(m, theme, motion) {
     ...(state.image?.source && !m.noImage ? { source: state.image.source } : {}),
     ...(pictureSlots().length > 1 && !m.noImage ? { images: pictureSlots().slice(1).map((sl, i) => state.extras[i]?.file || null), imageSlots: pictureSlots().map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
     ...(motion ? { video: motion } : {}),
+    ...(m.id === currentModel()?.id ? people.says() : {}), // who is in it
     ...(m.kind === 'video' && state.line.voice && state.line.text.trim() && activeFlow()?.maps?.audio ? { line: { voice: state.line.voice, text: state.line.text.trim() } } : {}), // 🎙 what they say
   };
   if (state.image?.source && m.kind === 'video' && !m.motionVideo && !m.noImage) saved.set('animateModel', m.id);
@@ -7179,6 +7308,7 @@ async function runGeneration(body, m, { rendersNext = false } = {}) {
           ? usesPlaceAndPerson(currentModel(), pictureSlots()) && state.extras[0]?.file === body.images?.[0]
           : !usesPlaceAndPerson(currentModel(), pictureSlots()) && (body.imageFile ? state.image?.file === body.imageFile : state.image?.dataUrl === body.image);
         if (state.image && samePerson && !state.sheet.trim()) setSheet(ev.text);
+        if (body.person) people.wrote();
       } else if (ev.type === 'delta' && card) {
         showStreaming(card, ev.text, ev.thinking, ev.reasoningChars, ev.reasoning);
       } else if (ev.type === 'done' && card) {
@@ -7858,7 +7988,7 @@ for (const button of $$('.dod-passes button')) button.addEventListener('click', 
 // server deletes it all (DELETE /api/history) and the page starts afresh, without what the form remembered either.
 // The window's own storage keeps old copies of what was typed, which only go while the window is closed: the page
 // hands its settings to the server (keep), and a last dialog closes the window.
-const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'manual', 'chain', 'finishDraft'];
+const WORK_KEYS = ['holds', 'sound', 'theme', 'takeEdits', 'poseWords', 'image', 'imageSource', 'extras', 'video', 'line', 'sheet', 'who', 'manual', 'chain', 'finishDraft'];
 $('#wipeBtn').addEventListener('click', async () => {
   const dlg = $('#wipeDlg');
   // A page newer than the app that's running (updated, not restarted yet): the old app would leave copies behind.
@@ -7869,7 +7999,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
-  $('#wipeWhat').textContent += ' All your sketches, poses, 3D scenes and unfinished films will be deleted too.';
+  $('#wipeWhat').textContent += ' All your sketches, poses, 3D scenes and unfinished films will be deleted too, and everyone you keep on People, with their photos.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';
@@ -8350,7 +8480,9 @@ async function loadForm(entry) {
   const src = entry.source;
   setImage(entry.imageFile ? { file: entry.imageFile, ...(src ? { source: { entryId: src.entryId, index: src.index, renderId: src.renderId, file: src.file, modelName: src.modelName, seed: src.seed } } : {}) } : null);
   if (modelById(entry.modelId)?.motionVideo) restoreVideo(entry.video);
-  if (entry.characterSheet) setSheet(entry.characterSheet);
+  if (entry.characterSheet !== undefined) setSheet(entry.characterSheet);
+  setWho(people.from(entry));
+  people.drawWho();
   if (entry.line || state.line.text) setLine(entry.line ? { voice: entry.line.voice?.id || '', text: entry.line.text || '' } : { voice: '', text: '' }, { persist: false });
   setVariations(entry.variations.length, { persist: false });
   if (!entry.fixed && Boolean(entry.manual) !== state.manual) setManual(entry.manual); // (a fixed prompt is the model's, not ✍️ yours)
@@ -13084,6 +13216,7 @@ function testBody(x, flow, base, name, { brain = null, takes = 1, pics: form = [
     : (isSize(base.resolution) && resolutionFor({ ...x, resolutions: choices }, aspectRatio, base.resolution)) || resolutionFor({ ...x, resolutions: choices }, aspectRatio, x.defaults.resolution) || (choices.includes(x.defaults.resolution) ? x.defaults.resolution : choices[0]) || x.defaults.resolution;
   const slots = !x.noImage && !x.motionVideo ? flow.imageSlots || [] : [];
   const [picture, ...others] = x.noImage ? [] : picturesFor(x, slots, pics);
+  const theirs = keepsPerson(x) && state.who && [picture, ...others][Math.max(0, slots.findIndex(s => s.label === 'Person'))]?.file === state.who.file;
   return {
     modelId: x.id,
     theme: base.theme,
@@ -13093,12 +13226,13 @@ function testBody(x, flow, base, name, { brain = null, takes = 1, pics: form = [
     duration: x.kind === 'video' && x.durations.length ? base.duration || x.defaults.duration : '',
     length: base.length,
     temperature: base.temperature,
-    ...(brain ? { variations: takes, llmModel: brain, kept: structuredClone(writingNow(brain)), ...(base.look ? { look: base.look } : {}), ...(x.characterSheet && picture && state.sheet.trim() ? { characterSheet: state.sheet } : {}) } : { variations: 1, manual: true }),
+    ...(brain ? { variations: takes, llmModel: brain, kept: structuredClone(writingNow(brain)), ...(base.look ? { look: base.look } : {}), ...(x.characterSheet && picture && state.sheet.trim() ? { characterSheet: state.sheet } : theirs && state.who.without.length ? { characterSheet: '' } : {}) } : { variations: 1, manual: true }),
     batch: name,
     ...(picture ? (picture.file ? { imageFile: picture.file } : { image: picture.dataUrl }) : {}),
     ...(picture?.source ? { source: picture.source } : {}),
     ...(slots.length > 1 ? { images: others.map(p => p?.file || null), imageSlots: slots.map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
     ...(unseen && picture ? { unseen: true } : {}),
+    ...(theirs ? { person: { id: state.who.id } } : picture && people.says().person === null ? { person: null } : {}),
     ...(x.motionVideo && video ? { video } : {}),
     ...(x.kind === 'video' && base.line && flow.maps?.audio ? { line: base.line } : {}),
   };
@@ -14033,9 +14167,9 @@ const characterTarget = () => (currentModel()?.motionVideo ? currentModel() : st
 // Starts the next step from a render: it becomes the input image on Create, linked back to where it came from.
 // animate: switch to a video model and use the still as the first frame. character: switch to a character-animation
 // model (Wan Animate 2) with the still as the character, for the motion video in your inputs.
-async function continueFrom(it, { animate, character = false }) {
+async function continueFrom(it, { animate, character = false, speak = false }) {
   if (state.busy) return toast('Hold on, a prompt is still cooking. Stop it or wait.', true);
-  const target = character ? characterTarget() : animate ? animateTarget() : null;
+  const target = speak ? talker() : character ? characterTarget() : animate ? animateTarget() : null;
   if (animate && !target) return toast('Add a video model first (Models tab).', true);
   if (character && !target) return toast('Add a character-animation model first, like Wan Animate 2 (Models tab).', true);
   let blob;
@@ -14052,9 +14186,17 @@ async function continueFrom(it, { animate, character = false }) {
     if (target.id !== state.modelId) selectModel(target.id);
     state.imageRole = character ? 'character' : 'animate';
     saved.set('imageRole', state.imageRole);
+    if (speak) { await ensureLineWorkflow(target); renderRole(); }
   }
   const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null };
   await loadImageFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source, quiet: true });
+  // (Whoever it was made with is in it, unless you said it isn't them.)
+  const them = whoOf(it) && it.render.likeness !== 'no' ? await people.inPicture(whoOf(it)) : null;
+  if (speak) {
+    replaceTheme('');
+    toast(them && !them.voice ? `Type what ${them.name} says, and pick a voice. The clip starts from this picture.` : `Type what ${them?.name || 'they'} says. The clip starts from this picture.`);
+    return toLine();
+  }
   if (character) {
     toast(`🧍 Your still is the character for ${target.name}.${state.video ? ' Say where they are (or leave it to the AI), then use the main button' : ' Now add a motion video for its moves'}`);
     announce(`The still is now the character for ${target.name}.`);
@@ -14824,6 +14966,7 @@ function openLightbox(items, index, { fromGallery = false, fromReel = false, com
   lb.fromGallery = fromGallery;
   lb.fromReel = fromReel; // opened from Your renders (on Create or in the Library)
   lb.pin = compare ? items[0] : null;
+  lb.face = false;
   lb.returnFocus = document.activeElement;
   $('#lightbox').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -14888,13 +15031,15 @@ function drawLbStage(it) {
   const key = r => `${r.render.id}/${r.file.file}`;
   const pin = lb.pin && lb.items.find(x => key(x) === key(lb.pin)); // (gone if it was deleted meanwhile)
   if (lb.pin && !pin) lb.pin = null;
-  const shown = pin ? `${key(pin)}|${key(it)}` : key(it);
+  const face = !pin && lb.face && whoOf(it)?.photo; // their photo beside it: is it them?
+  const shown = pin ? `${key(pin)}|${key(it)}` : `${face || ''}|${key(it)}`;
   const stars = (r, side) => `<div class="lb-pane-bar"><span class="lb-pane-name">${side === 'left' ? 'Pinned · ' : ''}${esc(cut(r.entry.theme || 'From an image', 40))} · take ${r.index + 1}${r.render.seed != null ? ` · seed ${r.render.seed}` : ''}</span>${rateBarHtml(ratingOf(r.render), side === 'left' ? 'the one on the left' : 'the one on the right')}${side === 'right' ? '<button type="button" class="btn small" data-pane="keep" title="Use this as the comparison reference. Ratings are saved separately.">Pin on the left</button>' : ''}</div>`;
   if (shown !== lb.shown) {
     lb.shown = shown;
-    stage.classList.toggle('pair', Boolean(pin));
+    stage.classList.toggle('pair', Boolean(pin || face));
     stage.innerHTML = pin
       ? `<figure class="lb-pane" data-side="left">${mediaTag(pin.file, { controls: true })}<div class="lb-pane-slot"></div></figure><figure class="lb-pane" data-side="right">${mediaTag(it.file, { controls: true })}<div class="lb-pane-slot"></div></figure>`
+      : face ? `<figure class="lb-pane" data-side="photo"><img src="/images/${esc(face)}" alt=""><div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">The photo of ${esc(people.nameIn(it.entry))}</span></div></div></figure><figure class="lb-pane" data-side="new">${mediaTag(it.file, { controls: true })}<div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">This one</span></div></div></figure>`
       : mediaTag(it.file, { controls: true });
     lbSound(stage);
   }
@@ -15018,6 +15163,7 @@ function lbRender() {
   }
   $('#lbPrev').disabled = $('#lbNext').disabled = lb.items.length < 2;
   const facts = [
+    whoOf(it) ? ['Who', people.nameIn(entry)] : null,
     ['Model', renderModel.name],
     ['Brain', brainFactHtml(brain, modelById(entry.modelId)), true],
     entry.source ? ['From', takeLabel(entry.source)] : null,
@@ -15044,12 +15190,15 @@ function lbRender() {
   $('#lbInfo').innerHTML = `
     <div class="lb-idea${saved.get('lbIdeaOpen', false) ? ' open' : ''}"><button type="button" class="lb-idea-btn" aria-expanded="${saved.get('lbIdeaOpen', false)}">${saved.get('lbIdeaOpen', false) ? '▾' : '▸'} Your idea</button><p class="lb-idea-text">${esc(entry.theme || 'From an image')}</p></div>
     <div class="lb-rate" role="group" aria-label="How good is it?"><span class="lb-rate-q">How good is it?</span>${RATINGS.map((name, n) => `<button type="button" class="chip-btn" data-lb-rate="${n}" aria-pressed="${rating === n}" title="${rating === n ? 'Click again to take the rating off' : `Rate it ${name} (key ${n})`}"><b>${starsOf(n)}</b> ${name}</button>`).join('')}</div>
+    ${people.likeHtml(it, lb.face)}
     <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(render.text)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
     <div class="lb-actions">
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}" data-lb="download">${utilityIcon('download')} Download</a>
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
       <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="finish" title="Mend a hand or a face, take something out, or make it larger. This one stays as it is">✨ Fix or enlarge</button>' : ''}
+      ${file.kind === 'image' && people.byId(whoOf(it)?.id) && talker() ? `<button type="button" class="btn small" data-lb="speak" title="Make a clip that starts from this picture, with a line you type">🗣 Make ${esc(people.nameIn(entry))} speak</button>` : ''}
+      ${file.kind === 'image' && !whoOf(it) ? '<button type="button" class="btn small" data-lb="keep" title="Keep who is in this picture, to bring them back in other pictures and clips">👤 Keep this person</button>' : ''}
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
       ${entry.joined && render.joined?.length ? '<button type="button" class="btn small" data-lb="film" title="Opens its clips in the Video editor, in their order and with their trims. This one stays">✂ Edit this film</button>' : ''}
@@ -15083,6 +15232,20 @@ function lbRender() {
     e.currentTarget.textContent = `${open ? '▾' : '▸'} Your idea`;
   });
   $('[data-lb="finish"]', $('#lbInfo'))?.addEventListener('click', () => finishPicture(it));
+  $('[data-lb="keep"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); people.keep(it); });
+  $('[data-lb="speak"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); continueFrom(it, { animate: true, speak: true }); });
+  $('[data-lb-retry]', $('#lbInfo'))?.addEventListener('click', () => $('[data-lb="again"], [data-lb="again-as-made"]', $('#lbInfo'))?.click());
+  $('[data-lb-person]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); showView(`people/${entry.person.id}`, { byUser: true }); });
+  $$('[data-lb-face]', $('#lbInfo')).forEach((b, i) => b.addEventListener('click', () => { lb.face = !lb.face; lbRender(); $$('[data-lb-face]', $('#lbInfo'))[i]?.focus(); }));
+  $$('[data-lb-like]', $('#lbInfo')).forEach(b => b.addEventListener('click', async () => {
+    const want = render.likeness === b.dataset.lbLike ? null : b.dataset.lbLike;
+    try {
+      const updated = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'PATCH', body: { likeness: want } });
+      forgetRender(updated);
+      it.render = updated.variations.flatMap(v => v.renders || []).find(r => r.id === render.id) || it.render;
+      if (!$('#lightbox').hidden && lb.items[lb.index] === it) { lbRender(); $(`[data-lb-like="${b.dataset.lbLike}"]`, $('#lbInfo'))?.focus(); }
+    } catch (err) { toast(friendly(err), true); }
+  }));
   $('[data-lb="copy"]', $('#lbInfo')).addEventListener('click', e => copyText(render.text, e.currentTarget));
   $('[data-lb="download"]', $('#lbInfo')).addEventListener('click', e => {
     if (!saveTo.downloads()) return; // the link itself: the browser downloads it
@@ -19012,6 +19175,8 @@ async function loadModels() {
     $('#themeClear').disabled = !$('#theme').value;
     const img = saved.get('image', null);
     const sheet = saved.get('sheet', '');
+    state.who = saved.get('who', null);
+    people.load().catch(err => console.warn(`People: ${err.message}`));
     const there = async url => { try { return Boolean((await api(url)).exists); } catch { return true; } }; // (no answer is no reason to forget it)
     if (img && await there(`/api/images/${encodeURIComponent(img)}`)) {
       setImage({ file: img, source: saved.get('imageSource', null) });

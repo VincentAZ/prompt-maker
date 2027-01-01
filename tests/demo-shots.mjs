@@ -126,6 +126,19 @@ await sleep(1500);
   await post('/api/library-folders/move', { renderIds: people.slice(0, 4), folderId: made.People });
   await post('/api/library-folders/move', { renderIds: places, folderId: made.Places });
 }
+// Two people to keep (sample renders), and what was made with the first one. What they look like stays empty: it goes into prompts.
+if (names.includes('people')) {
+  const url = async name => `data:image/webp;base64,${(await fs.readFile(path.join(ROOT, 'docs/renders', `${name}.webp`))).toString('base64')}`;
+  await post('/api/people', { name: 'Mara', photo: { dataUrl: await url('woman-pier') } });
+  const elias = await post('/api/people', { name: 'Elias', photo: { dataUrl: await url('fisherman-dock') } }), { file: photo } = await post('/api/images', { image: await url('fisherman-dock') });
+  const all = JSON.parse(await fs.readFile(path.join(demo, 'history.json'), 'utf8')), base = all.find(e => e.modelId === 'krea2-raw');
+  for (const [i, [name, theme, likeness]] of [['same-person-storm', 'In the storm', 'close'], ['same-person-harbor-bar', 'Cards in the harbor bar', 'yes']].entries()) {
+    const id = randomUUID(), file = `${randomUUID()}_0.webp`, createdAt = new Date(Date.now() - 60e3 * (9 - i)).toISOString();
+    await fs.copyFile(path.join(ROOT, 'docs/renders', `${name}.webp`), path.join(demo, 'renders', file));
+    all.unshift({ ...base, id, createdAt, modelId: 'krea-2-character', modelName: 'Krea 2 Character', theme, imageFile: photo, person: { id: elias.id, name: 'Elias', photo }, variations: [{ versions: [{ text: '', createdAt }], renders: [{ id: randomUUID(), seed: 0, createdAt, likeness, files: [{ file, kind: 'image', name: file }] }] }] });
+  }
+  await fs.writeFile(path.join(demo, 'history.json'), JSON.stringify(all, null, 2));
+}
 // A picture that was made from a pose, for the shot of changing it.
 if (names.includes('change-pose')) {
   const at = 'http://127.0.0.1:5320', { newPose, startFrom } = await import('../public/pose-figure.js'), page = newPose('portrait');

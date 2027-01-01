@@ -9997,6 +9997,103 @@ esac
     await click('#imageClear');
   });
 
+  await test('people: kept once from a photo, on the form with one click, on the card, in the Library, and asked about', async () => {
+    const made = async () => (await fetch(`${APP}/api/history`).then(r => r.json()))[0], kept = async () => (await fetch(`${APP}/api/people`).then(r => r.json())).people;
+    if (await visible('#lightbox')) await press('Escape');
+    await click('.tabs button[data-view="people"]');
+    assert(await visible('#peNone'), 'an empty page says what to do');
+    await click('#peFirst');
+    assert(await js('document.querySelector("#peAddGo").disabled'), 'nothing to keep yet');
+    await setFiles('#peAddFile', [portrait]);
+    await waitFor('!document.querySelector("#peAddPhoto").hidden', 'the photo shows');
+    await type('#peAddName', 'Sara');
+    await click('#peAddGo');
+    await waitFor('location.hash.startsWith("#people/") && !document.querySelector("#peOne").hidden', 'their own page opens');
+    eq(await text('#peTitle'), 'Sara', 'with their name');
+    // A Brain that sees pictures writes what they look like; what you type over it stays.
+    await click('#peWrite');
+    await waitFor('document.querySelector("#peSheet").value.includes("Eyes: light green")', 'written from the photo');
+    await shot('people-page');
+    // On Create, with a model that can't keep a person: it offers one that can.
+    await click('.tabs button[data-view="create"]');
+    await click('.model-card[data-id="krea2-raw"]');
+    await setFiles('#imageInput', [fixture]);
+    await toastText('Image added');
+    const place = await js('JSON.parse(localStorage.getItem("pm.image"))');
+    await click('#whoFaces [title="Sara"]');
+    assert((await text('#whoOffer')).includes('Sara can’t be added to Krea 2 RAW'), 'it says so');
+    eq(await js('JSON.parse(localStorage.getItem("pm.image"))'), place, 'and changes nothing yet');
+    await click('#whoOffer [data-use="krea-2-character"]');
+    await toastText('with Sara in your picture');
+    eq(await js('JSON.parse(localStorage.getItem("pm.image"))'), place, 'the picture that was there is the place');
+    assert(await js('Boolean(JSON.parse(localStorage.getItem("pm.extras"))[0])'), 'and the photo is in the slot for a person');
+    assert((await value('#sheetText')).includes('Eyes: light green'), 'what they look like comes along');
+    // One thing different, this time only.
+    await js('document.querySelector("#whoDiffer").open = true; 1');
+    await click('#whoTraits [data-trait="Hair"]');
+    assert(!(await value('#sheetText')).includes('Hair:') && (await value('#sheetText')).includes('Eyes:'), 'one trait is left out');
+    assert((await kept())[0].sheet.includes('Hair:'), 'theirs stays whole');
+    // A correction on Create can be theirs from now on; what is left out this time keeps its line.
+    await js(`(() => { const t = document.querySelector("#sheetText"); t.value = t.value.replace("Eyes: light green", "Eyes: dark green"); t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await click('#sheetKeep');
+    await toastText('Saved for Sara');
+    const corrected = (await kept())[0].sheet;
+    assert(corrected.includes('Eyes: dark green') && corrected.includes('Hair:'), `the correction is kept, and the hair too: ${corrected}`);
+    // The idea says something about the hair: it offers to leave out theirs, so the prompt doesn't say both.
+    await click('#whoTraits [data-trait="Hair"]');
+    assert((await value('#sheetText')).includes('Hair:'), 'the hair is back');
+    await type('#theme', 'drinking tea, short grey hair');
+    await waitFor('!document.querySelector("#whoMention").hidden', 'it asks about the hair');
+    await click('#whoMentionBtn');
+    assert(!(await value('#sheetText')).includes('Hair:') && !(await visible('#whoMention')), 'and leaves it out with one click');
+    await click('#varSeg button[data-value="1"]');
+    await click('#generateBtn');
+    await genDone();
+    let card = await made();
+    eq([card.person?.name, card.person?.photo === card.images[0], card.characterSheet.includes('Hair:')].join(), 'Sara,true,false', 'the card knows who, which photo, and what was different');
+    // Another main photo: Create goes along, the card keeps the one it was made from.
+    await js(`(async () => { const id = ${JSON.stringify((await kept())[0].id)}, blob = await (await fetch('/images/' + ${JSON.stringify(card.images[0])})).blob();
+      const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+      await fetch('/api/people/' + id + '/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataUrl: url }) }); })()`);
+    await reloadPage();
+    await click('.tabs button[data-view="people"]');
+    await click('#peList [data-person]');
+    const before = await js('JSON.parse(localStorage.getItem("pm.who")).photo');
+    await click('#pePhotos [data-do="lead"]');
+    await toastText('New pictures use this photo');
+    await waitFor(`JSON.parse(localStorage.getItem("pm.who")).photo !== ${JSON.stringify(before)}`, 'the one on Create is the new one');
+    await click('.tabs button[data-view="create"]');
+    eq(await js('document.querySelector("#whoFaces [title=Sara]").getAttribute("aria-pressed")'), 'true', 'and they are still in it');
+    // ↶ As in my idea takes them out again, and a photo of your own is never called by their name.
+    await click('#whoFaces [data-who=""]');
+    eq(await value('#sheetText'), '', 'their sheet goes with them');
+    await setFiles('#extraSlots input', [portrait]);
+    await waitFor('!document.querySelector("#whoKeep").hidden', 'a photo of nobody you keep can be kept');
+    await js('document.querySelector("#whoKeep button").click(); 1');
+    await type('#peAddName', 'sara');
+    await click('#peAddGo');
+    await waitFor('document.querySelector("#peAddSay").textContent.includes("already have someone called")', 'two with one name are refused, in words');
+    await click('#peAddCancel');
+    // In the Library: by name, and is it them?
+    const id = (await kept())[0].id;
+    await click('.tabs button[data-view="people"]');
+    await click('#peList [data-person]');
+    await click('#peDelete');
+    await toastText('Recently deleted');
+    eq((await kept()).length, 0, 'gone from the list');
+    eq((await made()).person?.id, id, 'what was made with them keeps their name');
+    await click('#peDeleted');
+    await waitFor('document.querySelector("#recentlyDeleted .earlier-card[data-kind=person]")', 'and waits in Recently deleted');
+    await js('document.querySelector("#recentlyDeleted .earlier-card[data-kind=person] .btn.primary").click(); 1');
+    await waitFor('document.querySelector("#recentlyDeleted .earlier-card.is-back")', 'comes back');
+    await js('document.querySelector("#recentlyDeleted .icon-btn").click(); 1');
+    eq((await kept())[0].name, 'Sara', 'with everything');
+    await fetch(`${APP}/api/people/${id}`, { method: 'DELETE' });
+    await click('.tabs button[data-view="create"]');
+    await js('document.querySelector("#newBtn").click(); 1');
+    await sleep(300);
+  });
+
   await test('recipe: a picture or video that keeps how it was made puts its model, workflow, LoRAs, seed, settings, prompt and size back', async () => {
     if (await visible('#lightbox')) await press('Escape');
     await click('.tabs button[data-view="create"]');
