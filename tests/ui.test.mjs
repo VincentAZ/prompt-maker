@@ -10293,6 +10293,38 @@ esac
     await click('#peAddGo');
     await waitFor('document.querySelector("#peAddSay").textContent.includes("already have someone called")', 'two with one name are refused, in words');
     await click('#peAddCancel');
+    // Two of them in one picture: the card knows both, and each is asked about.
+    const send = async (url, body, method = 'POST') => { const r = await fetch(`${APP}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), t = await r.text(); try { return JSON.parse(t); } catch { return t; } };
+    const ben = await send('/api/people', { name: 'Ben', photo: { image: card.imageFile } }), [starter] = await (await fetch(`${APP}/api/workflows/starters?model=qwen-image-edit`)).json();
+    const ready = await send('/api/workflows/prepare', { starter: starter.key }), flow = await send('/api/workflows', { ...ready, modelId: 'qwen-image-edit' });
+    const order = { modelId: 'qwen-image-edit', manual: true, theme: 'Sara puts her arm around Ben', imageFile: card.imageFile, images: [card.images[0], card.imageFile], imageSlots: [{ label: 'Place' }, { label: 'Person' }, { label: 'Second person' }], person: { id: (await kept()).find(x => x.name === 'Sara').id }, second: { id: ben.id || ben.person?.id } };
+    await send('/api/generate', order);
+    const two = await made();
+    eq([two.person?.name, two.second?.name, two.second?.photo === two.images[1]].join(), 'Sara,Ben,true', 'both are on the card');
+    comfy.finishing.loras = [...(comfy.finishing.loras || []), 'Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors'];
+    const rendered = await send('/api/render', { historyId: two.id, index: 0, workflowId: flow.id, count: 1 });
+    assert((await made()).variations[0].renders?.length === 1, `it is rendered: ${JSON.stringify(rendered).slice(0, 300)}`);
+    comfy.finishing.loras = null;
+    await reloadPage();
+    await click('.tabs button[data-view="people"]');
+    await waitFor('document.querySelectorAll("#peList [data-person]").length === 2', 'both are kept');
+    await js(`[...document.querySelectorAll('#peList [data-person]')].find(b => b.textContent.includes('Ben')).click(); 1`);
+    await click('#peMade [data-at="0"]');
+    await waitFor('document.querySelectorAll("#lbInfo .lb-who").length === 2', 'both are asked about');
+    await click('#lbInfo [data-of="likeness2"][data-lb-like="no"]');
+    await waitFor('document.querySelector("#lbInfo [data-of=likeness2][data-lb-like=no]").getAttribute("aria-pressed") === "true"', 'your answer about Ben');
+    eq(await js('document.querySelectorAll("#lbInfo [data-of=likeness][aria-pressed=true]").length'), 0, 'says nothing about Sara');
+    await click('#lbInfo .lb-who:nth-of-type(2) .link-btn[data-lb-face], #lbInfo .lb-who ~ .lb-who .link-btn[data-lb-face]');
+    await waitFor('document.querySelector("#lbStage [data-side=photo]")?.textContent.includes("The photo of Ben")', 'the photo beside it is Ben\u2019s');
+    await shot('people-two');
+    const kind = (await made()).variations[0].renders[0];
+    eq([kind.likeness, kind.likeness2].join(), ',no', 'kept on the picture');
+    await press('Escape');
+    await fetch(`${APP}/api/history/${two.id}`, { method: 'DELETE' });
+    await fetch(`${APP}/api/people/${ben.id || ben.person?.id}`, { method: 'DELETE' });
+    await fetch(`${APP}/api/workflows/${flow.id}`, { method: 'DELETE' });
+    await reloadPage();
+
     // In the Library: by name, and is it them?
     const id = (await kept())[0].id;
     await click('.tabs button[data-view="people"]');

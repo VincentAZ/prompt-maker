@@ -1,14 +1,14 @@
 // Prompt Maker front end. Plain ES module, no dependencies, talks only to the local server.
 import { forgetPages } from './page-keeper.js';
 import { workflowGuide } from './workflow-help.js';
-import { usesPlaceAndPerson, picturesFor } from './picture-roles.js';
+import { usesPlaceAndPerson, peopleIn, picturesFor } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
 import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
 import { createFinish } from './finish.js';
 import { createStory } from './story.js';
-import { createPeople, whoOf } from './people.js';
+import { createPeople } from './people.js';
 import { createLibraryFolders } from './library-folders.js';
 import { recentlyDeleted } from './recently-deleted.js';
 import { justified } from './justify.js';
@@ -5261,8 +5261,8 @@ function reelMatch(it) {
   if (f.workflow && (it.render.workflowName || '') !== f.workflow) return false;
   if (f.lora && !(it.render.loras || []).some(l => l.name === f.lora)) return false;
   if (f.look && reelLookOf(it.entry) !== f.look) return false;
-  if (f.person && whoOf(it)?.id !== f.person) return false;
-  const text = `${it.entry.theme || ''} ${whoOf(it) ? people.nameIn(it.entry) : ''} ${it.render.text || ''} ${renderModelOf(it).name || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
+  if (f.person && !peopleIn(it).some(p => p.id === f.person)) return false;
+  const text = `${it.entry.theme || ''} ${people.namesIn(it)} ${it.render.text || ''} ${renderModelOf(it).name || ''} ${it.render.workflowName || ''} ${it.render.seed ?? ''} ${it.render.size || ''} ${it.render.duration || ''} ${reelLookOf(it.entry)} ${(it.render.loras || []).map(l => loraShort(l.name)).join(' ')}`.toLowerCase();
   return reelWords(f.q).every(w => text.includes(w));
 }
 
@@ -5390,7 +5390,7 @@ function renderReelFilters(all) {
     el.value = f[field];
     el.hidden = items.length < least && !f[field];
   };
-  menuOf('#reelPerson', 'person', 'Anyone', all.map(it => [whoOf(it)?.id || '', people.nameIn(it.entry)]), 1);
+  menuOf('#reelPerson', 'person', 'Anyone', all.flatMap(it => peopleIn(it).map(p => [p.id, people.nameOf(p)])), 1);
   menuOf('#reelWorkflow', 'workflow', 'Any workflow', all.map(it => [it.render.workflowName || '', it.render.workflowName || '']));
   menuOf('#reelLora', 'lora', 'Any LoRA', all.flatMap(it => (it.render.loras || []).map(l => [l.name, loraShort(l.name)])));
   menuOf('#reelLook', 'look', 'Any look', all.map(it => [reelLookOf(it.entry), reelLookOf(it.entry)]));
@@ -5530,7 +5530,7 @@ function reelTile(it) {
   $('.rt-cap b', cell).textContent = theme;
   $('.rt-under b', cell).textContent = theme;
   const flowName = it.render.workflowName || '';
-  const made = [people.nameIn(it.entry), ...($('#reelSort').value === 'workflow' && flowName ? [flowName] : [model.name, flowTag(flowName, model.name)])].filter(Boolean).join(' · '); // (who is in it comes first)
+  const made = [people.namesIn(it), ...($('#reelSort').value === 'workflow' && flowName ? [flowName] : [model.name, flowTag(flowName, model.name)])].filter(Boolean).join(' · '); // (who is in it comes first)
   const who = brainLine(it);
   $('.rt-model', cell).textContent = $('.rt-model', cell).title = made;
   $('.rt-brain', cell).textContent = $('.rt-brain', cell).title = who;
@@ -14241,7 +14241,7 @@ async function continueFrom(it, { animate, character = false, speak = false }) {
   const source = { entryId: it.entry.id, index: it.index, renderId: it.render.id, file: it.file.file, modelName: renderModelOf(it).name, seed: it.render.seed ?? null };
   await loadImageFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'image/png' }), { source, quiet: true });
   // (Whoever it was made with is in it, unless you said it isn't them.)
-  const them = whoOf(it) && it.render.likeness !== 'no' ? await people.inPicture(whoOf(it)) : null;
+  const there = peopleIn(it).filter(p => p.likeness !== 'no'), them = there.length ? await people.inPicture(there[0]) : null;
   if (speak) {
     replaceTheme('');
     toast(them && !them.voice ? `Type what ${them.name} says, and pick a voice. The clip starts from this picture.` : `Type what ${them?.name || 'they'} says. The clip starts from this picture.`);
@@ -15016,7 +15016,7 @@ function openLightbox(items, index, { fromGallery = false, fromReel = false, com
   lb.fromGallery = fromGallery;
   lb.fromReel = fromReel; // opened from Your renders (on Create or in the Library)
   lb.pin = compare ? items[0] : null;
-  lb.face = false;
+  lb.face = '';
   lb.returnFocus = document.activeElement;
   $('#lightbox').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -15081,7 +15081,7 @@ function drawLbStage(it) {
   const key = r => `${r.render.id}/${r.file.file}`;
   const pin = lb.pin && lb.items.find(x => key(x) === key(lb.pin)); // (gone if it was deleted meanwhile)
   if (lb.pin && !pin) lb.pin = null;
-  const face = !pin && lb.face && whoOf(it)?.photo; // their photo beside it: is it them?
+  const whose = !pin && peopleIn(it).find(p => p.photo === lb.face), face = whose?.photo; // their photo beside it: is it them?
   const shown = pin ? `${key(pin)}|${key(it)}` : `${face || ''}|${key(it)}`;
   const stars = (r, side) => `<div class="lb-pane-bar"><span class="lb-pane-name">${side === 'left' ? 'Pinned · ' : ''}${esc(cut(r.entry.theme || 'From an image', 40))} · take ${r.index + 1}${r.render.seed != null ? ` · seed ${r.render.seed}` : ''}</span>${rateBarHtml(ratingOf(r.render), side === 'left' ? 'the one on the left' : 'the one on the right')}${side === 'right' ? '<button type="button" class="btn small" data-pane="keep" title="Use this as the comparison reference. Ratings are saved separately.">Pin on the left</button>' : ''}</div>`;
   if (shown !== lb.shown) {
@@ -15089,7 +15089,7 @@ function drawLbStage(it) {
     stage.classList.toggle('pair', Boolean(pin || face));
     stage.innerHTML = pin
       ? `<figure class="lb-pane" data-side="left">${mediaTag(pin.file, { controls: true })}<div class="lb-pane-slot"></div></figure><figure class="lb-pane" data-side="right">${mediaTag(it.file, { controls: true })}<div class="lb-pane-slot"></div></figure>`
-      : face ? `<figure class="lb-pane" data-side="photo"><img src="/images/${esc(face)}" alt=""><div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">The photo of ${esc(people.nameIn(it.entry))}</span></div></div></figure><figure class="lb-pane" data-side="new">${mediaTag(it.file, { controls: true })}<div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">This one</span></div></div></figure>`
+      : face ? `<figure class="lb-pane" data-side="photo"><img src="/images/${esc(face)}" alt=""><div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">The photo of ${esc(people.nameOf(whose))}</span></div></div></figure><figure class="lb-pane" data-side="new">${mediaTag(it.file, { controls: true })}<div class="lb-pane-slot"><div class="lb-pane-bar"><span class="lb-pane-name">This one</span></div></div></figure>`
       : mediaTag(it.file, { controls: true });
     lbSound(stage);
   }
@@ -15213,7 +15213,7 @@ function lbRender() {
   }
   $('#lbPrev').disabled = $('#lbNext').disabled = lb.items.length < 2;
   const facts = [
-    whoOf(it) ? ['Who', people.nameIn(entry)] : null,
+    peopleIn(it).length ? ['Who', people.namesIn(it)] : null,
     ['Model', renderModel.name],
     ['Brain', brainFactHtml(brain, modelById(entry.modelId)), true],
     entry.source ? ['From', takeLabel(entry.source)] : null,
@@ -15247,8 +15247,8 @@ function lbRender() {
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
       ${entry.brought ? '' : `<button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>`}
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="finish" title="Mend a hand or a face, take something out, or make it larger. This one stays as it is">✨ Fix or enlarge</button>' : ''}
-      ${file.kind === 'image' && people.byId(whoOf(it)?.id) && talker() ? `<button type="button" class="btn small" data-lb="speak" title="Make a clip that starts from this picture, with a line you type">🗣 Make ${esc(people.nameIn(entry))} speak</button>` : ''}
-      ${file.kind === 'image' && !whoOf(it) ? '<button type="button" class="btn small" data-lb="keep" title="Keep who is in this picture, to bring them back in other pictures and clips">👤 Keep this person</button>' : ''}
+      ${file.kind === 'image' && peopleIn(it).length === 1 && people.byId(peopleIn(it)[0].id) && talker() ? `<button type="button" class="btn small" data-lb="speak" title="Make a clip that starts from this picture, with a line you type">🗣 Make ${esc(people.namesIn(it))} speak</button>` : ''}
+      ${file.kind === 'image' && !peopleIn(it).length ? '<button type="button" class="btn small" data-lb="keep" title="Keep who is in this picture, to bring them back in other pictures and clips">👤 Keep this person</button>' : ''}
       ${file.kind === 'image' && animateTarget() ? `<button type="button" class="btn small" data-lb="animate" title="Make a video from this still: it becomes the first frame">🎬 Animate this</button>` : ''}
       ${file.kind === 'image' && characterTarget() ? `<button type="button" class="btn small" data-lb="character" title="Make it perform a motion video's moves with ${esc(characterTarget().name)}">🧍 Animate as a character</button>` : ''}
       ${entry.joined && render.joined?.length ? '<button type="button" class="btn small" data-lb="film" title="Opens its clips in the Video editor, in their order and with their trims. This one stays">✂ Edit this film</button>' : ''}
@@ -15284,16 +15284,16 @@ function lbRender() {
   $('[data-lb="finish"]', $('#lbInfo'))?.addEventListener('click', () => finishPicture(it));
   $('[data-lb="keep"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); people.keep(it); });
   $('[data-lb="speak"]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); continueFrom(it, { animate: true, speak: true }); });
-  $('[data-lb-retry]', $('#lbInfo'))?.addEventListener('click', () => $('[data-lb="again"], [data-lb="again-as-made"]', $('#lbInfo'))?.click());
-  $('[data-lb-person]', $('#lbInfo'))?.addEventListener('click', () => { closeLightbox(); showView(`people/${entry.person.id}`, { byUser: true }); });
-  $$('[data-lb-face]', $('#lbInfo')).forEach((b, i) => b.addEventListener('click', () => { lb.face = !lb.face; lbRender(); $$('[data-lb-face]', $('#lbInfo'))[i]?.focus(); }));
+  $$('[data-lb-retry]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => $('[data-lb="again"], [data-lb="again-as-made"]', $('#lbInfo'))?.click()));
+  $$('[data-lb-person]', $('#lbInfo')).forEach(b => b.addEventListener('click', () => { closeLightbox(); showView(`people/${b.dataset.lbPerson}`, { byUser: true }); }));
+  $$('[data-lb-face]', $('#lbInfo')).forEach((b, i) => b.addEventListener('click', () => { lb.face = lb.face === b.dataset.lbFace ? '' : b.dataset.lbFace; lbRender(); $$('[data-lb-face]', $('#lbInfo'))[i]?.focus(); }));
   $$('[data-lb-like]', $('#lbInfo')).forEach(b => b.addEventListener('click', async () => {
-    const want = render.likeness === b.dataset.lbLike ? null : b.dataset.lbLike;
+    const key = b.dataset.of, want = render[key] === b.dataset.lbLike ? null : b.dataset.lbLike;
     try {
-      const updated = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'PATCH', body: { likeness: want } });
+      const updated = await api(`/api/history/${entry.id}/renders/${render.id}`, { method: 'PATCH', body: { [key]: want } });
       forgetRender(updated);
       it.render = updated.variations.flatMap(v => v.renders || []).find(r => r.id === render.id) || it.render;
-      if (!$('#lightbox').hidden && lb.items[lb.index] === it) { lbRender(); $(`[data-lb-like="${b.dataset.lbLike}"]`, $('#lbInfo'))?.focus(); }
+      if (!$('#lightbox').hidden && lb.items[lb.index] === it) { lbRender(); $(`[data-of="${key}"][data-lb-like="${b.dataset.lbLike}"]`, $('#lbInfo'))?.focus(); }
     } catch (err) { toast(friendly(err), true); }
   }));
   $('[data-lb="copy"]', $('#lbInfo'))?.addEventListener('click', e => copyText(render.text, e.currentTarget));

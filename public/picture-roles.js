@@ -3,6 +3,10 @@ export function usesPlaceAndPerson(model, slots) {
   return Boolean(model?.characterSheet && slots?.[0]?.label === 'Place' && slots[1]?.label === 'Person');
 }
 
+// Everybody you keep who is in a picture: [{ id, name, photo, key, likeness }]. Who its card was made with, and the second
+// one, unless this one was rendered without their photo. key: where your answer to "Is it them?" is kept on it.
+export const peopleIn = it => [['person', 'likeness'], ['second', 'likeness2']].flatMap(([who, key]) => (it.entry?.[who] && it.render?.[who] !== false ? [{ ...it.entry[who], key, likeness: it.render?.[key] || '' }] : []));
+
 // The pictures on the form, given to another workflow by what they show and not by where they stand: a person goes to
 // the slot that asks for a person. pics = [{ label, … } | null] as on the form; slots = the workflow's ([] = one picture).
 // Returns one per slot (null = nothing for it).

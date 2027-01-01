@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 process.env.PROMPT_MAKER_DATA = await fs.mkdtemp(path.join(os.tmpdir(), 'pm-people-'));
-const { sheetToKeep, whoOf, withTrait } = await import('../public/people.js');
+const { sheetToKeep, withTrait } = await import('../public/people.js'), { peopleIn } = await import('../public/picture-roles.js');
 const store = await import('../lib/store.js'), people = await import('../lib/people.js'), { encode } = await import('../lib/png.js');
 await store.init?.();
 test.after(() => fs.rm(process.env.PROMPT_MAKER_DATA, { recursive: true, force: true }));
@@ -117,6 +117,10 @@ test('the words on Create: one trait out and back in its place, and a correction
   assert.equal(withTrait(without, sheet, 'Hair', false), 'Age: 30\nEyes: dark green\nHair: red\nMarks: none');
   assert.equal(sheetToKeep(without, sheet, ['Hair']), 'Age: 30\nEyes: dark green\nHair: red\nMarks: none');
   assert.equal(sheetToKeep('Age: 30\nHair: red', sheet, []), 'Age: 30\nHair: red', 'a line you took out is out');
-  const it = { entry: { person: { id: 'a' } }, render: {} };
-  assert.deepEqual([whoOf(it)?.id, whoOf({ ...it, render: { person: false } }), whoOf({ entry: {}, render: {} })], ['a', null, null]);
+});
+test('who is in a picture: one, two, or nobody, each with your own answer', () => {
+  const entry = { person: { id: 'a', photo: 'a.png' }, second: { id: 'b', photo: 'b.png' } }, who = (e, render = {}) => peopleIn({ entry: e, render }).map(p => `${p.id} ${p.key} ${p.likeness}`);
+  assert.deepEqual(who({ person: entry.person }, { likeness: 'yes' }), ['a likeness yes'], 'a card from before there could be two');
+  assert.deepEqual(who(entry, { likeness: 'no', likeness2: 'close' }), ['a likeness no', 'b likeness2 close']);
+  assert.deepEqual([who(entry, { person: false }), who(entry, { second: false }), who({})], [['b likeness2 '], ['a likeness '], []]);
 });

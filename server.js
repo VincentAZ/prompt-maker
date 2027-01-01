@@ -35,7 +35,7 @@ import { spawn } from 'node:child_process';
 import { encode as encodePng, pngInfo } from './lib/png.js';
 import * as videotools from './lib/videotools.js';
 import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, thinksByLine, withThinkingLine, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
-import { usesPlaceAndPerson } from './public/picture-roles.js';
+import { peopleIn, usesPlaceAndPerson } from './public/picture-roles.js';
 import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
 import * as wf from './lib/workflows.js';
@@ -409,20 +409,21 @@ function pickParams(body, model, looks = []) {
 
 // Who is in it (lib/people.js): the card keeps who they were by then, and which of its pictures is their photo, so it can
 // be compared and found again. was: an older card's, which keeps them also when they are deleted since.
-async function personIn(body, imageSlots, pictures, was = null) {
-  const id = String(body.person?.id || '');
+// key: 'person', or 'second' for the other one in a picture of two.
+async function personIn(body, imageSlots, pictures, was = null, key = 'person') {
+  const id = String(body[key]?.id || '');
   const p = id && await people.get(id);
   if (!p) return was;
-  const before = body.source ? await personOf(body.source) : null; // (started from a picture of them: compared with the photo that one was made from)
-  if (before?.id === p.id) return { ...before, name: p.name };
-  const photo = pictures[Math.max(0, imageSlots.findIndex(x => x.label === 'Person'))];
+  const before = (await peopleOf(body.source)).find(x => x.id === p.id); // (started from a picture of them: compared with the photo that one was made from)
+  if (before) return { ...before, name: p.name };
+  const at = imageSlots.findIndex(x => x.label === (key === 'second' ? 'Second person' : 'Person')), photo = pictures[key === 'second' ? at : Math.max(0, at)];
   return photo ? { id: p.id, name: p.name, photo } : null;
 }
 
 // A picture made with someone, used for the next one: they are in that too, unless you said it isn't them.
-async function personOf(src) {
+async function peopleOf(src) {
   const entry = src ? await store.getHistory(String(src.entryId || '')) : null, render = entry?.variations?.[Number(src.index)]?.renders?.find(r => r.id === src.renderId);
-  return entry?.person && render && render.likeness !== 'no' && render.person !== false ? entry.person : null;
+  return render ? peopleIn({ entry, render }).filter(p => p.likeness !== 'no').map(({ id, name, photo }) => ({ id, name, photo })) : [];
 }
 
 // 🎙 The line said in the voice, as a clip the video model follows: { voice: { id, name }, text, file, seconds }.
@@ -550,8 +551,12 @@ async function generate(req, res) {
   // (A model that keeps a person, or a clip that starts from their photo or from a picture of them.)
   const canKeep = model.characterSheet || model.kind === 'video' || model.task === 'edit';
   // (body.person null: you said nobody. Not there at all: an order that doesn't know about people, like a chain's next step.)
-  const person = canKeep && imageFile && (await personIn(body, imageSlots, [imageFile, ...images], set?.person || null) || (body.person === undefined && !usesPlaceAndPerson(model, imageSlots) ? await personOf(body.source) : null));
+  const there = canKeep && imageFile && body.person !== null && !usesPlaceAndPerson(model, imageSlots) ? await peopleOf(body.source) : [];
+  const person = canKeep && imageFile && (await personIn(body, imageSlots, [imageFile, ...images], set?.person || null) || (body.person === undefined ? there[0] : null));
+  // (Two in the picture it starts from: both are in what comes of it. A model that keeps a person takes only that one from it.)
+  const second = canKeep && imageFile && (await personIn(body, imageSlots, [imageFile, ...images], set?.second || null, 'second') || (body.second === undefined && !model.characterSheet ? there.find(p => p.id !== person?.id) : null));
   if (person) params.person = person;
+  if (person && second && second.id !== person.id) params.second = second;
   const chain = chainRef(body.chain);
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
   const story = storyRef(body.story); // the scene of a story it is for
@@ -2256,8 +2261,10 @@ async function renderTake(req, res) {
   const firstFile = alone || entry.imageFile;
   const slotFiles = slots.map((t, i) => (i === 0 ? firstFile : alone ? null : entry.images?.[i - 1] || null));
   // Whether the person the card is made with is in what the workflow gets: if not, this render isn't called theirs.
-  const shows = entry.person && ([entry.imageFile, ...(entry.images || [])].includes(entry.person.photo) ? entry.person.photo : entry.imageFile);
-  if (shows && !(workflow.mapping.image ? [firstFile, ...slotFiles] : []).includes(shows)) renderIdentity.person = false;
+  for (const who of ['person', 'second']) {
+    const shows = entry[who] && ([entry.imageFile, ...(entry.images || [])].includes(entry[who].photo) ? entry[who].photo : entry.imageFile);
+    if (shows && !(workflow.mapping.image ? [firstFile, ...slotFiles] : []).includes(shows)) renderIdentity[who] = false;
+  }
   const missing = slots.findIndex((t, i) => i > 0 && !t.optional && !slotFiles[i]);
   if (missing > 0) throw store.httpError(400, `"${workflow.name}" needs a picture in its "${slots[missing].label || `Picture ${missing + 1}`}" slot, which this take has none for. Add it in step 3 on the Create page and Generate again.`);
   if (workflow.mapping.video && !entry.video?.file) {
@@ -2492,7 +2499,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         workflowName: workflow.name,
         modelId: workflow.modelId,
         modelName: workflow.modelName,
-        ...(workflow.person === false ? { person: false } : {}), // (the person of its card was not in what this workflow got)
+        ...(workflow.person === false ? { person: false } : {}), ...(workflow.second === false ? { second: false } : {}), // (the person of its card was not in what this workflow got)
         seed: applied.seed ?? null,
         sampler: applied.sampler,
         steps: applied.steps,
@@ -2592,7 +2599,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, ...(rec.person === false ? { person: false } : {}), seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], lined: rec.lined === true, folder: rec.folder || null, asked: rec.asked || null });
+    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, ...(rec.person === false ? { person: false } : {}), ...(rec.second === false ? { second: false } : {}), seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], lined: rec.lined === true, folder: rec.folder || null, asked: rec.asked || null });
     stream.send({ type: 'render', i: 0, render, folder: rec.folder || null });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
@@ -3747,9 +3754,9 @@ async function route(req, res) {
     return sendJson(res, 200, await store.withPresentFiles(await store.updateHistory(match[1], e => {
       const r = e.variations.flatMap(v => v.renders || []).find(x => x.id === match[2]);
       if (!r) throw store.httpError(404, 'Render not found.');
-      if (Object.hasOwn(body, 'likeness')) { // is it the person? Your own word for it; never measured
-        if (![null, 'yes', 'close', 'no'].includes(body.likeness)) throw store.httpError(400, 'Say yes, close or no.');
-        if (body.likeness === null) delete r.likeness; else r.likeness = body.likeness;
+      for (const key of ['likeness', 'likeness2']) if (Object.hasOwn(body, key)) { // is it the person (and the second one)? Your own word for it; never measured
+        if (![null, 'yes', 'close', 'no'].includes(body[key])) throw store.httpError(400, 'Say yes, close or no.');
+        if (body[key] === null) delete r[key]; else r[key] = body[key];
       }
       // Zero is an explicit rating. Clearing removes the field, as it did before the five-point scale.
       if (Object.hasOwn(body, 'rating') || typeof body.favorite === 'boolean') {

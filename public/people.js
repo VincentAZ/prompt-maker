@@ -1,11 +1,11 @@
 // People: someone you keep once and bring back in every picture and clip. This file is the People page, the window that
 // adds someone, the row of faces on Create (Who is in it?) and the line in the viewer that asks whether it is them.
 // The server keeps them (lib/people.js); what was made with them is found by the name on its card (entry.person).
+import { peopleIn } from './picture-roles.js';
+
 export const traitsOf = sheet => String(sheet || '').split('\n').map(l => l.trim()).filter(Boolean).map(line => ({ line, name: line.includes(':') ? line.slice(0, line.indexOf(':')).trim() : line.slice(0, 24) }));
 // The sheet without what is different this time.
 export const sheetWithout = (sheet, without) => traitsOf(sheet).filter(t => !without.includes(t.name)).map(t => t.line).join('\n');
-// Who is in a picture: who its card was made with, unless this one was rendered without their photo.
-export const whoOf = it => (it.render?.person === false ? null : it.entry.person || null);
 // Words in an idea that say something about one trait of the sheet.
 const SAYS = {
   Age: /\b(aged|older|younger|elderly|teenager?|years? old|as an? (?:child|kid|boy|girl|baby))\b/i,
@@ -42,7 +42,7 @@ export function createPeople({ api, stream, esc, toast, friendly, announce, conf
   let list = [], ready = false, asked = null, one = '', writing = null, offer = '';
   const here = () => root.classList.contains('active'), byId = id => list.find(p => p.id === id) || null;
   const face = (p, cls = '') => `<img class="pe-face ${cls}" src="/people/${esc(p.photos[0]?.file || '')}" alt="">`;
-  const theirs = id => made().filter(it => whoOf(it)?.id === id);
+  const theirs = id => made().filter(it => peopleIn(it).some(p => p.id === id));
 
   async function load() {
     const r = await api('/api/people');
@@ -93,9 +93,10 @@ export function createPeople({ api, stream, esc, toast, friendly, announce, conf
     const items = theirs(p.id);
     $('peMadeHead').textContent = `Made with ${p.name}`;
     $('peMadeNone').hidden = items.length > 0;
-    $('peMade').innerHTML = items.slice(0, 60).map((it, i) => `<button type="button" class="pe-made" data-at="${i}" title="Open it">${media(it.file)}${it.render.likeness ? `<small class="pe-like ${it.render.likeness}">${esc(LIKENESS.find(x => x[0] === it.render.likeness)[1](p.name))}</small>` : ''}</button>`).join('');
+    $('peMade').innerHTML = items.slice(0, 60).map((it, i) => `<button type="button" class="pe-made" data-at="${i}" title="Open it">${media(it.file)}${saidOf(it, p)}</button>`).join('');
     $('peInLibrary').hidden = items.length < 1;
   }
+  const saidOf = (it, p) => { const is = peopleIn(it).find(x => x.id === p.id)?.likeness; return is ? `<small class="pe-like ${is}">${esc(LIKENESS.find(x => x[0] === is)[1](p.name))}</small>` : ''; };
   async function drawVoice(p) {
     const all = await voices().catch(() => []);
     if (one !== p.id) return;
@@ -422,12 +423,11 @@ export function createPeople({ api, stream, esc, toast, friendly, announce, conf
   });
 
   // ---------- the viewer: is it them? ----------
-  const likeHtml = (it, beside = false) => {
-    const p = whoOf(it) && { ...whoOf(it), name: nameIn(it.entry) };
-    if (!p) return '';
-    const is = it.render.likeness || '';
-    return `<div class="lb-who" role="group" aria-label="Is it ${esc(p.name)}?"><button type="button" class="lb-who-photo" data-lb-face title="Show the photo beside it"><img src="/images/${esc(p.photo)}" alt="The photo of ${esc(p.name)}"></button><span class="lb-rate-q">Is it ${esc(p.name)}? <button type="button" class="link-btn" data-lb-face aria-pressed="${beside}">${beside ? 'Hide the photo' : 'Compare with the photo'}</button></span>${LIKENESS.map(([v, say]) => `<button type="button" class="chip-btn" data-lb-like="${v}" aria-pressed="${is === v}">${esc(say(p.name))}</button>`).join('')}${is === 'no' || is === 'close' ? `<p class="hint"><button type="button" class="btn small" data-lb-retry>Try again</button> Every try differs.${byId(p.id) ? ` Still not ${esc(p.name)}? <button type="button" class="link-btn" data-lb-person>Use another photo</button>: sharp, in even light, looking at the camera.` : ''}</p>` : ''}</div>`;
-  };
+  // beside: the photo that stands beside the picture now.
+  const likeHtml = (it, beside = '') => peopleIn(it).map(x => ({ ...x, name: nameOf(x) })).map(p => {
+    const is = p.likeness, shown = beside === p.photo;
+    return `<div class="lb-who" role="group" aria-label="Is it ${esc(p.name)}?"><button type="button" class="lb-who-photo" data-lb-face="${esc(p.photo)}" title="Show the photo beside it"><img src="/images/${esc(p.photo)}" alt="The photo of ${esc(p.name)}"></button><span class="lb-rate-q">Is it ${esc(p.name)}? <button type="button" class="link-btn" data-lb-face="${esc(p.photo)}" aria-pressed="${shown}">${shown ? 'Hide the photo' : 'Compare with the photo'}</button></span>${LIKENESS.map(([v, say]) => `<button type="button" class="chip-btn" data-lb-like="${v}" data-of="${p.key}" aria-pressed="${is === v}">${esc(say(p.name))}</button>`).join('')}${is === 'no' || is === 'close' ? `<p class="hint"><button type="button" class="btn small" data-lb-retry>Try again</button> Every try differs.${byId(p.id) ? ` Still not ${esc(p.name)}? <button type="button" class="link-btn" data-lb-person="${esc(p.id)}">Use another photo</button>: sharp, in even light, looking at the camera.` : ''}</p>` : ''}</div>`;
+  }).join('');
 
   // Who a saved prompt was made with, for the form it is opened in (gone: you don't keep them any more).
   const whoIn = entry => {
@@ -439,13 +439,14 @@ export function createPeople({ api, stream, esc, toast, friendly, announce, conf
     return { id: p.id, name: p.name, ...it, without: entry.characterSheet !== undefined ? traitsOf(p.sheet).map(t => t.name).filter(n => !had.includes(n)) : [] };
   };
   const withVoice = id => list.filter(p => p.voice?.id === id).map(p => p.name).join(' and ');
-  const nameIn = entry => (entry.person ? byId(entry.person.id)?.name || entry.person.name : '');
+  const nameOf = p => byId(p.id)?.name || p.name;
+  const namesIn = it => peopleIn(it).map(nameOf).join(' and ');
 
   // For an order: who is in it; null when you said nobody is in a picture that was made with someone.
   const says = () => { const w = now(); return w ? { person: { id: w.id }, ...(w.without.length && !form.sheet().trim() && form.slot() >= 0 ? { characterSheet: '' } : {}) } : slot() >= 0 && form.pictures()[0]?.source ? { person: null } : {}; };
 
   return {
-    says, from: whoIn, nameIn, withVoice, reload: load,
+    says, from: whoIn, nameOf, namesIn, withVoice, reload: load,
     open, load: known, draw, drawWho, add, keep, now, inPicture, likeHtml, byId, list: () => list, offer: () => offer, close: () => { writing?.stop.abort(); },
     // (a sheet a Brain just wrote while a prompt was made is theirs on the server too)
     wrote: () => load().catch(() => {}),
