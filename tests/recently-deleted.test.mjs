@@ -116,6 +116,12 @@ test('a month, a limit of room, and Delete everything', async () => {
   assert.deepEqual((await store.deletedTooLong({ now: Date.now() + 31 * 864e5 })).length, 2);
   assert.deepEqual(await store.deletedTooLong({ room: 3 }), [card.id], 'the oldest goes first');
   assert.equal(take.kind, 'take');
+  // What you brought from your computer has room of its own, and the last one of each always stays.
+  const mine = async (name, size) => { await fs.writeFile(path.join(store.RENDERS_DIR, name), Buffer.alloc(size)); const e = await store.addHistory({ modelId: 'own', modelName: 'Your video', modelKind: 'video', theme: name, joined: true, brought: true, variations: [{ versions: [{ text: name, instruction: null, createdAt: '2026-01-01' }], renders: [{ id: name.slice(0, 2), files: [{ file: name, kind: 'video' }] }] }] }); return (await store.putAside(e.id)).item.id; };
+  const first = await mine('v1.mp4', 50), second = await mine('v2.mp4', 50);
+  assert.deepEqual(await store.deletedTooLong({ room: 1e6, brought: 60 }), [first], 'a large video of yours takes no render along');
+  assert.deepEqual(await store.deletedTooLong({ room: 1e6, brought: 10 }), [first], 'and the last one can always be brought back');
+  assert(!(await store.deletedTooLong({ room: 1e6, brought: 1e6 })).includes(second));
   await store.deleteAllHistory();
   assert.equal(await deleted(), '');
   assert.equal(await files(), '');

@@ -590,13 +590,13 @@ You can leave the page while something is being made. **■ Stop** makes no more
 
 ### The Video editor
 
-<img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film with a title and a subtitle in the middle, what you can change on the right, and under them the timeline with clips, titles, voices, effects and music" width="900">
+<img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film with a logo, a title and a subtitle in the middle, what you can change on the right, and under them the timeline with clips, titles, voices, effects and music" width="900">
 
 Put your videos and pictures in order, keep the best moments, let them flow into each other, and add titles, subtitles, voices, sound effects and music. What you see and hear while you work is what the finished video looks and sounds like. Your originals are never changed.
 
 **Make a film**
 
-1. **Choose your videos.** Press **＋** on a video at the left, or drag it to where you want it. Point at one to see it move. The same video can go in more than once. **Pictures** above the list shows your pictures instead: one goes in for four seconds, and **Shown for** at the right, or dragging its end, makes that longer or shorter (**All pictures this long** does it for every one, for a slide show). You can also pick pictures and videos with **Select** in the Library and press **🎬 Make a film of these**.
+1. **Choose your videos.** Press **＋** on a video at the left, or drag it to where you want it. Point at one to see it move. The same video can go in more than once. **Pictures** above the list shows your pictures instead: one goes in for four seconds, and **Shown for** at the right, or dragging its end, makes that longer or shorter (**All pictures this long** does it for every one, for a slide show). You can also pick pictures and videos with **Select** in the Library and press **🎬 Make a film of these**. Something you filmed yourself goes in with **＋ From your computer** (see below).
 2. **Put them in order.** Drag a clip and let go at the green **Drop as clip…** line.
 3. **Keep the best part.** Drag the ends of a clip. Or click it and use **Keep this part** at the right: move the sliders, type the seconds, or stop at a picture and press **At this picture** beside From or To. **✂ Split** (or **S**) cuts a clip in two where you are.
 4. **Choose how a clip begins.** Click it, and beside **Starts with** pick **a cut**, **a blend** (the clip before it melts into it) or **black** (the film goes dark for a moment). **Do this between all clips** saves you the clicking, and a clip you add later begins the same way. A blend shows both clips at once, so the film gets that much shorter.
@@ -608,6 +608,13 @@ Put your videos and pictures in order, keep the best moments, let them flow into
 - **Aa Add title** puts words on the picture where you are: a **big title**, a **name or place** on a dark box, or **small and quiet** words. Drag them on the picture to their place; they catch the middle. Under the film you drag them to another moment, or drag their ends. A title stays with its picture when you reorder or trim your clips.
 - **💬 Subtitles** makes them from the lines you had spoken on [Voices & sound](#voices) or in a speaking clip. Prompt Maker knows the words, but not when each one is said, so the times are a good guess: play the film, click a line, and correct its words, **From** and **To**. **＋ A line here** adds one yourself, for a clip of which the app doesn't know the words.
 - Pick how they look: **white, with an edge**, **on a dark box**, or **large, for social media**, and whether they are at the top, in the middle or at the bottom. **⬇ As a file (.srt)** is for YouTube and others that show subtitles themselves; untick **Show them in the video** if you only want that file.
+
+**Your own videos, photos and logo**
+
+- **＋ From your computer** takes in what you filmed or photographed: pick several at once and press **＋ Put all in your film**, or drop them where you want them on the timeline or on the picture. They go in by name, which is the order they were filmed in, and you can work on while they come in. Videos from an iPhone, a camera or another editor all work (up to 20 GB each), and so do an iPhone's HEIC photos. Some need a moment to get ready; a bar shows how far it is, and **Stop** ends it.
+- They go in your Library too, to use again in another film. The file you picked is never changed or moved, and where a phone filmed something is not kept.
+- **◩ Add logo** puts a logo, a watermark or any picture over the film. It starts in a corner, for **the whole film**; choose another corner, drag it where you like, make it larger or a little **see-through**, or show it for **a part**. A PNG or SVG with a see-through background looks best. In a copy for another shape it stays in its corner.
+- **Pictures a second**, under **▭ Shape**, follows the first video of your own you put in: 30 for what was filmed at 30 or 60, 25 for what was filmed at 25 or 50. Choose **60** yourself for sport and other fast movement; it makes a larger file. Films of your renders have 24, like cinema.
 
 **The shape of your film**
 
@@ -1226,7 +1233,7 @@ Deleted the wrong one? Click **🗑 Recently deleted** in the **Library**, besid
 - **Bring back** puts it where it was: in its place, in its folder, with its stars, and with any change to the prompt you hadn't saved yet. Then **Show me** takes you straight to it.
 - Several prompts of one idea have the same title. The words under it tell them apart.
 - **Delete for good** removes one now, and what you deleted from it earlier. **Delete all of these for good** empties the list.
-- After 30 days it goes by itself. When the deleted ones take more than 2 GB together, the oldest go first.
+- After 30 days it goes by itself. When the deleted ones take more than 2 GB together, the oldest go first. Videos and photos you brought from your computer have 10 GB of their own.
 - **With the 🛡 DoD wipe on, nothing waits here:** a delete is for good, as you asked for with that setting.
 
 <img src="screenshots/recently-deleted.png" alt="Recently deleted: three deleted pictures and a folder, each with Bring back and Delete for good" width="900">

@@ -1,8 +1,9 @@
 // The panels of the Video editor for what is on and around the clips: a title, the subtitles, the shape of the film, and
 // what to look at before you export. The film itself is changed through video-editor.js (edit), so Undo knows every step.
-import { FPS, SHORTEST, anchor, round } from './film-sound.js';
+import { RATES, SHORTEST, anchor, round } from './film-sound.js';
 import { clock } from './film-timeline.js';
-import { CAPTION_LETTERS, CAPTION_STYLES, MOST_LINES, MOST_TITLES, SHAPES, TITLE_STYLES, captionPlace, captionsOf, drawWords, edgePlace, phrases, safe, srt } from './film-words.js';
+import { CAPTION_LETTERS, CAPTION_STYLES, CORNERS, MOST_LINES, MOST_TITLES, PICTURE, SHAPES, TITLE_STYLES, captionPlace, captionsOf, drawTitle, drawWords, edgePlace, phrases, safe, srt } from './film-words.js';
+import { artNow, artwork } from './film-logo.js';
 import { subjectView } from './film-subject.js';
 import { freshPageId } from './page-keeper.js';
 
@@ -14,8 +15,8 @@ export const sizeName = shape => (shape ? SHAPES[shape].name : 'As clip 1');
 
 // film(), plan(): what is open, and when everything in it is. edit(change, step), refresh(), say(text), toast(text), here(): the
 // moment on screen. size(): the film in pixels. saidIn(id): what a sound or a clip says, when the app knows. ratioOf(clip).
-// pick(id): a title is picked. open(panel). copy(): this film once more, beside it. seek(t). nameOf(id): of a sound or clip.
-export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, size, saidIn, ratioOf, glimpses, undone, pick, open, copy, seek, nameOf, busy, reveal }) {
+// pictureName(title), pictureLost(title): of a logo on the film; it isn't in the Library any more. swapPicture(id): another one in its place. pick(id): a title is picked. open(panel). copy(): this film once more, beside it. seek(t). nameOf(id): of a sound or clip.
+export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, size, saidIn, ratioOf, glimpses, undone, pictureName, pictureLost, swapPicture, pick, open, copy, seek, nameOf, busy, reveal }) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const press = (box, attr, value) => { for (const b of box.querySelectorAll(`[data-${attr}]`)) b.setAttribute('aria-pressed', String(b.dataset[attr] === (value || ''))); };
 
@@ -50,17 +51,18 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
     edit({ titles: rest.length ? rest : undefined });
     pick(null);
     refresh();
-    $('veAddTitle').focus({ preventScroll: true });
-    say(`Took out ${t.text.trim() ? `the title “${short(t.text)}”` : 'the title'}. ↶ Undo brings it back.`);
+    $(t.picture ? 'veAddLogo' : 'veAddTitle').focus({ preventScroll: true });
+    say(`Took out ${t.picture ? `“${short(pictureName(t))}”` : t.text.trim() ? `the title “${short(t.text)}”` : 'the title'}. ↶ Undo brings it back.`);
   }
-  const moveTitle = (id, at, step) => editTitle(id, anchor(plan(), 'title', at), step);
+  const moveTitle = (id, at, step) => (titleIn(id).whole ? say('It is there the whole film. Choose “a part” to move it in time.') : editTitle(id, anchor(plan(), 'title', at), step));
   // (One of its ends, dragged.)
-  const trimTitle = (id, { at, seconds }, step) => editTitle(id, { ...(at === undefined ? {} : anchor(plan(), 'title', at)), seconds: round(Math.max(0.3, seconds)) }, step);
+  const trimTitle = (id, { at, seconds }, step) => editTitle(id, { ...(at === undefined ? {} : anchor(plan(), 'title', at)), seconds: round(Math.max(0.3, seconds)), whole: undefined }, step);
   let mine = null; // the title whose panel is open
   function titleSide(t, put) {
     mine = t?.id || null;
     if (!t) return;
     const p = plan().titles.find(x => x.id === t.id);
+    if (t.picture) return pictureSide(t, p, put);
     if ($('veWordsText').value !== t.text) $('veWordsText').value = t.text;
     press($('veWordsStyle'), 'style', t.style);
     put('veWordsSize', t.size, `${Math.round(t.size * 100)}%`); $('veWordsSizeSays').textContent = `${Math.round(t.size * 100)}%`;
@@ -84,6 +86,57 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
   $('veWordsHere').addEventListener('click', () => { if (mine) moveTitle(mine, here()); });
   $('veWordsLong').addEventListener('change', () => { const n = Number($('veWordsLong').value); if (mine && n >= 0.3) editTitle(mine, { seconds: round(Math.min(n, 3600)) }); });
   $('veTitleSide').addEventListener('click', e => { const what = e.target.closest('[data-title]')?.dataset.title, t = titleIn(mine); if (what === 'remove') removeTitle(mine); if (what === 'copy' && t) addTitle({ ...t, at: plan().titles.find(x => x.id === mine).at }); });
+
+  // ---------- a logo or picture over the film ----------
+  // picture: { render, file }. at: a moment of the film, for a while; nothing: there all the time.
+  async function addPicture(picture, at = null) {
+    const all = film().titles || [], id = film().id;
+    if (busy() || !film().clips.length) return;
+    if (all.length >= MOST_TITLES) return toast(`A film holds up to ${MOST_TITLES} titles and pictures.`, true);
+    if (!await artwork(picture.file)) return toast('This picture can’t be read. Use a PNG, JPEG, WebP or SVG.', true);
+    // (What was there a moment ago may have changed while the picture was read.)
+    if (busy() || film().id !== id || !film().clips.length) return;
+    if ((film().titles || []).length >= MOST_TITLES) return toast(`A film holds up to ${MOST_TITLES} titles and pictures.`, true);
+    const t = { id: freshPageId(), text: '', style: 'quiet', picture, clip: null, at: 0, seconds: PICTURE.seconds, x: 0.5, y: 0.5, size: 1, ...(at === null ? { whole: true, corner: 'tr' } : { ...anchor(plan(), 'title', Math.min(at, Math.max(0, plan().total - 0.5))), corner: 'mid', size: 2.5 }) };
+    edit({ titles: [...(film().titles || []), t] });
+    refresh();
+    pick(t.id);
+    reveal(t.id);
+    if (at !== null) seek(plan().titles.find(x => x.id === t.id).at + 0.02); // (where you can see it)
+    say(at === null ? 'Your logo is on the whole film. Choose its corner, or drag it on the picture.' : `It is there from ${clock(at)}. Drag it on the picture to its place.`);
+  }
+  async function changePicture(id, picture) {
+    const of = film().id;
+    if (!await artwork(picture.file)) return toast('This picture can’t be read. Use a PNG, JPEG, WebP or SVG.', true);
+    const t = titleIn(id);
+    if (busy() || !t || film().id !== of) return; // (a copy of the film has the same names in it)
+    editTitle(id, { picture });
+    say('That picture is in its place now. ↶ Undo brings the one before back.');
+  }
+  const editPicture = (change, step) => { const t = titleIn(mine); if (t?.picture) editTitle(mine, change, step); };
+  function pictureSide(t, p, put) {
+    $('vePictureName').textContent = pictureName(t);
+    press($('veCorners'), 'corner', t.corner);
+    put('vePictureSize', t.size, `${Math.round(t.size * 100)}%`); $('vePictureSizeSays').textContent = `${Math.round(t.size * 100)}%`;
+    const through = Math.round((1 - (t.solid ?? 1)) * 100); put('vePictureSolid', through / 100, `${through}%`); $('vePictureSolidSays').textContent = through ? `${through}%` : 'not at all';
+    press($('vePictureWhen'), 'when', t.whole ? 'whole' : 'part');
+    $('vePicturePart').hidden = Boolean(t.whole);
+    put('vePictureAt', Number(p.at.toFixed(2))); put('vePictureLong', Number(t.seconds.toFixed(2)));
+    $('vePictureGone').hidden = !p.gone;
+  }
+  $('veCorners').innerHTML = Object.entries(CORNERS).map(([id, name]) => `<button type="button" data-corner="${id}" title="${name}" aria-label="${name}"><i></i></button>`).join('');
+  $('veCorners').addEventListener('click', e => { const corner = e.target.closest('[data-corner]')?.dataset.corner; if (corner) editPicture({ corner }); });
+  $('vePictureSize').addEventListener('input', () => editPicture({ size: Number($('vePictureSize').value) }, `size ${mine}`));
+  $('vePictureSolid').addEventListener('input', () => { const n = Number($('vePictureSolid').value); editPicture({ solid: n ? round(1 - n) : undefined }, `solid ${mine}`); });
+  $('vePictureWhen').addEventListener('click', e => {
+    const to = e.target.closest('[data-when]')?.dataset.when, t = titleIn(mine);
+    if (!to || !t || (to === 'whole') === Boolean(t.whole)) return;
+    editTitle(mine, to === 'whole' ? { whole: true, clip: null, at: 0 } : { whole: undefined, ...anchor(plan(), 'title', here() >= plan().total - 0.3 ? 0 : here()) });
+  });
+  $('vePictureAt').addEventListener('change', () => { const n = Number($('vePictureAt').value); if (mine && $('vePictureAt').value !== '' && n >= 0) moveTitle(mine, n); });
+  $('vePictureHere').addEventListener('click', () => { if (mine) moveTitle(mine, here()); });
+  $('vePictureLong').addEventListener('change', () => { const n = Number($('vePictureLong').value); if (mine && n >= 0.3) editTitle(mine, { seconds: round(Math.min(n, 3600)) }); });
+  $('vePictureSide').addEventListener('click', e => { const what = e.target.closest('[data-picture]')?.dataset.picture; if (what === 'remove') removeTitle(mine); if (what === 'swap') swapPicture(mine); });
 
   // ---------- subtitles ----------
   let cached = null;
@@ -215,7 +268,9 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
   }
   $('veCopyFilm').addEventListener('click', copy);
   $('veEven').addEventListener('change', () => { edit({ even: $('veEven').checked }); refresh({ quiet: true }); });
-  function shapeSide() { press($('veShapes'), 'shape', film().shape); $('veEven').checked = film().even === true; }
+  $('veRate').innerHTML = RATES.map(n => `<button type="button" data-rate="${n}">${n}</button>`).join('');
+  $('veRate').addEventListener('click', e => { const n = Number(e.target.closest('[data-rate]')?.dataset.rate); if (n && n !== plan().fps) { edit({ fps: n }); refresh(); } });
+  function shapeSide() { press($('veRate'), 'rate', String(plan().fps)); press($('veShapes'), 'shape', film().shape); $('veEven').checked = film().even === true; }
 
   // ---------- one clip: how it comes in, and how it sits in the picture ----------
   let clip = null;
@@ -250,7 +305,7 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
   $('veView').addEventListener('input', () => { const c = now(); if (!c) return; const v = [...(c.view || [0.5, 0.5])]; v[way(c) > 0 ? 0 : 1] = Number($('veView').value); view(v, `view ${clip}`); });
   $('veViewMiddle').addEventListener('click', () => { if (clip) change({ view: [0.5, 0.5] }); });
   $('veStillAll').addEventListener('click', () => { const { end } = now(); edit({ clips: film().clips.map(c => (c.still ? { ...c, end } : c)) }); refresh(); $('veStill').focus({ preventScroll: true }); say(`Every picture is shown for ${lasts(end)} now.`); });
-  $('veStill').addEventListener('change', () => { const n = Number($('veStill').value); if (clip && n >= SHORTEST) change({ end: Math.max(3, Math.round(Math.min(n, LONGEST_STILL) * FPS)) / FPS }); });
+  $('veStill').addEventListener('change', () => { const n = Number($('veStill').value); if (clip && n >= SHORTEST) change({ end: Math.max(3, Math.round(Math.min(n, LONGEST_STILL) * plan().fps)) / plan().fps }); });
 
   // ---------- before you export ----------
   let found = [];
@@ -258,14 +313,19 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
     const p = plan(), [w, h] = size(), out = [];
     for (const t of p.titles) {
       const go = () => { pick(t.id); seek(Math.min(t.at + 0.3, p.total)); reveal(t.id); };
-      if (!t.text.trim()) out.push({ says: 'A title has no words yet, so it isn’t in the video.', go });
-      else if (t.gone) out.push({ says: `The title “${short(t.text)}” isn’t shown: that part of the clip was cut off.`, go });
+      const art = t.picture && artNow(t.picture.file), its = t.picture ? `“${short(pictureName(t))}”` : `The title “${short(t.text)}”`;
+      if (t.picture && art === undefined) { artwork(t.picture.file).then(() => look()); continue; }
+      if (t.picture && !art) out.push({ says: 'A logo or picture on your film was deleted. Take it off, or put another in its place.', go });
+      else if (t.picture && pictureLost(t)) out.push({ says: 'A logo or picture on your film was deleted from your Library. Bring it back from Recently deleted, or put another in its place.', go }); // (it is still shown until it is deleted for good)
+      else if (!t.picture && !t.text.trim()) out.push({ says: 'A title has no words yet, so it isn’t in the video.', go });
+      else if (t.gone) out.push({ says: `${its} isn’t shown: that part of the clip was cut off.`, go });
       else {
-        const at = drawWords(scratch, t.text, TITLE_STYLES[t.style], { w, h, x: t.x, y: t.y, size: t.size }), [, top, bottom] = safe(w, h), some = h * 0.01;
+        const at = drawTitle(scratch, t, { w, h }, art), [, top, bottom] = safe(w, h), some = h * 0.01;
         const over = at.out ? null : captions().filter(c => c.at < t.at + t.seconds - 0.05 && c.till > t.at + 0.05).find(c => { const s = captionPlace(drawWords(scratch, c.text, CAPTION_STYLES[settings().style], { w, h }), { w, h, place: settings().place }); return s.y + some < at.y + at.h && s.y + s.h > at.y + some && s.x < at.x + at.w && s.x + s.w > at.x; });
-        if (at.out) out.push({ says: `The title “${short(t.text)}” reaches past the edge of the picture.`, go });
-        else if (over) out.push({ says: `The title “${short(t.text)}” and the subtitles lie over each other. Drag the title away.`, go });
-        else if (h > w * 1.4 && (at.y < h * top - some || at.y + at.h > h * (1 - bottom) + some)) out.push({ says: `The title “${short(t.text)}” is where phones show their buttons.`, go });
+        if (at.out) out.push({ says: `${its} reaches past the edge of the picture.`, go });
+        else if (over) out.push({ says: `${its} and the subtitles lie over each other. Drag it away from them.`, go });
+        else if (h > w * 1.4 && (at.y < h * top - some || at.y + at.h > h * (1 - bottom) + some)) out.push({ says: `${its} is where phones show their buttons.`, go });
+        if (at.k > 1.6) out.push({ says: `${its} is a small picture, so it looks soft at this size. Use a larger file, or make it smaller here.`, go });
       }
     }
     for (const s of p.sounds) if (s.kind !== 'music') {
@@ -285,5 +345,5 @@ export function filmPanels({ $, film, plan, edit, refresh, say, toast, here, siz
     $('veCheckNone').hidden = found.length > 0;
   }
 
-  return { forget() { cached = null; }, firstTime, captions, captionStyle: () => settings().style, captionPlace: () => settings().place, framed, settled, follow, titleSide, captionSide, shapeSide, clipSide, checkSide, look, addTitle, removeTitle, moveTitle, trimTitle, editTitle, view, other, way, ratio };
+  return { forget() { cached = null; }, firstTime, captions, captionStyle: () => settings().style, captionPlace: () => settings().place, framed, settled, follow, titleSide, captionSide, shapeSide, clipSide, checkSide, look, addTitle, addPicture, changePicture, removeTitle, moveTitle, trimTitle, editTitle, view, other, way, ratio };
 }

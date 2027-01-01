@@ -112,3 +112,28 @@ test('a title that is higher than the film still has a place on it', async () =>
   }
   assert.equal(edgePlace(5000, { w: 1920, h: 1080 }, true), 0.5);
 });
+
+test('a logo sits in its corner in every shape, as large as any other logo, and is there the whole film', async () => {
+  const { PICTURE, cornerPlace, pictureSize, shows, softly } = await import('../public/film-words.js'), art = (w, h) => ({ img: null, box: [0, 0, w, h] });
+  for (const [w, h] of [[1920, 1080], [1080, 1920], [1080, 1080]]) for (const box of [[400, 100], [300, 300], [80, 900]]) for (const size of [0.3, 1, 5]) for (const corner of ['tl', 'tr', 'mid', 'bl', 'br']) {
+    const s = pictureSize(art(...box), { w, h, size }), p = cornerPlace(corner, s, { w, h }), left = p.x * w - s.w / 2, top = p.y * h - s.h / 2;
+    assert(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+    assert(left >= -2 && top >= -2 && left + s.w <= w + 2 && top + s.h <= h + 2, `${w}x${h} ${box} ${size} ${corner}: inside the film`);
+    if (size === 1) assert(Math.abs(Math.sqrt(s.w * s.h) / (1080 * PICTURE.side) - 1) < 0.02);
+  }
+  const film = { clips: [{ id: 'a' }], titles: [{ id: 't', text: '', picture: { render: 'r', file: 'f.png' }, whole: true, clip: null, at: 0, seconds: 4 }] }, plan = { total: 90, clips: [{ id: 'a', at: 0, seconds: 90, start: 0 }], sounds: [] }, [t] = titlesOf(film, plan);
+  assert.deepEqual([t.at, t.seconds, t.gone, softly(t), titleAt(t, 0), titleAt(t, 90), shows(t)], [0, 90, false, 0, 1, 1, true]);
+});
+
+test('a logo in a corner sits in that corner of whatever size the film has; one you dragged stays where it is', async () => {
+  const { placed, pictureSize } = await import('../public/film-words.js'), art = { img: null, box: [0, 0, 400, 100] };
+  for (const film of [{ w: 1920, h: 1080 }, { w: 1080, h: 1920 }, { w: 1080, h: 1080 }]) {
+    const t = { picture: { file: 'logo.png' }, corner: 'br', size: 1, x: 0.1, y: 0.1 }, at = placed(t, art, film), s = pictureSize(art, { ...film, size: 1 });
+    const right = film.w - (at.x * film.w + s.w / 2), under = film.h - (at.y * film.h + s.h / 2);
+    assert(right > 0 && right < film.w * 0.15 && under > 0 && under < film.h * 0.25, `beside the corner: ${right}, ${under}`);
+    assert.deepEqual([t.x, t.y], [0.1, 0.1], 'and the title itself is left alone');
+    const { corner, ...dragged } = t;
+    assert.equal(placed(dragged, art, film), dragged);
+    assert.equal(placed(t, null, film), t, 'before its file is read');
+  }
+});

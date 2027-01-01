@@ -24,3 +24,9 @@ test('a clip is judged over its whole length', () => {
   const [x] = subjectView([shot(96, 54, 14, 24), shot(96, 54, 20, 24), shot(96, 54, 26, 24)], 9 / 16);
   assert(x < 0.25);
 });
+test('a face weighs more than lights, steam and a busy wall on the other side', () => {
+  const s = shot(96, 54, 24, 18, 7);
+  for (let y = 0; y < 54; y++) for (let x = 50; x < 96; x++) { const n = (x * 7 + y * 13) % 5 * 14, pale = y < 27; s.data.set(pale ? [190 - n, 172 - n, 150 - n, 255] : [60 + n, 70 + n, 80 + n, 255], (y * 96 + x) * 4); }
+  const [x] = subjectView([s], 9 / 16);
+  assert(x < 0.25, `${x}`);
+});

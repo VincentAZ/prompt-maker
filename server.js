@@ -45,6 +45,10 @@ import * as recipe from './lib/recipe.js';
 import * as saveTo from './lib/save-to.js';
 import * as secondCard from './lib/second-card.js';
 import * as finish from './lib/finish.js';
+import * as ownFiles from './lib/own-files.js';
+import { heicToJpeg } from './lib/heic.js';
+import { FPS, RATES } from './public/film-sound.js';
+import { shows } from './public/film-words.js';
 import { planZip, writeZip } from './lib/zip.js';
 import { convertUiWorkflow, isApiWorkflow, isUiWorkflow, pruneToOutputs, ConvertError } from './lib/comfy-convert.js';
 
@@ -1506,7 +1510,8 @@ async function forgetEverywhere(settings, entry, renders, copies, rest) {
   await voice.forgetLine(entry.line?.file, [...store.filesInUse(rest).lines]).catch(err => console.warn(`Couldn't remove the line's clip: ${err.message}`));
   // A prompt another entry also has (word for word) may be that one's job, so it isn't used to find jobs.
   const others = new Set(rest.flatMap(e => e.variations.flatMap(v => v.versions.map(x => x.text))));
-  const texts = [...new Set(entry.variations.flatMap(v => v.versions.map(x => x.text)))].filter(t => !others.has(t));
+  // (A film, or a file of yours, has a name there and no prompt: ComfyUI never got it, and it could be any word of a job.)
+  const texts = entry.joined ? [] : [...new Set(entry.variations.flatMap(v => v.versions.map(x => x.text)))].filter(t => !others.has(t));
   const notes = [await forgetInComfy(settings, { promptIds: renders.map(r => r.promptId), texts, copies, inputs: [...uploadNames(entry), ...renderUploads(renders)], rest })];
   const left = notes.filter(Boolean).join(' ');
   return { ok: true, ...(left ? { left } : {}) };
@@ -1528,6 +1533,7 @@ const COMFY_OWN = /^(\.|_.*_will_be_put_here$|example\.png$)/;
 async function deleteEverything({ keep = null } = {}) {
   const settings = await store.getSettings();
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
+  for (const job of joining.values()) job.stop.abort();
   sounds.stopAll();
   await finish.stopAll();
   const aside = (await store.listDeleted().catch(() => [])).flatMap(t => t.entry || []), before = [...await store.listHistory(), ...aside];
@@ -2465,8 +2471,16 @@ async function adoptRender(settings, promptId, rec) {
 }
 
 // How a clip of a film is shown: a picture, filling its shape, and how it begins (lib/films.js).
-const joining = new Map(); // the films that are being made: name → { share, stop }
+const joining = new Map(); // the films that are being made, and the videos that come in: name → { share, stop }
 const stoppedEarly = new Set();
+// Something long that the page can ask about and stop, by the name it gave it: work({ share, stop }).
+async function asJob(name, work) {
+  const job = { share: 0, stop: new AbortController() }, called = PAGE_ID.test(name) && !joining.has(name) ? name : crypto.randomUUID();
+  if (stoppedEarly.delete(called)) job.stop.abort(); // (Stop was faster than the film)
+  joining.set(called, job);
+  try { return await work(job); } finally { joining.delete(called); }
+}
+const ownPicture = url => ({ name: url.searchParams.get('name'), width: Number(url.searchParams.get('width')), height: Number(url.searchParams.get('height')) });
 const clipLook = c => Object.fromEntries(['still', 'fit', 'view', 'join', 'joinFor'].filter(k => c[k] !== undefined).map(k => [k, c[k]]));
 // Whole renders, or the clips of a film, as one new video in the Library. job: says how far it is, and stops it.
 async function joinVideos(body, job) {
@@ -2496,12 +2510,14 @@ async function joinVideos(body, job) {
   // The words on it, as the page drew them (public/film-words.js).
   const words = { shape: body.shape || undefined, titles: body.titles?.length ? body.titles : undefined, captions: body.captions || undefined };
   if (!validWords(words, new Set(clips.map(c => c.id)))) throw store.httpError(400, 'One of the titles or subtitles of this film can’t be used. Take it out and put it in again.');
+  const fps = body.fps ?? FPS;
+  if (!RATES.includes(fps)) throw store.httpError(400, `A film has ${RATES.join(', ')} pictures a second.`);
   const id = crypto.randomUUID();
   const file = `${id}_1.mp4`;
   const t0 = Date.now(), since = store.timesErased();
   const drawn = await wordPictures(body.drawn, words.titles || []);
   try {
-    await videotools.concat(clips.map((c, i) => ({ ...c, file: path.join(store.RENDERS_DIR, parts[i].file.file) })), path.join(store.RENDERS_DIR, file), { sounds: heard, dip, soundOf: id => have.get(id), shape: words.shape, ...drawn.for, even: body.even === true, signal: job.stop.signal, share: n => { job.share = n; } });
+    await videotools.concat(clips.map((c, i) => ({ ...c, file: path.join(store.RENDERS_DIR, parts[i].file.file) })), path.join(store.RENDERS_DIR, file), { sounds: heard, dip, soundOf: id => have.get(id), shape: words.shape, ...drawn.for, fps, even: body.even === true, signal: job.stop.signal, share: n => { job.share = n; } });
   } finally { await drawn.done(); }
   const info = await videotools.probe(path.join(store.RENDERS_DIR, file));
   if (job.stop.signal.aborted) { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw videotools.halt(); }
@@ -2511,7 +2527,7 @@ async function joinVideos(body, job) {
     id, text: title, workflowName: 'Joined in Prompt Maker', seed: null, count: 1,
     size: info?.width ? `${info.width}×${info.height}` : null, duration: info?.seconds ? `${Math.round(info.seconds * 10) / 10}s` : null,
     joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null, ...(requested[i].clip ? { clip: requested[i].clip } : {}), ...(requested[i].gain !== undefined ? { gain: requested[i].gain } : {}), ...(requested[i].talks !== undefined ? { talks: requested[i].talks } : {}), ...clipLook(requested[i]) } : {}) })),
-    ...(heard.length ? { sounds: heard } : {}), ...(dip ? {} : { dip }), ...Object.fromEntries(Object.entries(words).filter(([, v]) => v)), ...(body.even === true ? { even: true } : {}),
+    ...(heard.length ? { sounds: heard } : {}), ...(dip ? {} : { dip }), ...Object.fromEntries(Object.entries(words).filter(([, v]) => v)), ...(body.even === true ? { even: true } : {}), ...(fps === FPS ? {} : { fps }),
     files: [{ file, kind: 'video', name: `${store.slugify(title).slice(0, 40) || 'joined'}_${id.slice(0, 6)}.mp4` }],
     createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
   };
@@ -2525,7 +2541,7 @@ async function joinVideos(body, job) {
 // { top, pngs, all: [{ i, at, till }] } }. As files for ffmpeg, in a folder of their own that done() clears away.
 async function wordPictures(drawn, titles) {
   const bad = () => store.httpError(400, 'The words of this film couldn’t be drawn. Reload the page (Ctrl+R) and try again.');
-  const shown = titles.filter(t => t.text.trim()), captions = drawn?.captions?.all?.length ? drawn.captions : null;
+  const shown = titles.filter(shows), captions = drawn?.captions?.all?.length ? drawn.captions : null;
   if (drawn?.captions && !Array.isArray(drawn.captions.all)) throw bad();
   if (!shown.length && !captions) return { for: {}, done() {} };
   const near = n => Number.isInteger(n) && Math.abs(n) < 20000, dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-maker-words-')), done = () => fs.rm(dir, { recursive: true, force: true });
@@ -3161,7 +3177,7 @@ async function route(req, res) {
     return file ? serveFile(req, res, file, { ...PRIVATE, 'Content-Type': 'model/gltf-binary',
       'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }) : sendJson(res, 404, { error: 'Model not found.' });
   }
-  if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true, soundtrack: true });
+  if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true, soundtrack: true, own: true }); // own: this server takes in your own files, and keeps a logo and a film's rate
   if (p === '/api/films' && m === 'PUT') return sendJson(res, 200, await store.saveFilms(await readBody(req)));
   if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
@@ -3334,10 +3350,7 @@ async function route(req, res) {
   // Join whole renders or an editor sequence with per-file start/end times into a new History entry.
   if (p === '/api/renders/join' && m === 'POST') {
     const body = await readBody(req, 300 * 1024 * 1024); // (the words of a long film are hundreds of pictures)
-    const job = { share: 0, stop: new AbortController() }, called = PAGE_ID.test(body.job) && !joining.has(body.job) ? body.job : crypto.randomUUID();
-    if (stoppedEarly.delete(called)) job.stop.abort(); // (Stop was faster than the film)
-    joining.set(called, job);
-    try { return sendJson(res, 200, await joinVideos(body, job)); } finally { joining.delete(called); }
+    return sendJson(res, 200, await asJob(body.job, job => joinVideos(body, job)));
   }
 
   // 🎙 Voices
@@ -3620,20 +3633,27 @@ async function route(req, res) {
     const file = /^[\w.-]+\.(png|jpe?g|webp)$/i.test(name) ? within(HELP_SHOTS, name) : null;
     return file ? serveFile(req, res, file) : sendJson(res, 404, { error: 'Not found' });
   }
+  // ---- Pictures and videos from your computer (lib/own-files.js): the raw file as the body ----
+  if (p === '/api/own/picture' && m === 'POST') return sendJson(res, 200, { entry: await ownFiles.addPicture(most => readBytes(req, most), ownPicture(url)) });
+  if (p === '/api/own/video' && m === 'POST') return sendJson(res, 200, await asJob(url.searchParams.get('job'), job => {
+    res.on('close', () => { if (!res.writableFinished) job.stop.abort(); }); // (the page was closed: nobody waits for it)
+    return ownFiles.addVideo(req, { name: url.searchParams.get('name'), bytes: Number(req.headers['content-length']) || 0, job });
+  }));
+  // A photo from an iPhone, as a picture the page can show (it goes in as any other picture after that).
+  if (p === '/api/own/heic' && m === 'POST') {
+    if (!(await videotools.hasFfmpeg())) throw store.httpError(400, 'Photos from an iPhone (HEIC) need ffmpeg on this computer. Settings → Services sets it up.');
+    const jpeg = await heicToJpeg(await readBytes(req, 100 * 1024 * 1024), os.tmpdir());
+    if (!jpeg) throw store.httpError(415, 'This HEIC photo can’t be read here. Settings → Services can set up a newer ffmpeg, or save the photo as JPEG first.');
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(jpeg);
+  }
   // ---- Finish a picture: repairs of spots, and enlarging (lib/finish.js) ----
   if (p === '/api/finish' && m === 'GET') return sendJson(res, 200, await finish.list());
   if (p === '/api/finish' && m === 'POST') return sendJson(res, 200, await finish.open(await readBody(req)));
   // A picture from your computer: a card of its own in the Library (without a prompt, like a joined film), opened there.
   if (p === '/api/finish/picture' && m === 'POST') {
-    const since = store.timesErased(), bytes = await readBytes(req, 100 * 1024 * 1024), head = bytes.toString('latin1', 0, 12), type = head.startsWith('\x89PNG') ? 'png' : head.startsWith('\xff\xd8\xff') ? 'jpg' : head.startsWith('RIFF') && head.endsWith('WEBP') ? 'webp' : null;
-    const [width, height] = ['width', 'height'].map(k => Number(url.searchParams.get(k))), id = crypto.randomUUID(), file = `${id}_0.${type}`, now = new Date().toISOString();
-    if (!type || ![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 30_000)) throw store.httpError(400, 'Pick a PNG, JPEG or WebP picture.');
-    const name = path.basename(String(url.searchParams.get('name') || '')).replace(/\.\w+$/, ''), title = name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Your picture';
-    await fs.writeFile(path.join(store.RENDERS_DIR, file), bytes);
-    const render = { id, own: true, text: title, workflowName: 'From your computer', seed: null, count: 1, size: `${width}×${height}`, files: [{ file, kind: 'image', name: `${store.slugify(title).slice(0, 60) || 'picture'}.${type}` }], createdAt: now };
-    const entry = await store.addHistory({ since, modelId: 'own', modelName: 'Your picture', modelKind: 'image', theme: title, joined: true, brought: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] })
-      .catch(async err => { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw err; });
-    return sendJson(res, 200, { entry, work: await finish.open({ renderId: id }) });
+    const entry = await ownFiles.addPicture(most => readBytes(req, most), ownPicture(url));
+    return sendJson(res, 200, { entry, work: await finish.open({ renderId: entry.variations[0].renders[0].id }) });
   }
   if ((match = p.match(/^\/api\/finish\/([a-f0-9]{12})$/))) {
     if (m === 'GET') return sendJson(res, 200, await finish.get(match[1]));
@@ -3698,6 +3718,7 @@ const leftovers = await sweepComfyLeftovers().catch(err => (console.warn(`Couldn
 if (leftovers) console.log(`Removed ${leftovers} file${leftovers === 1 ? '' : 's'} Prompt Maker had put in ComfyUI's input folder that nothing uses anymore.`);
 await wf.initWorkflows();
 await finish.recover().catch(err => console.warn(`Couldn't look after the repairs of pictures: ${err.message}`));
+ownFiles.tidy();
 purgeOld().then(tidyFinish);
 setInterval(() => purgeOld().then(tidyFinish), 12 * 60 * 60 * 1000).unref(); // (Recently deleted: what has been there for a month)
 if ((await store.getWindowPrefs().catch(() => null))?.scrub) watchWindow(); // a 🗑 Delete everything whose window was still open when Prompt Maker stopped
@@ -3728,6 +3749,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { voice.stopWorke
 // A sound that is being made was ordered already, and may be paid for: nothing stops this program meanwhile unasked.
 function notWhileMaking({ force = false } = {}) {
   if (!force && sounds.busy()) throw store.httpError(409, 'Something is still being made on the Voices & sound page, and may be lost, with what it costs, if Prompt Maker stops now. Give it a minute.');
+  if (!force && joining.size) throw store.httpError(409, 'A video is still being put together or brought in, and is lost if Prompt Maker stops now. Give it a minute.');
 }
 function restartApp() {
   setTimeout(async () => {
@@ -3759,6 +3781,7 @@ function installUpdate(file) {
 
 // The port may still be the last copy's for a moment after a restart: try again for a few seconds.
 let listenTries = 0;
+server.requestTimeout = 3600000; // (an hour of camera footage takes longer than Node's five minutes to come in)
 server.on('error', err => {
   if (err.code === 'EADDRINUSE' && listenTries++ < 40) return setTimeout(() => server.listen(PORT, HOST), 250);
   console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is taken: is Prompt Maker already running?` : err.message);

@@ -228,6 +228,9 @@
       <div class="ve-layout">
         <aside class="ve-library card" aria-label="Choose videos">
           <div class="ve-section-head"><div id="veShelf" class="seg" role="group" aria-label="What to choose from"><button type="button" data-shelf="video" aria-pressed="true">Videos</button><button type="button" data-shelf="image" aria-pressed="false">Pictures</button></div><button id="veRefresh" type="button" class="btn small" title="Look for new videos" aria-label="Look for new videos">↻</button></div>
+          <button id="veOwn" type="button" class="btn small" title="Videos, photos and logos of your own. They go in your Library too">＋ From your computer</button><input id="veLogoFile" type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg,.svg,.heic,.heif" hidden><input id="veOwnFile" type="file" accept="video/*,image/*,.heic,.heif,.mov,.mkv,.avi,.mxf,.mts,.m2ts" multiple hidden>
+          <div id="veCame" class="ve-coming" hidden><span id="veCameSays" role="status"></span><button id="veCameAll" type="button" class="btn small primary"></button><button id="veCameNot" type="button" class="icon-btn" title="Close" aria-label="Close">✕</button></div>
+          <div id="veComing" class="ve-coming" hidden><span id="veComingSays" role="status"></span><progress id="veComingShare" max="1" value="0" aria-label="How far it is"></progress><button id="veComingStop" type="button" class="btn small">Stop</button></div>
           <input id="veSearch" type="search" placeholder="Search your videos…" aria-label="Search your videos">
           <p id="veLibraryNote" class="hint" role="status"></p><div id="veLibrary" class="ve-library-grid"></div><button id="veMore" type="button" class="btn small" hidden>Show more</button>
         </aside>
@@ -298,6 +301,20 @@
             <p id="veWordsGone" class="hint" hidden>You don’t see this: that part of the clip was cut off.</p>
             <div class="ve-acts"><button type="button" class="btn small" data-title="copy">Duplicate</button><button type="button" class="btn small danger" data-title="remove">Remove</button></div>
           </div>
+          <div id="vePictureSide" class="ve-side-in" hidden>
+            <header><span class="hint">Logo or picture</span><h2 id="vePictureName"></h2></header>
+            <div class="ve-takes"><span>Place</span><div id="veCorners" class="seg ve-corners" role="group" aria-label="Where it is in the picture"></div></div>
+            <p class="hint">Or drag it on the picture.</p>
+            <label class="ve-slide"><span>Size <output id="vePictureSizeSays"></output></span><input id="vePictureSize" type="range" min="0.3" max="5" step="0.05"></label>
+            <label class="ve-slide"><span>See-through <output id="vePictureSolidSays"></output></span><input id="vePictureSolid" type="range" min="0" max="0.9" step="0.05"></label>
+            <div class="ve-takes"><span>Show it</span><div id="vePictureWhen" class="seg" role="group" aria-label="When it is there"><button type="button" data-when="whole">the whole film</button><button type="button" data-when="part">a part</button></div></div>
+            <div id="vePicturePart" class="ve-own" hidden>
+              <div class="ve-ends"><label>Starts at<input id="vePictureAt" type="number" min="0" step="0.1"></label><button id="vePictureHere" type="button" class="btn small" title="It starts at the picture on screen">At this picture</button></div>
+              <label class="ve-stay">Shown for<input id="vePictureLong" type="number" min="0.3" step="0.1"> seconds</label>
+              <p id="vePictureGone" class="hint" hidden>You don’t see this: that part of the clip was cut off.</p>
+            </div>
+            <div class="ve-acts"><button type="button" class="btn small" data-picture="swap">Replace…</button><button type="button" class="btn small danger" data-picture="remove">Remove</button></div>
+          </div>
           <div id="veSubSide" class="ve-side-in" hidden>
             <header><h2>Subtitles</h2></header>
             <label class="check"><input id="veSubShow" type="checkbox"> Show them in the video</label>
@@ -313,6 +330,8 @@
             <header><h2>Shape of your film</h2></header>
             <div id="veShapes" class="ve-shapes" role="group" aria-label="Shape"></div>
             <div class="ve-own"><button id="veCopyFilm" type="button" class="btn small">⧉ Make a copy for another shape</button><p class="hint">This film stays as it is.</p></div>
+            <div class="ve-takes"><span>Pictures a second</span><div id="veRate" class="seg" role="group" aria-label="Pictures a second"></div></div>
+            <p class="hint">24 looks like cinema. Use 30 when you filmed with a phone.</p>
             <label class="check" title="The whole film is made louder or softer, so it fits in between other videos"><input id="veEven" type="checkbox"> Export it as loud as other videos on the web</label>
           </div>
           <div id="veCheckSide" class="ve-side-in" hidden>
@@ -324,6 +343,7 @@
           <div class="ve-tools">
             <button id="veAddSound" type="button" class="btn">＋ Add sound</button>
             <button id="veAddTitle" type="button" class="btn" title="Words on your film: its name, a place, who somebody is">Aa Add title</button>
+            <button id="veAddLogo" type="button" class="btn" title="Your logo or a picture, over your film">◩ Add logo</button>
             <button id="veSubs" type="button" class="btn" aria-expanded="false" aria-controls="veSubSide">💬 Subtitles</button>
             <button id="veShape" type="button" class="btn" aria-expanded="false" aria-controls="veShapeSide" title="Wide for YouTube, tall for Reels and TikTok"></button>
             <button id="veSplit" type="button" class="btn small" title="Cut the clip in two at the picture on screen (S)">✂ Split</button>
@@ -343,7 +363,7 @@
               </div>
             </div>
           </div>
-          <div id="veEmpty" class="ve-empty"><button id="veFirst" type="button" class="btn primary">＋ Choose your first video</button><span>or drag one here</span></div>
+          <div id="veEmpty" class="ve-empty"><button id="veFirst" type="button" class="btn primary">＋ Choose your first video</button><span id="veEmptySays">or drag one here, also from your computer</span><button id="veMake" type="button" class="link-btn" hidden>Or make one in Create</button></div>
           <p class="ve-foot hint"><span><span id="veSummary"></span> <button id="veTakeOut" class="link-btn" type="button" hidden>Take it out</button> <button id="veChecks" class="link-btn" type="button" aria-controls="veCheckSide" hidden></button></span><span id="veOrderStatus" role="status"></span></p>
         </section>
       </div>

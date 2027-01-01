@@ -1,21 +1,23 @@
 // The Video editor: your videos in the order you want, the moments you keep, and the voices, effects and music under them.
 // A film only describes this: the videos and the sounds themselves are never changed.
-import { FPS, LONGEST_FADE, LOUDEST, MOST_SOUNDS, SHORTEST, STARTS_AT, anchor, layOut, round, splitClip, withoutClip } from './film-sound.js';
+import { FPS, LONGEST_FADE, LOUDEST, MOST_SOUNDS, SHORTEST, STARTS_AT, anchor, layOut, rateOf, round, splitClip, withoutClip } from './film-sound.js';
 import { filmPicker } from './film-picker.js';
 import { filmPlayer } from './film-player.js';
 import { filmPanels, sizeName } from './film-panels.js';
 import { drawnFor, filmStage } from './film-stage.js';
 import { NAMES, clock, filmTimeline } from './film-timeline.js';
-import { filmSize, titlesOf, tidied } from './film-words.js';
+import { filmSize, titlesOf, tidied, placed } from './film-words.js';
 import { earlierVersions, freshPageId, pageKeeper } from './page-keeper.js';
+import { bringFile, isPicture, isSound } from './own-files.js';
+import { artNow, logoPicker, lookAgain } from './film-logo.js';
 
 const MOST_FILMS = 100, MOST_CLIPS = 60, STILL_FOR = 4, STILL_MOST = 600, SHELF = 60; // (a picture: how many seconds at first, and at most; and how many you see at once to choose from)
 // makeSound(kind): opens the page where sounds are made.
-// create(): the page where videos are made.
-export function createVideoEditor({ api, items, esc, save, watch, library, toast, makeSound, create }) {
+// create(): the page where videos are made. brought(entry): a file of yours came into the Library.
+export function createVideoEditor({ api, items, esc, save, watch, library, toast, makeSound, create, brought }) {
   const $ = id => document.getElementById(id);
   const root = $('view-video-editor');
-  // A film is { id, title, clips, sounds, dip, shape, titles, captions, even } (see film-sound.js and film-words.js) and never changed as it is: every edit makes a new one,
+  // A film is { id, title, clips, sounds, dip, shape, titles, captions, even, fps } (see film-sound.js and film-words.js) and never changed as it is: every edit makes a new one,
   // so Undo and the server can keep the one before.
   const EMPTY = { title: '', clips: [] };
   let pages = null, current = 0, revision = '', dirty = false, saving = false, oldServer = false;
@@ -24,11 +26,11 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   let videos = new Map(), known = false; // render/file → { entry, render, file }, once the Library has been read
   const lengths = new Map(), sizes = new Map(); // render/file → seconds, and [width, height]
   let mine = new Map(), heard = null; // sound id → what was made on Voices & sound; heard: it has been read (false: it couldn't be)
-  let soundtrack = true; // false: the running app is older than this page and knows no sounds in a film
+  let soundtrack = true, own = true; // false: the running app is older than this page and knows no sounds in a film, or takes in no files of yours
   let available = [], pictures = [], shelf = 'video', onShelf = SHELF, busy = false, playing = false, result = null;
   let selected = null, picked = null; // the clip, or the sound or title, that is picked: one of the two
   let panel = ''; // what is beside the picture instead: 'captions', 'shape' or 'checks'
-  let loading = 0, asked = 0;
+  let loading = 0, asked = 0, reading = 0; // reading: the Library is being asked for
   let sliding = false; // a slider is being moved
   let typing = ''; // the number that is being typed: it isn't written over
   const key = it => `${it.render.id}/${it.file.file}`;
@@ -44,11 +46,14 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   const ratioOf = c => { const s = sizes.get(ref(c)); return s && s[0] / s[1]; };
   const seconds = c => Math.max(0, (c.end ?? length(c) ?? 0) - c.start);
   const title = it => it.entry.theme || it.file.name || (it.file.kind === 'image' ? 'Untitled picture' : 'Untitled video');
+  const pictureLost = t => known && !videos.has(`${t.picture.render}/${t.picture.file}`);
+  const pictureName = t => { const it = videos.get(`${t.picture.render}/${t.picture.file}`); return it ? title(it) : known ? 'a deleted picture' : '…'; };
   const called = c => (found(c) ? title(found(c)) : known ? `This ${c.still ? 'picture' : 'video'} was deleted` : '…');
 
   // ---------- opening and saving ----------
   const keeper = pageKeeper({
     kind: 'film', what: 'Video editor', toast: (...say) => toast(...say),
+    renamed(was, id) { for (const w of coming?.queue || []) if (w.into === was) w.into = id; },
     get: () => (pages ? { pages, current } : null), read: () => api('/api/films'), busy: () => Boolean(line.dragging || busy || sliding), api,
     set(book) { // (another window saved first: its work and ours)
       const open = film();
@@ -78,7 +83,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     } finally { saving = false; }
   }
   $('veRetry').addEventListener('click', keep);
-  window.addEventListener('beforeunload', e => { if (dirty || saving) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (dirty || saving || coming) e.preventDefault(); });
 
   let opening = null;
   function openFilms() {
@@ -90,7 +95,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     try {
       const book = await api('/api/films');
       if (pages && (book.revision === revision || dirty || saving || busy)) return;
-      soundtrack = book.soundtrack === true;
+      soundtrack = book.soundtrack === true; own = book.own === true;
+      $('veOwn').hidden = $('veAddLogo').hidden = !own;
       root.inert = true; // (another window changed your films: nothing to edit until they are here)
       const kept = await keeper.opened(book);
       ({ pages, current, revision } = kept);
@@ -200,7 +206,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (pages.length >= MOST_FILMS) return toast('You can keep 100 films. Delete one to make room.', true);
       pages = [...pages, made];
       switchFilm(pages.length - 1);
-    } else { edit({ ...Object.fromEntries(['sounds', 'dip', 'shape', 'titles', 'captions', 'even'].map(k => [k, undefined])), ...made }); showFilm(); }
+    } else { edit({ ...Object.fromEntries(['sounds', 'dip', 'shape', 'titles', 'captions', 'even', 'fps'].map(k => [k, undefined])), ...made }); showFilm(); }
     return true;
   }
   $('veFilm').addEventListener('change', () => switchFilm(Number($('veFilm').value)));
@@ -246,7 +252,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     say: made => `${made.title || 'No name yet'} · ${made.clips.length} clip${made.clips.length === 1 ? '' : 's'}${made.sounds?.length ? ` · ${made.sounds.length} sound${made.sounds.length === 1 ? '' : 's'}` : ''}`,
     back(made, deleted) {
       if (busy) throw new Error('Your film is being saved. Try again in a moment.');
-      if (!deleted) { edit({ title: made.title, clips: made.clips, sounds: made.sounds, dip: made.dip, shape: made.shape, titles: made.titles, captions: made.captions, even: made.even }); $('veTitle').value = film().title; picked = null; selected = clips()[0]?.id ?? null; renderLibrary(); return refresh(); }
+      if (!deleted) { edit({ title: made.title, clips: made.clips, sounds: made.sounds, dip: made.dip, shape: made.shape, titles: made.titles, captions: made.captions, even: made.even, fps: made.fps }); $('veTitle').value = film().title; picked = null; selected = clips()[0]?.id ?? null; renderLibrary(); return refresh(); }
       if (pages.length >= MOST_FILMS) throw new Error('Delete a film first to make room for this one.');
       pages = [...pages, made];
       switchFilm(pages.length - 1);
@@ -298,7 +304,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   // ---------- what lies over the picture, and the panels beside it ----------
   const done = () => { merging = ''; };
   const panels = filmPanels({
-    $, film, plan, edit, refresh, say, toast, size, saidIn, ratioOf, glimpses, undone: () => redo.length > 0, reveal: id => line.reveal(id), busy: () => busy || !pages,
+    $, film, plan, edit, refresh, say, toast, size, saidIn, ratioOf, glimpses, undone: () => redo.length > 0, reveal: id => line.reveal(id), busy: () => busy || !pages, pictureName, pictureLost, swapPicture: id => openLogos(id),
     here: () => player.time, seek: t => { trouble(''); player.seek(t); }, pick: pickSound, open: show,
     nameOf: id => { const s = soundIn(id), c = clips().find(c => c.id === id); return s ? soundOf(s.sound)?.title || 'a sound' : c ? called(c) : ''; },
     copy() { const { id, ...same } = film(); if (addFilm({ ...same, title: `${same.title.trim() || 'My film'} (copy)`.slice(0, 120) })) { show('shape'); toast('This is the copy. Choose its shape.'); } }, // eslint-disable-line no-unused-vars
@@ -307,9 +313,10 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     frame: $('veFrame'), layer: $('veWords'),
     get() {
       const c = !playing && !picked && chosen(), p = c && plan().clips.find(x => x.id === c.id), on = p && player.time >= p.at - 0.05 && player.time <= p.at + p.seconds + 0.05;
-      return { titles: plan().titles, captions: panels.captions(), style: panels.captionStyle(), place: panels.captionPlace(), size: size(), picked, busy, playing, framing: on && !busy && c.fit === 'fill' && panels.other(c) ? { view: c.view || [0.5, 0.5], wide: ratioOf(c) / panels.ratio() } : null };
+      const [w, h] = size();
+      return { titles: plan().titles.map(t => (t.corner ? placed(t, artNow(t.picture.file), { w, h }) : t)), captions: panels.captions(), style: panels.captionStyle(), place: panels.captionPlace(), size: size(), picked, busy, playing, framing: on && !busy && c.fit === 'fill' && panels.other(c) ? { view: c.view || [0.5, 0.5], wide: ratioOf(c) / panels.ratio() } : null };
     },
-    on: { pick: pickSound, move: (id, to, step) => panels.editTitle(id, to, step), remove: id => panels.removeTitle(id), view: panels.view, done, play: () => { if (plan().total) player.toggle(); } },
+    on: { pick: pickSound, move: (id, to, step) => panels.editTitle(id, { ...to, corner: undefined }, step), remove: id => panels.removeTitle(id), view: panels.view, done, play: () => { if (plan().total) player.toggle(); } },
   });
   // (The same one again closes it.)
   function show(what) { panel = panel === what && what !== 'checks' ? '' : what; side(); if (panel) root.querySelector('.ve-side').scrollTop = 0; }
@@ -342,12 +349,12 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   });
   function trouble(says) { $('vePreviewError').textContent = says; $('vePreviewError').hidden = !says; }
   const line = filmTimeline({
-    $, peaks: id => { const s = soundOf(id); return s && player.sound(soundFile(s))?.peaks; }, called, nameOf: id => (soundOf(id) ? soundOf(id).title : heard ? 'This sound was deleted' : '…'),
+    $, peaks: id => { const s = soundOf(id); return s && player.sound(soundFile(s))?.peaks; }, called, nameOf: id => (soundOf(id) ? soundOf(id).title : heard ? 'This sound was deleted' : '…'), pictureName,
     urlOf: c => (found(c) ? source(found(c)) : ''),
     get: () => ({ film: film(), plan: plan(), selected: picked ? null : selected, picked, busy, time: player.time }),
     on: {
       say, pick: pickSound, grab: stop,
-      settings() { (chosenTitle() ? $('veWordsText') : picked ? $('veHear') : chosen()?.still ? $('veStill') : $('veStart')).focus(); }, // (Esc goes back, see below)
+      settings() { (chosenTitle()?.picture ? $('veCorners').querySelector('button') : chosenTitle() ? $('veWordsText') : picked ? $('veHear') : chosen()?.still ? $('veStill') : $('veStart')).focus(); }, // (Esc goes back, see below)
       seek: t => { trouble(''); player.seek(t); },
       select(id, t) { select(id); const c = plan().clips.find(c => c.id === id); player.seek(t ?? begins(c)); },
       trimTitle: panels.trimTitle,
@@ -363,7 +370,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
         editSound(id, { ...change, ...(at === undefined ? {} : anchored(s, at)) }, step);
       },
       trimClip: trim, removeSound: removePicked, removeClip, moveClip: move, insert: (k, at) => { const it = onTheShelf().find(it => key(it) === k); if (it) add(it, at); },
-      files: (files, t, kind) => upload(files, kind, t),
+      files: dropped,
       done() { merging = ''; line.draw(); const c = chosen(); if (c && peeked) player.seek(peeked === 'end' ? plan().clips.find(x => x.id === c.id).at + seconds(c) - 0.02 : begins(plan().clips.find(x => x.id === c.id))); peeked = ''; },
     },
   });
@@ -374,6 +381,9 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   // The picture takes the room that is left under what is above it (a notice, the film that is ready) and over the timeline.
   const frameBox = root.querySelector('.ve-layout');
   function room() {
+    // (How the page lays itself out goes by the room the editor has: the assistant may be open beside it.)
+    const wide = root.classList.contains('active') ? root.clientWidth : 0;
+    if (wide) { root.classList.toggle('ve-slim', wide <= 845); root.classList.toggle('ve-snug', wide > 845 && wide <= 1135); }
     const above = Math.round(frameBox.getBoundingClientRect().top + scrollY + 18);
     if (above > 18 && root.classList.contains('active')) frameBox.style.setProperty('--ve-above', `${above}px`);
   }
@@ -389,7 +399,10 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (selected && !chosen()) selected = null;
     $('veScrub').max = p.total;
     $('veEmpty').hidden = n > 0;
-    $('veFirst').textContent = known && !available.length ? 'Make a video in Create' : '＋ Choose your first video';
+    const none = known && !available.length && !pictures.length;
+    $('veFirst').textContent = !none ? '＋ Choose your first video' : own ? '＋ Choose videos from your computer' : 'Make a video in Create';
+    $('veEmptySays').textContent = none && own ? 'or drop them here.' : own ? 'or drag one here, also from your computer' : 'or drag one here';
+    $('veMake').hidden = !none || !own;
     $('vePreviewEmpty').hidden = n > 0;
     const why = missing(), away = lost().length + gone;
     $('veTakeOut').hidden = !away || busy;
@@ -400,7 +413,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     $('vePlay').disabled = !p.total;
     $('veSplit').disabled = busy || !n;
     $('veAddSound').disabled = busy || !pages;
-    for (const id of ['veAddTitle', 'veSubs', 'veShape']) $(id).disabled = busy || !n || !soundtrack;
+    for (const id of ['veAddTitle', 'veAddLogo', 'veSubs', 'veShape']) $(id).disabled = busy || !n || !soundtrack;
     $('veShape').textContent = `▭ ${film().shape ? sizeName(film().shape) : 'Shape'}`;
     if (!quiet) panels.look(); else { clearTimeout(looking); looking = setTimeout(() => { panels.look(); if (panel === 'checks') panels.checkSide(); }, 350); }
     $('veDip').checked = film().dip !== false;
@@ -461,7 +474,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   function side() {
     const c = !panel && !picked && chosen(), s = !panel && chosenSound(), t = !panel && chosenTitle();
     $('veNothing').hidden = Boolean(c || s || t || panel);
-    $('veTitleSide').hidden = !t;
+    $('veTitleSide').hidden = !t || Boolean(t.picture); $('vePictureSide').hidden = !t?.picture;
     for (const [what, id, button] of [['captions', 'veSubSide', 'veSubs'], ['shape', 'veShapeSide', 'veShape'], ['checks', 'veCheckSide', '']]) { $(id).hidden = panel !== what; if (button) $(button).setAttribute('aria-expanded', String(panel === what)); }
     panels.titleSide(t, put);
     panels.clipSide(c, clips().indexOf(c), put);
@@ -584,7 +597,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
         while (busy) await new Promise(r => setTimeout(r, 200)); // (the film is being made)
         if (film().id === into) take(made, id, t, null, here);
         else { say(''); toast(`“${made.title}” is among your sounds. You opened another film meanwhile: ＋ Add sound puts it in the one you want.`); }
-        if (f.type.startsWith('video/')) toast(`The sound of “${f.name}” was added. The videos of a film come from your Library.`);
+        if (f.type.startsWith('video/')) toast(`The sound of “${f.name}” was added. To see it too, drop it on your clips.`);
       } catch (err) { say(''); toast(err.message, true); }
     }
     $('veAddSound').textContent = '＋ Add sound';
@@ -656,7 +669,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     const q = $('veSearch').value.toLowerCase().trim(), here = onTheShelf(), one = shelf === 'image' ? 'picture' : 'video';
     const all = here.filter(it => title(it).toLowerCase().includes(q)), shown = shelf === 'image' ? all.slice(0, onShelf) : all; // (there may be thousands of pictures)
     for (const b of $('veShelf').children) b.setAttribute('aria-pressed', String(b.dataset.shelf === shelf));
-    $('veLibraryNote').textContent = !here.length ? (shelf === 'image' ? 'The pictures in your Library appear here.' : 'Your rendered videos will appear here. Make a video in Create first.') : !shown.length ? `No ${one}s match that search.` : `${q ? `${all.length} of ${here.length}` : here.length} ${one}${here.length === 1 ? '' : 's'} · ＋ puts one in your film`;
+    $('veLibraryNote').textContent = !here.length ? (shelf === 'image' ? 'Your pictures appear here. Make one on Create, or bring in your own.' : 'Your videos appear here. Make one on Create, or bring in your own.') : !shown.length ? `No ${one}s match that search.` : `${q ? `${all.length} of ${here.length}` : here.length} ${one}${here.length === 1 ? '' : 's'} · ＋ puts one in your film`;
     $('veMore').hidden = all.length <= shown.length;
     const there = new Map([...$('veLibrary').children].map(el => [el.dataset.key, el]));
     for (const [k, tile] of there) if (tile.querySelector('video') && !shown.some(it => key(it) === k)) inSight.unobserve(tile.querySelector('video'));
@@ -684,22 +697,139 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       return tile;
     }));
   }
-  function add(it, place = clips().length) {
-    if (busy || !pages) return;
-    if (clips().length >= MOST_CLIPS) return toast('A film holds up to 60 clips.', true);
-    if (it.file.kind === 'image' && !soundtrack) return finishUpdate();
-    // (A film with a shape of its own is filled. When all clips go over into each other the same way, so does a new one.)
-    const made = { ...clipOf(it), ...(film().shape ? { fit: 'fill' } : {}) }, [, second, ...rest] = clips(), goes = second?.join && rest.every(c => c.join === second.join && c.joinFor === second.joinFor) ? { join: second.join, ...(second.joinFor ? { joinFor: second.joinFor } : {}) } : null;
-    let next = clips().slice();
-    next.splice(place, 0, made);
-    if (goes) next = next.map((c, i) => (i && !c.join ? { ...c, ...goes } : c));
-    edit({ clips: next }, `add ${made.id}`);
-    selected = made.id; picked = null; panel = '';
-    renderLibrary(); refresh();
-    player.seek(begins(plan().clips.find(c => c.id === made.id)));
-    say(`“${title(it)}” is clip ${place + 1}.`);
-    if (made.fit) panels.framed([made.id], `add ${made.id}`);
+  const isOwnVideo = it => Boolean(it?.render.own) && it.file.kind === 'video';
+  // As many pictures a second as the first video of yours was filmed with, unless you chose: at 24, what was filmed at 30 stutters.
+  function rateWith(its) {
+    const first = own && film().fps === undefined && !clips().some(c => isOwnVideo(found(c))) && its.find(isOwnVideo), n = first ? rateOf(first.render.fps) : FPS;
+    return n === FPS ? {} : { fps: n };
   }
+  // These as clips, from that place on. Gives back their ids. quiet: they came in while you were at something else, so what
+  // is picked, what you type and the picture on screen stay as they are.
+  function insert(its, place = clips().length, { quiet = false, step = '' } = {}) {
+    const some = its.slice(0, MOST_CLIPS - clips().length);
+    if (some.length < its.length) toast(`A film holds up to 60 clips.${some.length ? ` The first ${some.length} of these are in it.` : ''}`, true);
+    if (!some.length) return [];
+    // (A film with a shape of its own is filled. When all clips go over into each other the same way, so does a new one.)
+    const made = some.map(it => ({ ...clipOf(it), ...(film().shape ? { fit: 'fill' } : {}) })), [, second, ...rest] = clips(), goes = second?.join && rest.every(c => c.join === second.join && c.joinFor === second.joinFor) ? { join: second.join, ...(second.joinFor ? { joinFor: second.joinFor } : {}) } : null;
+    const t = player.time, on = quiet && plan().clips.findLast(c => c.at <= t + 1e-4), ids = made.map(c => c.id);
+    let next = clips().slice();
+    next.splice(place, 0, ...made);
+    if (goes) next = next.map((c, i) => (i && !c.join ? { ...c, ...goes } : c));
+    step ||= `add ${ids[0]}`;
+    edit({ clips: next, ...rateWith(some) }, step);
+    if (!on) { selected = ids[0]; picked = null; panel = ''; }
+    renderLibrary(); refresh();
+    player.seek(on ? t + plan().clips.find(c => c.id === on.id).at - on.at : begins(plan().clips.find(c => c.id === ids[0])));
+    say(some.length === 1 ? `“${title(some[0])}” is clip ${place + 1}.` : `${some.length} clips are in your film. ↶ Undo takes them out again.`);
+    if (film().shape) panels.framed(ids, step);
+    return ids;
+  }
+  function add(it, place) {
+    if (busy || !pages) return;
+    if (it.file.kind === 'image' && !soundtrack) return finishUpdate();
+    insert([it], place);
+  }
+  // ---------- a logo ----------
+  let logoFor = ''; // the one that gets another picture
+  const asPicture = it => ({ render: it.render.id, file: it.file.file });
+  const logos = logoPicker({ esc, pictures: () => pictures, titleOf: title, hush: stop, own: () => $('veLogoFile').click(), pick: it => putLogo(it, logoFor) });
+  const putLogo = (it, id) => (id ? panels.changePicture(id, asPicture(it)) : panels.addPicture(asPicture(it)));
+  function openLogos(id = '') { if (!own) return finishUpdate(); logoFor = id; logos.open(id ? 'Replace this picture' : undefined); }
+  $('veAddLogo').addEventListener('click', () => openLogos());
+  $('veLogoFile').addEventListener('change', () => { const [file] = $('veLogoFile').files, id = logoFor; $('veLogoFile').value = ''; if (file) bringOwn([file], null, it => putLogo(it, id)); });
+
+  // ---------- your own files ----------
+  // One after another into the Library, and from there into the film when they were dropped on it. at: as which clip. then: what
+  // else to do with it. They go in by name, which is the order they were filmed in.
+  let coming = null, held = false; // coming: { queue, stop } while they come in. held: the mouse is down, so something may be being dragged
+  root.addEventListener('pointerdown', () => { held = true; }, true);
+  for (const what of ['pointerup', 'pointercancel', 'blur']) addEventListener(what, () => { held = false; }, true);
+  const free = async () => { while (busy || held || sliding || line.dragging || player.playing) await new Promise(r => setTimeout(r, 150)); };
+  async function bringOwn(list, at = null, then = null) {
+    const files = [...list].filter(f => !isSound(f)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!files.length || !pages) return;
+    if (!own) return finishUpdate();
+    // (Where: after which clip. You may move, add or take out others while these are on their way.)
+    const spot = at === null ? null : { after: clips()[at - 1]?.id ?? null, step: `drop ${freshPageId()}` };
+    const wanted = files.map(file => ({ file, spot, into: film().id, then }));
+    if (coming) return coming.queue.push(...wanted);
+    const stop = new AbortController(), queue = wanted, came = [], loose = [], failed = [];
+    coming = { queue, stop };
+    $('veCame').hidden = true;
+    $('veComing').hidden = false; $('veComingStop').disabled = false;
+    let ended = false;
+    for (let i = 0; i < queue.length && !stop.signal.aborted; i++) {
+      const w = queue[i], { file, spot, then } = w, many = queue.length > 1 ? `${i + 1} of ${queue.length} · ` : '';
+      const said = (what, share) => { $('veComingSays').textContent = `${many}${what === 'copy' ? 'Copying' : 'Getting ready'} “${file.name}”`; if (share > 0) $('veComingShare').value = what === 'copy' ? share * 0.3 : 0.3 + share * 0.7; else if (what === 'copy') $('veComingShare').value = 0; };
+      said('copy', 0);
+      try {
+        const { entry, note } = await bringFile(file, { job: freshPageId(), said, signal: stop.signal }), render = entry.variations[0].renders[0], it = { entry, index: 0, render, file: render.files[0] };
+        brought(entry); came.push(it);
+        if (note) toast(note, true);
+        videos.set(key(it), it);
+        (it.file.kind === 'image' ? pictures : available).unshift(it);
+        if (reading) load(); // (a list that was asked for before this doesn't have it)
+        if (!then && shelf !== it.file.kind) { shelf = it.file.kind; onShelf = SHELF; $('veSearch').value = ''; }
+        $('veLibrary').scrollTop = 0;
+        renderLibrary();
+        if (!spot && !then) { loose.push(it); if (!clips().length) refresh(); }
+        if (!spot && !then || stop.signal.aborted) continue;
+        await free();
+        if (film().id !== w.into) toast(`“${title(it)}” is in your Library. You opened another film meanwhile: ＋ puts it in the one you want.`);
+        else if (then) await then(it);
+        else {
+          const before = spot.after === null ? -1 : clips().findIndex(c => c.id === spot.after), lost = spot.after !== null && before < 0;
+          spot.after = insert([it], lost ? clips().length : before + 1, { quiet: true, step: spot.step })[0] ?? spot.after;
+        }
+      } catch (err) {
+        if (err.ended) { ended = true; stop.abort(); } else if (!err.stopped) failed.push({ name: file.name, why: err.message });
+      }
+    }
+    coming = null;
+    $('veComing').hidden = true;
+    if (stop.signal.aborted) say(came.length ? `Stopped. ${came.length} of ${queue.length} came in.` : ended ? 'This was stopped. Nothing was added.' : 'Stopped. Nothing was added.');
+    else if (loose.length === 1) say(`“${title(loose[0])}” is here. Press ＋ to put it in your film.`);
+    if (failed.length === 1) toast(failed[0].why, true);
+    arrived(loose, failed);
+  }
+  // What came in, to put in the film in one go, and what could not be read.
+  let waiting = [];
+  function arrived(its, failed = []) {
+    waiting = its.length > 1 ? its : [];
+    $('veCame').hidden = !waiting.length && failed.length < 2;
+    $('veCameSays').textContent = [waiting.length ? `${waiting.length} files are here.` : '', failed.length > 1 ? `${failed.length} could not be added: ${failed.map(f => f.name).join(', ')}` : ''].filter(Boolean).join(' ');
+    $('veCameSays').title = failed.map(f => f.why).join('\n');
+    $('veCameAll').hidden = !waiting.length;
+    $('veCameAll').textContent = `＋ Put all ${waiting.length} in your film`;
+  }
+  $('veCameAll').addEventListener('click', () => { if (busy || !pages) return; const its = waiting; arrived([]); insert(its); });
+  $('veCameNot').addEventListener('click', () => arrived([]));
+  $('veOwn').addEventListener('click', () => $('veOwnFile').click());
+  $('veOwnFile').addEventListener('change', () => { const files = [...$('veOwnFile').files]; $('veOwnFile').value = ''; bringOwn(files); upload(files.filter(isSound), ''); });
+  $('veComingStop').addEventListener('click', () => { $('veComingStop').disabled = true; coming?.stop.abort(); });
+  // Dropped on the timeline: on a lane of sounds it is the sound you want; anywhere else, what is seen.
+  function dropped(files, t, lane = '', moment = t) {
+    const heard = files.filter(f => isSound(f) || ['speech', 'effect', 'music'].includes(lane) && !isPicture(f)), seen = files.filter(f => !heard.includes(f));
+    if (heard.length) upload(heard, lane === 'title' ? '' : lane, moment);
+    if (lane === 'title' && seen.length && seen.every(isPicture) && clips().length) return bringOwn(seen, null, it => panels.addPicture(asPicture(it), Math.max(0, Math.min(t, plan().total - 0.5)))); // (on the lane of titles: over the film)
+    if (seen.length) { const at = plan().clips.findIndex(c => t < c.at + c.seconds / 2); bringOwn(seen, at < 0 ? clips().length : at); }
+  }
+  const shelfBox = $('veLibrary').closest('.ve-library'), hasFiles = e => [...e.dataTransfer?.types || []].includes('Files');
+  shelfBox.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; shelfBox.classList.add('drop-file'); });
+  shelfBox.addEventListener('dragleave', e => { if (!e.relatedTarget || !shelfBox.contains(e.relatedTarget)) shelfBox.classList.remove('drop-file'); });
+  shelfBox.addEventListener('drop', e => { shelfBox.classList.remove('drop-file'); if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); const files = [...e.dataTransfer.files]; bringOwn(files); upload(files.filter(isSound), ''); });
+  // Anywhere else in the editor: on the picture, or where an empty film waits for its first clip, they go in the film; beside that, in the Library.
+  const light = el => { for (const it of [$('veStage'), $('veEmpty')]) it.classList.toggle('drop-file', it === el); }, landing = e => e.target.closest?.('#veStage, #veEmpty') || null;
+  root.addEventListener('dragover', e => { if (!hasFiles(e)) return; if (e.defaultPrevented) return light(null); e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; light(landing(e)); });
+  root.addEventListener('dragleave', e => { if (!e.relatedTarget || !root.contains(e.relatedTarget)) light(null); });
+  root.addEventListener('drop', e => {
+    light(null);
+    if (!hasFiles(e) || root.inert) return;
+    e.preventDefault(); e.stopPropagation();
+    const files = [...e.dataTransfer.files];
+    if (landing(e)) return dropped(files, plan().total, '', player.time);
+    bringOwn(files); upload(files.filter(isSound), '');
+  });
   $('veLibrary').addEventListener('click', e => {
     const b = e.target.closest('[data-add]');
     const it = b && onTheShelf().find(it => key(it) === b.dataset.add);
@@ -746,12 +876,13 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     say(`Took out what was deleted. ↶ Undo brings ${many === 1 ? 'it' : 'them'} back.`);
   });
   $('veFirst').addEventListener('click', () => {
-    if (known && !available.length) return create();
+    if (known && !available.length && !pictures.length) return own ? $('veOwnFile').click() : create();
     const first = $('veLibrary').querySelector('[data-add]'), box = $('veLibrary').closest('.ve-library');
     box.scrollIntoView({ block: 'nearest' });
     first?.focus({ preventScroll: true });
     box.classList.remove('look'); void box.offsetWidth; box.classList.add('look');
   });
+  $('veMake').addEventListener('click', () => create());
   function split() {
     if (busy) return;
     if (clips().length >= MOST_CLIPS) return toast('A film holds up to 60 clips.', true);
@@ -771,11 +902,11 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     const end = c.end ?? long, at = round(which === 'start' ? Math.max(0, Math.min(value, end - 0.1)) : Math.min(long, Math.max(value, c.start + 0.1)));
     if (player.playing) stop();
     if (at !== (which === 'start' ? c.start : end)) { edit({ clips: clips().map(x => (x.id === id ? { ...x, [which]: which === 'end' && !c.still && at >= long - 0.005 ? null : at } : x)) }, step); peeked = which; refresh({ quiet: true }); }
-    player.peek(which === 'end' ? Math.max(0, at - 0.03) : at);
+    player.peek(which === 'end' ? Math.max(0, at - Math.min(0.03, 0.7 / plan().fps)) : at);
     return at;
   }
   // The first or last picture of the picked clip, on the screen.
-  function shown(which) { const p = plan().clips.find(c => c.id === selected); peeked = ''; player.seek(which === 'start' ? begins(p) : p.at + p.seconds - 0.02); }
+  function shown(which) { const p = plan().clips.find(c => c.id === selected); peeked = ''; player.seek(which === 'start' ? begins(p) : p.at + p.seconds - 0.45 / plan().fps); }
   // The picture on screen, as a moment of the picked clip's video.
   function here() {
     const p = plan().clips.find(c => c.id === selected), t = player.time;
@@ -819,7 +950,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (typing) return;
     // One picture back or on; a second with Shift. (On a clip or a sound the arrows move that.)
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (by && plan().total && (e.target === document.body || e.target.id === 'veScrub' || e.target.closest?.('#veStage'))) { e.preventDefault(); trouble(''); stop(); player.seek(player.time + by * (e.shiftKey ? 1 : 1 / FPS)); }
+    if (by && plan().total && (e.target === document.body || e.target.id === 'veScrub' || e.target.closest?.('#veStage'))) { e.preventDefault(); trouble(''); stop(); player.seek(player.time + by * (e.shiftKey ? 1 : 1 / plan().fps)); }
     if (e.key === 'Escape' && e.target.closest?.('.ve-side')) { e.preventDefault(); root.querySelector('.ve-cue.active, .ve-clip.active > button')?.focus(); }
     if (e.key === ' ' && !press && plan().total) { e.preventDefault(); trouble(''); player.toggle(); }
     if (e.key.toLowerCase() === 's' && !busy && clips().length) { e.preventDefault(); split(); }
@@ -830,6 +961,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   // ---------- your videos and sounds ----------
   async function load() {
     const request = ++loading;
+    reading++;
     measuring.clear();
     openFilms();
     const list = readSounds();
@@ -839,13 +971,14 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (request !== loading) return known;
       const all = items(history).filter(it => it.file.kind === 'video' || it.file.kind === 'image');
       videos = new Map(all.map(it => [key(it), it]));
+      lookAgain(f => all.some(it => it.file.file === f));
       known = true;
       available = all.filter(it => it.file.kind === 'video' && !it.render.hidden);
       pictures = all.filter(it => it.file.kind === 'image' && !it.render.hidden);
       renderLibrary();
       if (!busy && !line.dragging) refresh();
       return true;
-    } catch (err) { $('veLibraryNote').textContent = `Couldn't load your videos: ${err.message}`; return false; }
+    } catch (err) { $('veLibraryNote').textContent = `Couldn't load your videos: ${err.message}`; return false; } finally { reading--; }
   }
   $('veRefresh').addEventListener('click', () => load());
   const status = text => { $('veStatus').textContent = text; $('veStatus').hidden = !text; };
@@ -853,7 +986,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (busy || !ready()) return;
     panels.look();
     stop(); busy = true;
-    const off = [...root.querySelectorAll('button, input, select, textarea')].filter(el => !el.disabled && el !== $('veStop')), job = freshPageId();
+    const off = [...root.querySelectorAll('button, input, select, textarea')].filter(el => !el.disabled && el !== $('veStop') && el !== $('veComingStop')), job = freshPageId();
     let halted = false, asking = null;
     const ask = async () => { const { share } = await api(`/api/renders/join/${job}`).catch(() => ({})); if (share > 0) $('veShare').value = share; if (busy) asking = setTimeout(ask, 700); };
     for (const el of off) el.disabled = true;
@@ -866,9 +999,9 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (soundtrack) { $('veShare').hidden = $('veStop').hidden = false; asking = setTimeout(ask, 700); }
     try {
       await panels.settled();
-      const { sounds, dip, shape, titles, captions, even } = film(), drawn = soundtrack ? await drawnFor(plan().titles, panels.captions(), size(), panels.captionStyle(), panels.captionPlace()) : undefined;
+      const { sounds, dip, shape, titles, captions, even, fps } = film(), drawn = soundtrack ? await drawnFor(plan().titles, panels.captions(), size(), panels.captionStyle(), panels.captionPlace()) : undefined;
       if (halted) throw new Error('Stopped.');
-      result = await save(clips().map(c => { const { id, render, end, ...rest } = c; return { ...rest, id: render, end: end ?? length(c), clip: id }; }), film().title.trim() || 'My film', { sounds, dip, shape, titles, captions, drawn, even: even === true, ...(soundtrack ? { job } : {}) });
+      result = await save(clips().map(c => { const { id, render, end, ...rest } = c; return { ...rest, id: render, end: end ?? length(c), clip: id }; }), film().title.trim() || 'My film', { sounds, dip, shape, titles, captions, fps, drawn, even: even === true, ...(soundtrack ? { job } : {}) });
       status('');
       $('veSaved').textContent = `Your video “${result.entry.theme}” is ready · ${clock(result.seconds)}`;
       $('veDownload').href = `/renders/${encodeURIComponent(result.render.files[0].file)}`;
@@ -903,6 +1036,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (!soundtrack) return openPicker();
       addSound(s);
     },
+    // Nothing more comes in (everything is being deleted).
+    halt() { coming?.stop.abort(); },
     // The videos picked in the Library, as a film of their own beside the unfinished ones.
     async open(initial) {
       if (busy) return toast('Your film is being saved. Try again in a moment.', true);
@@ -911,7 +1046,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       const chose = new Map(initial.filter(it => it.file.kind === 'video' || it.file.kind === 'image' && soundtrack).map(it => [key(it), it]));
       for (const [k, it] of chose) videos.set(k, it);
       const some = [...chose.values()].slice(0, MOST_CLIPS);
-      if (!addFilm({ title: '', clips: some.map(clipOf), even: true })) return;
+      const first = own && some.find(isOwnVideo), fps = first ? rateOf(first.render.fps) : FPS;
+      if (!addFilm({ title: '', clips: some.map(clipOf), even: true, ...(fps === FPS ? {} : { fps }) })) return;
       if (chose.size > some.length) status(`A film holds up to 60 clips, so the first 60 of your ${chose.size} are in it.`);
     },
     // A film that was made, to change it: its clips again, in their order and with their trims, and its sounds.
@@ -928,11 +1064,11 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
           const it = [...videos.values()].find(v => v.render.id === renderId && (!file || v.file.file === file));
           return { id: clip || freshPageId(), render: renderId, file: file || it?.file.file || 'gone', start: start || 0, end: end ?? null, ...(gain === undefined ? {} : { gain }), ...(talks === undefined ? {} : { talks }), ...(still ? { still } : {}), ...(fit ? { fit } : {}), ...(view ? { view } : {}), ...(join ? { join } : {}), ...(joinFor ? { joinFor } : {}) };
         }),
-        ...Object.fromEntries(['shape', 'titles', 'captions'].filter(k => render[k]).map(k => [k, render[k]])), ...{ even: render.even === true },
+        ...Object.fromEntries(['shape', 'titles', 'captions', 'fps'].filter(k => render[k]).map(k => [k, render[k]])), ...{ even: render.even === true },
         ...(render.sounds?.length ? { sounds: render.sounds } : {}), ...(render.dip === false ? { dip: false } : {}),
       };
       const till = c => { const end = c.end ?? length(c); return end == null ? null : Number(end.toFixed(2)); }; // (a whole clip is stored with its length)
-      const bare = p => JSON.stringify([p.title.trim() || 'My film', p.clips.map(c => [c.render, c.file, c.start, till(c), c.gain ?? 1, c.talks ?? null, c.fit || '', c.view || null, c.join || '', c.joinFor || 0]), p.dip !== false, p.shape || '', p.even === true, p.captions || null, (p.titles || []).map(t => [t.text, t.style, p.clips.findIndex(c => c.id === t.clip), t.at, t.seconds, t.x, t.y, t.size]),
+      const bare = p => JSON.stringify([p.title.trim() || 'My film', p.clips.map(c => [c.render, c.file, c.start, till(c), c.gain ?? 1, c.talks ?? null, c.fit || '', c.view || null, c.join || '', c.joinFor || 0]), p.dip !== false, p.shape || '', p.fps || FPS, p.even === true, p.captions || null, (p.titles || []).map(t => [t.text, t.style, t.picture?.file || '', t.solid ?? 1, Boolean(t.whole), t.corner || '', p.clips.findIndex(c => c.id === t.clip), t.at, t.seconds, t.x, t.y, t.size]),
         (p.sounds || []).map(s => [s.sound, p.clips.findIndex(c => c.id === s.clip), s.at, s.from, s.long, s.gain, s.fadeIn, s.fadeOut])]);
       const there = pages.findIndex(p => bare(p) === bare(made)); // (it may still be here, as it was made)
       if (there >= 0) { if (there !== current) switchFilm(there); } else if (!addFilm(made)) return;

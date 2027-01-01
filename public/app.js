@@ -1305,7 +1305,10 @@ const videoEditor = createVideoEditor({
   },
   watch: r => openLightbox([{ entry: r.entry, index: 0, render: r.render, file: r.render.files[0] }], 0),
   library: () => showView('gallery', { byUser: true }),
+  brought: entry => cameIn(entry),
 });
+// A picture or video of yours that came into the Library.
+function cameIn(entry) { if (!state.history.some(e => e.id === entry.id)) state.history.unshift(entry); noteSession(entry); renderReel(); }
 // Finish a picture (public/finish.js).
 const finishing = createFinish({
   api, esc, toast, friendly,
@@ -1318,7 +1321,7 @@ const finishing = createFinish({
   },
   show: id => { const all = pictureItems(state.history), at = all.findIndex(it => it.render.id === id); if (at >= 0) openLightbox(all, at, { fromGallery: true }); else showView('gallery', { byUser: true }); },
   goTo: id => { if (isView('finish')) history.replaceState(null, '', id ? `#finish/${id}` : '#finish'); },
-  brought: entry => { if (!state.history.some(e => e.id === entry.id)) state.history.unshift(entry); noteSession(entry); renderReel(); },
+  brought: cameIn,
   back: id => showView(`finish/${id}`, { byUser: true }),
   library: () => showView('gallery', { byUser: true }), flows: id => { showView('models', { byUser: true }); if (id && modelById(id)) guardDirty(id, () => editModel(id)); },
 });
@@ -4572,11 +4575,15 @@ async function usePicked(it) {
 for (const id of ['#dzGallery', '#imageGallery']) $(id).addEventListener('click', () => openImagePicker('image', { slot: 0 }));
 for (const id of ['#mzGallery', '#videoGallery']) $(id).addEventListener('click', () => openImagePicker('video'));
 
+const MOTION_MOST = 500 * 1024 * 1024; // (what the server takes: MAX_VIDEO in lib/store.js)
 // A rendered video as the motion video (stored as its own copy, so deleting the render doesn't take it away).
 async function useRenderAsVideo(it) {
   try {
     toast('⏳ Getting that video…');
-    const blob = await (await fetch(`/renders/${encodeURIComponent(it.file.file)}`)).blob();
+    const r = await fetch(`/renders/${encodeURIComponent(it.file.file)}`);
+    if (!r.ok) throw new Error('it is gone');
+    if (Number(r.headers.get('content-length')) > MOTION_MOST) { r.body?.cancel(); throw new Error('it is over 500 MB. Put just the part you need in the Video editor, press Export video, and use that one.'); }
+    const blob = await r.blob();
     await loadVideoFile(new File([blob], it.file.name || it.file.file, { type: blob.type || 'video/mp4' }));
   } catch (err) {
     toast(`Couldn't use that video: ${err.message}`, true);
@@ -5198,7 +5205,7 @@ const reelLookOf = e => lookTagOf(e) || '';
 function renderModelOf({ render, entry }) {
   const id = render.modelId || state.workflows.find(f => f.id === render.workflowId)?.modelId || entry.modelId;
   const model = modelById(id);
-  return { id, name: render.modelName || model?.name || entry.modelName, color: model?.color };
+  return { id, name: entry.brought ? 'From your computer' : render.modelName || model?.name || entry.modelName, color: model?.color };
 }
 
 function reelMatch(it) {
@@ -5960,7 +5967,7 @@ $('#reelSelDelete').addEventListener('click', e => {
   confirmClick(e.currentTarget, rated ? `Sure? ${rated} ${rated > 1 ? 'are' : 'is'} rated` : `Sure? ${list.length} go`, () => {
     clearReelPicked();
     const n = list.length;
-    deleteManySoon(list.map(it => ({ id: it.render.id, call: deleteCall(it.entry.id, { render: it.render.id }), run: call => deleteRenderNow(it.entry, it.render, { quiet: true, call }) })),
+    deleteManySoon(list.map(it => ({ id: it.render.id, call: deleteRenderCall(it.entry, it.render), run: call => deleteRenderNow(it.entry, it.render, { quiet: true, call }) })),
       `${n} render${n > 1 ? 's' : ''}`, () => { if (!$('#lightbox').hidden) lbRender(); renderReel(); });
   });
 });
@@ -5997,7 +6004,7 @@ function againTarget(it) {
   const { entry, index, render } = it;
   const versions = entry.variations?.[index]?.versions || [];
   const t = { it, entry, index, again: true, el: document.createElement('div'), model: modelById(entry.modelId) || modelById(render.modelId) || null, rb: null, why: '', lost: '', reworded: '', guessed: false };
-  if (entry.brought) t.why = 'a picture of your own, so there is no prompt to render';
+  if (entry.brought) t.why = 'a file of your own, so there is no prompt to render';
   else if (entry.joined) t.why = 'joined in the Video editor, so there is no prompt to render';
   else if (!versions.length || !t.model) t.why = 'the prompt or the model it was made with is gone';
   if (t.why) return t;
@@ -7671,6 +7678,9 @@ const going = new Map(); // entry or render id → { timer, call, run }
 // is never deleted for good by a server from before this, or after the wipe was switched on in another window.
 const deleteCall = (entry, which = {}) => (!state.dodWipe ? { path: '/api/deleted', method: 'POST', body: { entry, ...which } }
   : { path: `/api/history/${entry}${which.render ? `/renders/${which.render}` : which.index != null ? `/takes/${which.index}?take=${which.take ?? ''}` : ''}`, method: 'DELETE' });
+// Of one render. A film, or a file of your own, is all its card has: the card goes with it.
+const itsCard = (entry, render) => Boolean(entry.joined) && entry.variations.flatMap(v => v.renders || []).every(r => r.id === render.id);
+const deleteRenderCall = (entry, render) => deleteCall(entry.id, itsCard(entry, render) ? {} : { render: render.id });
 const sendDelete = ({ path, ...how }) => api(path, how).catch(err => {
   throw err.status === 404 && err.message === 'Not found' ? new Error('Nothing was deleted: Prompt Maker was updated. Restart it first (Settings → Updates).') : err;
 });
@@ -8011,6 +8021,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   await new Promise(resolve => dlg.addEventListener('close', resolve, { once: true }));
   if (dlg.returnValue !== 'ok') return;
   $('#wipeBtn').disabled = true;
+  videoEditor.halt();
   // With the DoD wipe it takes minutes: a dialog with the progress bar stays up until it's done.
   const run = $('#wipeRunDlg');
   if (state.dodWipe) {
@@ -8143,7 +8154,7 @@ async function loadHistory() {
 }
 
 function renderHistoryFilters() {
-  const names = [...new Map(state.history.map(e => [e.modelId, e.modelName])).entries()];
+  const names = [...new Map(state.history.map(e => [e.modelId, e.brought ? 'From your computer' : e.modelName])).entries()];
   if (state.historyFilter && !names.some(([id]) => id === state.historyFilter)) state.historyFilter = '';
   const box = $('#historyFilters');
   const key = JSON.stringify(names);
@@ -15195,7 +15206,7 @@ function lbRender() {
     <div class="lb-actions">
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}" data-lb="download">${utilityIcon('download')} Download</a>
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
-      <button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>
+      ${entry.brought ? '' : `<button type="button" class="btn small" data-lb="copy">${utilityIcon('copy')} Copy prompt</button>`}
       ${file.kind === 'image' ? '<button type="button" class="btn small" data-lb="finish" title="Mend a hand or a face, take something out, or make it larger. This one stays as it is">✨ Fix or enlarge</button>' : ''}
       ${file.kind === 'image' && people.byId(whoOf(it)?.id) && talker() ? `<button type="button" class="btn small" data-lb="speak" title="Make a clip that starts from this picture, with a line you type">🗣 Make ${esc(people.nameIn(entry))} speak</button>` : ''}
       ${file.kind === 'image' && !whoOf(it) ? '<button type="button" class="btn small" data-lb="keep" title="Keep who is in this picture, to bring them back in other pictures and clips">👤 Keep this person</button>' : ''}
@@ -15246,7 +15257,7 @@ function lbRender() {
       if (!$('#lightbox').hidden && lb.items[lb.index] === it) { lbRender(); $(`[data-lb-like="${b.dataset.lbLike}"]`, $('#lbInfo'))?.focus(); }
     } catch (err) { toast(friendly(err), true); }
   }));
-  $('[data-lb="copy"]', $('#lbInfo')).addEventListener('click', e => copyText(render.text, e.currentTarget));
+  $('[data-lb="copy"]', $('#lbInfo'))?.addEventListener('click', e => copyText(render.text, e.currentTarget));
   $('[data-lb="download"]', $('#lbInfo')).addEventListener('click', e => {
     if (!saveTo.downloads()) return; // the link itself: the browser downloads it
     e.preventDefault();
@@ -15350,7 +15361,7 @@ function lbRender() {
   const redraw = redrawGoing;
   $('[data-lb="undo"]', $('#lbInfo'))?.addEventListener('click', () => undoDelete(render.id, redraw));
   $('[data-lb="delete"]', $('#lbInfo'))?.addEventListener('click', e => confirmClick(e.currentTarget, rating !== null ? `Sure? It's rated ${starsOf(rating)}` : 'Sure?', () => {
-    deleteSoon(render.id, deleteCall(entry.id, { render: render.id }), 'this render', call => deleteRenderNow(entry, render, { call }), redraw);
+    deleteSoon(render.id, deleteRenderCall(entry, render), 'this render', call => deleteRenderNow(entry, render, { call }), redraw);
   }));
 }
 
@@ -15389,10 +15400,10 @@ async function rateInLightbox(n) {
 }
 
 // Deletes one render (the lightbox's Delete, and the assistant after you confirm).
-async function deleteRenderNow(entry, render, { quiet = false, call = deleteCall(entry.id, { render: render.id }) } = {}) {
+async function deleteRenderNow(entry, render, { quiet = false, call = deleteRenderCall(entry, render) } = {}) {
   stopWaiting(render.id);
-  const { left, kept, entry: fresh, ...rest } = await sendDelete(call);
-  forgetRender(fresh || rest);
+  const whole = itsCard(entry, render), { left, kept, entry: fresh, ...rest } = await sendDelete(call);
+  if (whole) { entryIsGone(entry); renderReel(); } else forgetRender(fresh || rest);
   forgetSeenImages();
   if (!$('#lightbox').hidden) {
     const at = lb.items.findIndex(x => x.render.id === render.id);
@@ -16795,7 +16806,7 @@ const TOOL_IMPL = {
   },
   delete_render: async ({ take, render }) => {
     const it = needRender({ take, render });
-    const d = describeItem(it), call = deleteCall(it.entry.id, { render: it.render.id }); // (what the question promises)
+    const d = describeItem(it), call = deleteRenderCall(it.entry, it.render); // (what the question promises)
     if (!(await confirmInChat(`Delete take ${d.take}'s render ${d.render}? ${state.dodWipe ? 'Its file goes for good, here and in ComfyUI.' : 'You can bring it back from Recently deleted for up to 30 days.'}`, '🗑 Delete it'))) return { summary: 'Kept it: the user said no', declined: true };
     const left = await deleteRenderNow(it.entry, it.render, { call });
     return { summary: `Deleted take ${d.take}'s render ${d.render}${left ? `. ${left}` : ''}` };

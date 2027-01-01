@@ -215,7 +215,8 @@ export function filmPlayer({ screens, veil, onTime = () => {}, onClip = () => {}
   }
   // (Seeks one after another, or a slider that moves fast would never show a picture.)
   function aim(el, clip, moment) { if (el.clip === clip.id && el.seeking && !isPic(el)) el.want = () => put(el, clip, moment); else { el.want = null; put(el, clip, moment); } }
-  // The film as it stands at a moment, without playing.
+  // The film as it stands at a moment, without playing. (nearly: just before the end of a clip its last picture is on screen.)
+  const nearly = () => 0.45 / (plan.fps || 24);
   function show(t) {
     const empty = el => { if (el.hasAttribute('src')) { el.removeAttribute('src'); el.load(); } pic(el).removeAttribute('src'); el.clip = null; };
     if (!plan.clips.length) { current = null; alone(); veil.style.opacity = 0; for (const el of screens) empty(el); return onTime(0); }
@@ -228,8 +229,8 @@ export function filmPlayer({ screens, veil, onTime = () => {}, onClip = () => {}
     if (!videoOf(clip.id)) { front.pause(); empty(front); veil.style.opacity = 0; return onTime(at); }
     if (front.clip !== clip.id && back.clip === clip.id) swap();
     front.pause(); back.pause();
-    if (before) { under = before.id; back.classList.add('under'); aim(back, before, before.start + Math.min(at - before.at, before.seconds - 0.02)); } else back.want = null;
-    const moment = clip.start + Math.min(at - clip.at, Math.max(0, clip.seconds - 0.02));
+    if (before) { under = before.id; back.classList.add('under'); aim(back, before, before.start + Math.min(at - before.at, before.seconds - nearly())); } else back.want = null;
+    const moment = clip.start + Math.min(at - clip.at, Math.max(0, clip.seconds - nearly()));
     aim(front, clip, moment);
     looks(at);
     onTime(at);

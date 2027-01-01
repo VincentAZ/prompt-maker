@@ -9140,7 +9140,7 @@ esac
     await setFiles('#view-finish > input[type=file]', [own]);
     await waitFor('!document.querySelector("#fnWork").hidden && document.querySelector("#fnSay").hidden', 'opened');
     const mine = JSON.parse(await fs.readFile(file, 'utf8')).find(e => e.brought);
-    eq(`${mine.theme}, ${mine.variations[0].renders[0].size}`, 'my holiday photo, 300×200', 'it has a card in the Library');
+    eq(`${mine.theme}, ${mine.variations[0].renders[0].size}`, 'my holiday-photo, 300×200', 'it has a card in the Library');
     // One that can't be read leaves the open picture where it is.
     const open = await js('location.hash');
     await fs.writeFile(own, 'not a picture');
@@ -9472,6 +9472,83 @@ esac
     for (const e of [...all, entry]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } }); // tidy: the tests after this open the newest card
     await goto(`${APP}/#create`);
   });
+  await test('video editor: your own videos, photos and a logo, from the computer into the film', async () => {
+    if (!(await clip)) return console.log('    (skipped: no ffmpeg)');
+    const own = path.join(tmp, 'own-files'), at = f => path.join(own, f);
+    await fs.mkdir(own, { recursive: true });
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0x0000C0:s=320x180:r=30:d=3', '-f', 'lavfi', '-i', 'sine=d=3', '-c:v', 'mpeg4', '-metadata', 'comment=filmed at home', at('Harbour walk.avi')]);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0x00A000:s=1280x720', '-frames:v', '1', at('Green photo.png')]);
+    await fs.writeFile(at('Our logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect x="100" y="50" width="200" height="100" fill="#fff"/></svg>');
+    await fs.writeFile(at('Broken.mp4'), 'this is not a video');
+    const history = async () => (await fetch(`${APP}/api/history`)).json(), before = (await history()).length;
+    const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return b.pages[b.current]; }, kept = async () => { await sleep(100); await waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'film kept'); };
+    const named = async title => { const e = (await history()).find(e => e.theme === title); assert(e, `${title} is in the Library`); const r = e.variations[0].renders[0]; return { e, r, file: r.files[0].file, add: `#veLibrary [data-add="${r.id}/${r.files[0].file}"]` }; };
+    await viewport(1440, 1000);
+    await goto(`${APP}/#video-editor`);
+    await waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'the films are read', 15000);
+    await js('document.querySelector("#veNew").disabled || document.querySelector("#veNew").click()');
+    await waitFor('!document.querySelectorAll(".ve-clip").length', 'an empty film', 15000);
+    await setFiles('#veOwnFile', [at('Harbour walk.avi'), at('Green photo.png')]);
+    await waitFor('!document.querySelector("#veCame").hidden && document.querySelector("#veCameSays").textContent === "2 files are here."', 'both files are in', 60000);
+    const video = await named('Harbour walk'), photo = await named('Green photo'), ready = await videotools.probe(path.join(dataDir, 'renders', video.file));
+    eq([video.r.own, video.r.fps, video.r.size, ready.codec, /filmed at home/.test(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', path.join(dataDir, 'renders', video.file)]).toString())].join(), 'true,30,320×180,h264,false', 'a video every browser plays, without what was hidden in it');
+    await click('#veCameAll');
+    await kept();
+    let now = await film();
+    eq([now.clips.length, now.fps, now.clips[0].still, now.clips[1].file === video.file].join(), '2,30,true,true', 'by name, with as many pictures a second as it was filmed with');
+    // One more, dropped on the picture while you type: it goes in beside the clip you look at, and nothing you do is interrupted.
+    await js('document.querySelector("#veTitle").focus()');
+    const was = await js('document.querySelector(".ve-clip.active").dataset.key');
+    await js(`(async () => {
+      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }); c.getContext('2d').fillRect(0, 0, 64, 36);
+      const data = new DataTransfer(); data.items.add(new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'Dropped photo.png', { type: 'image/png' }));
+      for (const type of ['dragover', 'drop']) document.querySelector('#veStage').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    })()`);
+    await waitFor('document.querySelectorAll(".ve-clip").length === 3', 'the dropped photo is in the film', 15000);
+    eq(await js('[document.querySelector(".ve-clip.active").dataset.key, document.activeElement.id].join()'), `${was},veTitle`, 'what was picked stays picked, and you can type on');
+    assert(!(await js('(window.__toasts || []).some(t => t.text.includes("Go to Create"))')), 'it isn’t sent elsewhere');
+    await click('#veUndo'); await kept();
+    now = await film();
+    eq([now.clips.length, now.clips[1].file === video.file].join(), '2,true', 'one step back');
+    const dropped = await named('Dropped photo');
+    // A logo: it goes in the corner, for the whole film.
+    await click('#veAddLogo');
+    await waitFor('document.querySelector(".ve-logos[open]")', 'the list of pictures');
+    await setFiles('#veLogoFile', [at('Our logo.svg')]);
+    await waitFor('!document.querySelector("#vePictureSide").hidden', 'the logo is on the film', 15000);
+    await js('document.querySelector(".ve-logos").close()');
+    await kept();
+    now = await film();
+    eq([now.titles.length, now.titles[0].whole, Boolean(now.titles[0].corner), Boolean(now.titles[0].picture)].join(), '1,true,true,true', 'in a corner, all the time');
+    await click('#veCorners button:nth-child(1)');
+    await kept();
+    await shot('video-editor-own');
+    await type('#veTitle', 'Ours');
+    await click('#veSave');
+    await waitFor('!document.querySelector("#veResult").hidden', 'saved film', 90000);
+    const made = (await history())[0], out = path.join(dataDir, 'renders', made.variations[0].renders[0].files[0].file), info = await videotools.probe(out);
+    eq([made.theme, info.fps].join(), 'Ours,30');
+    const size = info.width / 4 | 0, high = info.height / 2 | 0, whiteIn = (t, x, y) => { const px = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', out, '-vf', `crop=${size}:${high}:${x}:${y}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 }); let n = 0; for (let i = 0; i < px.length; i += 3) if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] > 200) n++; return n / (px.length / 3); };
+    for (const t of [0, 2, 5]) assert(whiteIn(t, 0, 0) > 0.02 && whiteIn(t, info.width - size, info.height - high) < 0.001, `the logo is top left at ${t} s`);
+    // A file that isn't what its name says: told, and nothing is left behind.
+    await setFiles('#veOwnFile', [at('Broken.mp4')]);
+    await waitFor('(window.__toasts || []).some(t => t.text.includes("can’t be read as a video"))', 'it says so', 15000);
+    eq((await history()).length, before + 5, 'three files, a logo and a film');
+    assert(!(await fs.readdir(path.join(dataDir, 'renders'))).some(f => f.endsWith('.tmp')), 'nothing half done stays');
+    // A logo that was deleted is told before you export.
+    const logo = await named('Our logo');
+    await fetch(`${APP}/api/history/${logo.e.id}`, { method: 'DELETE', headers: { Origin: APP } });
+    await goto(`${APP}/#video-editor`);
+    await waitFor('!document.querySelector("#veChecks").hidden', 'something to look at', 15000);
+    await click('#veChecks');
+    assert((await js('document.querySelector("#veCheckList").textContent')).includes('was deleted'), 'the logo that is gone');
+    await click('#veDelete');
+    await kept();
+    for (const e of [video.e, photo.e, dropped.e, made]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } });
+    await viewport(1440, 900);
+    await goto(`${APP}/#create`);
+  });
+
   await test('video editor: voices, effects and music under the film: add, move, trim, another take, split, save, change again', async () => {
     if (!(await clip)) return console.log('    (skipped: no ffmpeg)');
     const make = (file, ...args) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args, path.join(dataDir, file)]), now = new Date().toISOString(), fixtures = [];

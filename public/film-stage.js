@@ -1,7 +1,8 @@
 // What lies over the picture in the Video editor: the titles, which you drag to their place, and the subtitles. They are
 // drawn as large as in the saved video (film-words.js) and shown smaller, and drawnFor() gives those same pictures to the
 // server, so the saved video looks like the preview. Also: which part of a clip that fills the film stays in sight.
-import { CAPTION_STYLES, TITLE_STYLES, captionPlace, drawWords, titleAt } from './film-words.js';
+import { CAPTION_STYLES, captionPlace, drawTitle, drawWords, shows, titleAt } from './film-words.js';
+import { artNow, artwork } from './film-logo.js';
 
 const ALIGN = 0.012; // this close to the middle, a title jumps to it
 const canvas = () => document.createElement('canvas');
@@ -13,7 +14,13 @@ export async function drawnFor(titles, captions, [w, h], look = 'plain', place =
   await fonts();
   const png = async c => { const blob = await new Promise(done => c.toBlob(done, 'image/png')), read = new FileReader(); return new Promise((done, no) => { read.onload = () => done(read.result.split(',')[1]); read.onerror = no; read.readAsDataURL(blob); }); };
   const out = { titles: {} };
-  for (const t of titles) if (t.text.trim()) { out.titles[t.id] = null; if (t.gone) continue; const d = drawWords(canvas(), t.text, TITLE_STYLES[t.style], { w, h, x: t.x, y: t.y, size: t.size }); out.titles[t.id] = { left: d.x, top: d.y, png: await png(d.canvas) }; }
+  for (const t of titles) if (shows(t)) {
+    out.titles[t.id] = null;
+    if (t.gone) continue;
+    const d = drawTitle(canvas(), t, { w, h }, t.picture && await artwork(t.picture.file));
+    if (!d) throw new Error('A logo or picture on your film can’t be read any more. Take it off, or put another in its place.');
+    out.titles[t.id] = { left: d.x, top: d.y, png: await png(d.canvas) };
+  }
   if (captions?.length) {
     // (One strip across the film for each thing that is said, all as high as the highest: ffmpeg shows them one after another.)
     // (Measured first and then drawn one by one: a long film says hundreds of things.)
@@ -46,8 +53,9 @@ export function filmStage({ frame, layer, get, on }) {
       words.set(t.id, el);
       layer.append(el);
     }
-    const key = JSON.stringify([t.text, t.style, t.size, size]);
-    if (el.dataset.key !== key) { el.dataset.key = key; const d = drawWords(el.firstChild, t.text.trim() ? t.text : 'Your words', TITLE_STYLES[t.style], { w: size[0], h: size[1], size: t.size }); el.box = [d.w / size[0], d.h / size[1]]; el.style.width = `${el.box[0] * 100}%`; }
+    const art = t.picture && artNow(t.picture.file), key = JSON.stringify([t.text, t.style, t.size, size, t.picture?.file, t.solid, Boolean(art)]);
+    if (t.picture && art === undefined) artwork(t.picture.file).then(() => draw());
+    if (el.dataset.key !== key) { el.dataset.key = key; const d = drawTitle(el.firstChild, t, { w: size[0], h: size[1] }, art, 'Your words'); el.box = d ? [d.w / size[0], d.h / size[1]] : [0, 0]; el.style.width = `${el.box[0] * 100}%`; }
     el.style.left = `${(t.x - el.box[0] / 2) * 100}%`; el.style.top = `${(t.y - el.box[1] / 2) * 100}%`;
     return el;
   }
@@ -56,7 +64,7 @@ export function filmStage({ frame, layer, get, on }) {
     const { titles, captions, style, place, size, picked, playing, busy } = get();
     for (const [id, el] of words) if (!titles.some(t => t.id === id)) { el.remove(); words.delete(id); }
     for (const [i, t] of titles.entries()) {
-      const mine = t.id === picked && !playing && !t.gone && at >= t.at - 0.02 && at <= t.at + t.seconds + 0.02, shown = mine ? 1 : t.text.trim() ? titleAt(t, at) : 0; // (the one you work on is there in full)
+      const mine = t.id === picked && !playing && !t.gone && at >= t.at - 0.02 && at <= t.at + t.seconds + 0.02, shown = mine ? 1 : shows(t) ? titleAt(t, at) : 0; // (the one you work on is there in full)
       if (!shown && !words.has(t.id)) continue;
       const el = word(t, size);
       el.hidden = !shown;
@@ -64,8 +72,8 @@ export function filmStage({ frame, layer, get, on }) {
       el.disabled = busy;
       el.style.opacity = shown;
       el.classList.toggle('picked', mine);
-      el.classList.toggle('empty', !t.text.trim());
-      el.setAttribute('aria-label', `Title: ${t.text.trim() || 'no words yet'}. Arrow keys move it on the picture.`);
+      el.classList.toggle('empty', !shows(t));
+      el.setAttribute('aria-label', `${t.picture ? 'Logo or picture' : `Title: ${t.text.trim() || 'no words yet'}`}. Arrow keys move it on the picture.`);
     }
     const c = captions.find(c => at >= c.at && at < c.till), key = c ? JSON.stringify([c.text, style, size, place]) : '';
     said.hidden = !c;

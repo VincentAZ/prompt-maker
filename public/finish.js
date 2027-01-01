@@ -1,6 +1,7 @@
 // Finish a picture: paint over what is wrong and have it drawn again, taken out or replaced; then make it larger.
 // The server keeps the work (lib/finish.js) and makes each try; this page paints, shows and compares. The original picture
 // is never changed: what you keep is a new picture beside it.
+import { readyPicture } from './own-files.js';
 import { goodFor, painted, printsAt, putIn } from './finish-pixels.js';
 import { takesPhotos } from './from-photo.js';
 import { zoomBar } from './zoom-bar.js';
@@ -395,9 +396,8 @@ export function createFinish({ api, esc, toast, friendly, items, kept, brought, 
   async function bring(file) {
     const n = seq;
     try {
-      const img = await createImageBitmap(file).catch(() => { throw new Error('This file can’t be read as a picture. Pick a PNG, JPEG or WebP.'); }), size = { width: img.width, height: img.height };
-      img.close();
-      const r = await answer(await fetch(`/api/finish/picture?${new URLSearchParams({ name: file.name || '', ...size })}`, { method: 'POST', body: file }));
+      const { blob, width, height } = await readyPicture(file);
+      const r = await answer(await fetch(`/api/finish/picture?${new URLSearchParams({ name: file.name || '', width, height })}`, { method: 'POST', body: blob }));
       brought(r.entry);
       if (n === seq) await start(async () => r.work); // (unless another one was opened meanwhile)
     } catch (err) { toast(friendly(err), true); }

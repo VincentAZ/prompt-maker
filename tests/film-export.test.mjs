@@ -112,6 +112,18 @@ test('a film plays everywhere: blends stay in the usual format, a phone\'s HDR v
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
+test('a logo is there from the first picture to the last, and can be edited again', async t => {
+  if (!able) return t.skip('no ffmpeg');
+  const logo = { id: id(70), text: '', style: 'quiet', picture: { render: 'red', file: 'red.png' }, whole: true, corner: 'tl', solid: 0.5, clip: null, at: 0, seconds: 4, x: 0.1, y: 0.1, size: 1 };
+  const film = { title: 'Logo', clips: [{ id: 'sea', clip: id(1), file: 'sea.mp4', start: 0, end: 2 }], titles: [logo], drawn: { titles: { [logo.id]: { left: 20, top: 10, png: await png(60, 40, [0, 255, 0, 255]) } } } };
+  const made = await request('/api/renders/join', 'POST', film);
+  assert.equal(made.status, 200, made.data.error);
+  const out = path.join(data, 'renders', made.data.render.files[0].file);
+  for (const at of [0, 1, 1.95]) like(colour(out, at, 0.15, 0.17), [0, 255, 0], `the logo at ${at}`);
+  assert.deepEqual(made.data.render.titles, [logo]);
+  for (const bad of [{ picture: { render: 'red', file: '../red.png' } }, { picture: undefined }, { clip: id(1) }, { corner: 'up' }, { solid: 2 }, { size: 9 }]) assert.equal((await request('/api/renders/join', 'POST', { ...film, titles: [{ ...logo, ...bad }] })).status, 400, JSON.stringify(bad));
+});
+
 test('Stop that is faster than the film still stops it', async t => {
   if (!able) return t.skip('no ffmpeg');
   const had = (await request('/api/history')).data.length, job = id(78);

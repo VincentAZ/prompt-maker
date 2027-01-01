@@ -13,7 +13,7 @@ const inLanes = plan => [...plan.titles.map(t => ({ ...t, kind: 'title', over: 0
 
 // get(): { film, plan, selected, picked, busy, time }. on: what the user does. peaks(sound id): how loud it is, 100 times a
 // second. called(clip), nameOf(sound id): what they are called. urlOf(clip): its video, or nothing when it was deleted.
-export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
+export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf, pictureName }) {
   const wrap = $('veTimelineWrap'), wide = $('veWide'), strip = $('veTimeline'), lanes = $('veLanes'), ruler = $('veRuler'), head = $('vePlayhead'), marker = $('veDropMarker'), snapLine = $('veSnap'), zoom = $('veZoom');
   let scale = 60, drag = null, brought = null, dropIndex = null, dragX = 0, scrollFrame = 0, grabbed = null, moving = null, frame = 0;
   let held = -1e3; // when a drag ended: the click that follows isn't one
@@ -92,7 +92,7 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
         el.classList.toggle('over', s.over > 0.05);
         el.classList.toggle('tiny', width < 40); // (no room for ends to drag: it is all to move it by)
         el.setAttribute('aria-pressed', String(s.id === picked));
-        const name = kind === 'title' ? s.text.trim().split('\n')[0] || 'No words yet' : nameOf(s.sound);
+        const name = s.picture ? `◩ ${pictureName(s)}` : kind === 'title' ? s.text.trim().split('\n')[0] || 'No words yet' : nameOf(s.sound);
         el.querySelector('b').textContent = name;
         el.title = s.over > 0.05 ? (s.seconds > 0 ? `${name}: the film ends ${s.over.toFixed(1)} seconds before this does` : `${name}: the film ends before this starts`) : name;
         el.setAttribute('aria-label', `${name}, ${s.gone ? (kind === 'title' ? 'not shown' : 'deleted') : `from ${s.at.toFixed(1)} to ${(s.at + s.seconds).toFixed(1)} seconds`}. Enter picks it, left and right arrow keys move it, Delete takes it out.`);

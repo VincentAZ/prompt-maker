@@ -366,23 +366,30 @@ const steps = {
     if (await js(`document.querySelector('#peSheet').value !== '' || document.querySelectorAll('#peMade .pe-made').length !== 2`)) throw new Error('Expected a person with two pictures, and no words.');
     await shot('people');
   },
-  // A film of the sample videos (Ramen cook, Fisherman, Pier), with a voice, an effect and music under it.
+  // A film of the sample videos (Ramen cook, Fisherman, Pier), with a logo over it and a voice, an effect and music under it.
   async ['video-editor']() {
     const { ask, made, clean } = await sampleSounds(), [song, rain, , , voice] = made;
     const videos = (await ask('/api/history', 'GET')).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => r.files.filter(f => f.kind === 'video').map(f => ({ render: r.id, file: f.file })))));
     if (videos.length < 3) throw new Error('Expected three sample videos.');
     const id = n => String(n).padStart(12, '0'), clips = [[2, 0, 4], [0, 0, 5], [1, 0.5, 4.5], [0, 10, 14]].map(([v, start, end], i) => ({ id: id(i + 1), ...videos[v], start, end, ...(i % 2 ? { join: 'mix' } : {}) }));
     const sound = (n, sound, kind, clip, at, more) => ({ id: id(n), sound, kind, clip, at, from: 0, long: null, gain: 1, fadeIn: 0, fadeOut: 0, ...more });
+    const logo = (await js(`(async () => {
+      const c = Object.assign(document.createElement('canvas'), { width: 760, height: 240 }), pen = c.getContext('2d');
+      pen.fillStyle = '#fff'; pen.beginPath(); pen.moveTo(110, 20); pen.lineTo(110, 165); pen.lineTo(20, 165); pen.closePath(); pen.moveTo(126, 50); pen.lineTo(200, 165); pen.lineTo(126, 165); pen.closePath(); pen.fill(); pen.fillRect(20, 184, 180, 16);
+      pen.font = '600 104px Inter, Arial, sans-serif'; pen.textBaseline = 'middle'; pen.fillText('Saltway', 240, 122);
+      const body = await new Promise(done => c.toBlob(done, 'image/png')), r = await fetch('/api/own/picture?' + new URLSearchParams({ name: 'Saltway logo.png', width: 760, height: 240 }), { method: 'POST', body });
+      return r.json();
+    })()`)).entry;
     const put = async pages => { const { revision } = await ask('/api/films', 'GET'); const r = await ask('/api/films', 'PUT', { pages, current: 0, revision }); if (r.error) throw new Error(r.error); };
     try {
-      await put([{ id: id(9), title: 'By the water', clips: clips.map(c => ({ ...c, fit: 'fill' })), shape: 'wide', even: true, titles: [{ id: id(21), text: 'By the water', style: 'big', clip: clips[1].id, at: 1, seconds: 3, x: 0.5, y: 0.5, size: 1 }], captions: { show: true, style: 'plain', lines: { [id(12)]: [{ at: 0, till: 1.4, text: 'The boats came home before dark.' }, { at: 1.4, till: 3.4, text: 'He mended his nets, as he did every night.' }] } }, sounds: [sound(11, song, 'music', null, 0, { gain: 0.4, fadeOut: 2 }), sound(12, voice, 'speech', clips[1].id, 1), sound(13, rain, 'effect', clips[0].id, 1, { gain: 0.8 })] }]);
+      await put([{ id: id(9), title: 'By the water', clips: clips.map(c => ({ ...c, fit: 'fill' })), shape: 'wide', even: true, titles: [{ id: id(21), text: 'By the water', style: 'big', clip: clips[1].id, at: 1, seconds: 3, x: 0.5, y: 0.5, size: 1 }, { id: id(22), text: '', style: 'quiet', picture: { render: logo.variations[0].renders[0].id, file: logo.variations[0].renders[0].files[0].file }, corner: 'tr', whole: true, clip: null, at: 0, seconds: 4, x: 0.9, y: 0.1, size: 1 }], captions: { show: true, style: 'plain', lines: { [id(12)]: [{ at: 0, till: 1.4, text: 'The boats came home before dark.' }, { at: 1.4, till: 3.4, text: 'He mended his nets, as he did every night.' }] } }, sounds: [sound(11, song, 'music', null, 0, { gain: 0.4, fadeOut: 2 }), sound(12, voice, 'speech', clips[1].id, 1), sound(13, rain, 'effect', clips[0].id, 1, { gain: 0.8 })] }]);
       await open(`${DEMO}/#video-editor`);
       await sleep(2500);
       await js(`(() => { const s = document.querySelector('#veScrub'); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('.ve-clip button')[1].click(); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#veSubs').click(); document.activeElement.blur(); })()`);
       await sleep(2500);
       if (await js(`document.querySelector('#veSave').disabled`)) throw new Error('The film isn’t ready to export.');
       await shot('video-editor');
-    } finally { await put([{ title: '', clips: [] }]); await clean(); }
+    } finally { await put([{ title: '', clips: [] }]); await ask(`/api/history/${logo.id}`, 'DELETE'); await clean(); }
   },
   async ask() {
     await open(`${DEMO}/#gallery`, true);

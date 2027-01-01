@@ -8,7 +8,10 @@
 // beginning is left out. long: how long it plays; null: to its end, and music to the end of the film.
 // join: how a clip begins after the one before it. Nothing: a cut. 'mix': the two go over into each other, so they are
 // on screen together for a moment and the film gets that much shorter. 'black': through black, each for half of it.
-export const FPS = 24;
+// fps: how many pictures it shows in a second (nothing: 24, like cinema).
+export const FPS = 24, RATES = [24, 25, 30, 60];
+// The one that goes with a video filmed at so many: each of its pictures is shown equally long.
+export const rateOf = filmed => (filmed > 49 && filmed < 51 || filmed > 24.5 && filmed < 26 ? 25 : filmed >= 26 && !(filmed > 47 && filmed <= 49) ? 30 : FPS);
 export const KINDS = ['speech', 'effect', 'music'];
 export const MOST_SOUNDS = 60, LOUDEST = 1.5, LONGEST_FADE = 10, SHORTEST = 0.1;
 export const STARTS_AT = { speech: { gain: 1, fadeIn: 0, fadeOut: 0 }, effect: { gain: 0.8, fadeIn: 0, fadeOut: 0 }, music: { gain: 0.4, fadeIn: 0, fadeOut: 2 } };
@@ -20,20 +23,21 @@ export const JOINS = ['mix', 'black'], JOIN_FOR = 0.5, LONGEST_JOIN = 3;
 
 const within = (n, least, most) => Math.min(most, Math.max(least, n));
 // A clip is as long as the pictures that are in it.
-export const clipSeconds = (start, end) => Math.max(2, Math.round((end - start) * FPS)) / FPS;
+export const clipSeconds = (start, end, fps = FPS) => Math.max(2, Math.round((end - start) * fps)) / fps;
 
 // lengthOf(clip): the seconds of the video it is cut from. soundOf(id): { seconds, loop } or nothing, when it is gone.
 // talksIn(clip): somebody speaks in it (unless the clip says so itself).
 export function layOut(film, { lengthOf = () => null, soundOf = () => null, talksIn = () => false } = {}) {
+  const fps = film.fps || FPS;
   let total = 0;
   const clips = film.clips.map(c => {
-    const end = c.end ?? lengthOf(c), seconds = Number.isFinite(end) ? clipSeconds(c.start, end) : 0;
+    const end = c.end ?? lengthOf(c), seconds = Number.isFinite(end) ? clipSeconds(c.start, end, fps) : 0;
     return { id: c.id, at: 0, seconds, start: c.start, gain: c.gain ?? 1, talks: c.talks ?? Boolean(talksIn(c)), mix: 0, black: 0 };
   });
   clips.forEach((it, i) => {
     const c = film.clips[i], before = clips[i - 1];
     // (At most half of the shorter one, so a clip is never still coming while it already goes. Whole pictures.)
-    const long = before && JOINS.includes(c.join) ? Math.floor(Math.min(c.joinFor ?? JOIN_FOR, before.seconds / 2, it.seconds / 2) * FPS + 1e-6) / FPS : 0;
+    const long = before && JOINS.includes(c.join) ? Math.floor(Math.min(c.joinFor ?? JOIN_FOR, before.seconds / 2, it.seconds / 2) * fps + 1e-6) / fps : 0;
     if (long > 0) it[c.join] = long;
     it.at = total - it.mix;
     total = it.at + it.seconds;
@@ -48,7 +52,7 @@ export function layOut(film, { lengthOf = () => null, soundOf = () => null, talk
     // over: what doesn't fit before the film ends. every: it starts again after so many seconds.
     return { id: s.id, sound: s.sound, kind: s.kind, clip: clip?.id ?? null, gone: !its, at, seconds, from: s.from, gain: s.gain, fadeIn, fadeOut, over: !total ? 0 : Number.isFinite(long) ? Math.max(0, long - room) : room > 0 ? 0 : left, every: repeats && seconds > left + 0.001 ? left : 0 };
   });
-  return { total, clips, sounds, dips: film.dip === false ? [] : dipsOf([...sounds.filter(s => s.kind === 'speech' && s.seconds > 0 && s.gain > 0), ...clips.filter(c => c.talks && c.gain > 0)]) };
+  return { fps, total, clips, sounds, dips: film.dip === false ? [] : dipsOf([...sounds.filter(s => s.kind === 'speech' && s.seconds > 0 && s.gain > 0), ...clips.filter(c => c.talks && c.gain > 0)]) };
 }
 // When the music is down: [[from, till]…]. It doesn't come up between two voices when there is no time for it.
 function dipsOf(voices) {
@@ -101,8 +105,8 @@ export function withoutClip(film, id, plan, unsure = false) {
 export function splitClip(film, plan, t, newId) {
   const k = plan.clips.findLastIndex(c => c.at <= t + 1e-4), it = plan.clips[k], after = plan.clips[k + 1]; // (the one on screen, also where two go over into each other)
   if (!it || t <= it.at + SHORTEST || t >= it.at + it.seconds - SHORTEST) return null;
-  const cut = round(it.start + Math.round((t - it.at) * FPS) / FPS);
-  if (cut - it.start < SHORTEST || it.start + it.seconds - cut < SHORTEST + 0.5 / FPS) return null; // (on a whole picture, each half is still long enough)
+  const cut = round(it.start + Math.round((t - it.at) * (plan.fps || FPS)) / (plan.fps || FPS));
+  if (cut - it.start < SHORTEST || it.start + it.seconds - cut < SHORTEST + 0.5 / (plan.fps || FPS)) return null; // (on a whole picture, each half is still long enough)
   if ((cut - it.start) / 2 < Math.max(it.mix, it.black) - 1e-6 || (it.start + it.seconds - cut) / 2 < Math.max(after?.mix || 0, after?.black || 0) - 1e-6) return null; // (a blend would get shorter, and the film with it)
   const still = film.clips.find(c => c.id === it.id).still, goes = all => all.map(s => (s.clip === it.id && s.at >= cut ? { ...s, clip: newId, at: still ? round(s.at - cut) : s.at } : s)); // (a picture has no moments of its own: both start at 0)
   // (Lines you wrote yourself: each half keeps what is said in it; one that is said across the cut is in both.)

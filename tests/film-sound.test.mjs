@@ -171,3 +171,13 @@ test('words lie over the film when and where they should, and it can be as loud 
   await assert.rejects(videotools.concat([{ id: 'a', file: blue, start: 0, end: 4 }], path.join(data, 'no.mp4'), { captions: { y: 66, blank, all: [{ file: solid, at: 0, till: 1 }] } }), /subtitles/);
   assert.deepEqual((await fs.readdir(data)).filter(f => /\.(txt|tmp)|-even|no\.mp4/.test(f)), [], 'nothing is left behind');
 });
+
+test('a film shows as many pictures a second as its first own footage', async () => {
+  const { clipSeconds, rateOf } = await import('../public/film-sound.js');
+  assert.deepEqual([23.98, 24, 25, 29.97, 30, 47.95, 48, 50, 59.94, 120, 16, null].map(rateOf), [24, 24, 25, 30, 30, 24, 24, 25, 30, 30, 24, 24]);
+  assert.equal(clipSeconds(0, 1.01, 30), 1);
+  const plan = layOut({ fps: 30, clips: [clip('a', 0, 2.02), clip('b', 0, 2)] });
+  assert.deepEqual([plan.fps, plan.clips[1].at], [30, 2 + 1 / 30]);
+  const two = splitClip({ clips: [clip('a', 0, 2)] }, layOut({ fps: 30, clips: [clip('a', 0, 2)] }), 1.01, 'c');
+  assert.equal(two.clips[0].end, 1);
+});
