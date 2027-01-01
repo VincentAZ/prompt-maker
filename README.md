@@ -88,7 +88,9 @@ You don't write the long, technical prompts these models want. You type a few wo
 <details>
 <summary>Optional pose collection</summary>
 
-There are also 40 optional adult poses, off by default. Adults can opt in under **Settings → Appearance → More options → Optional collections**. The choice stays in this browser. [How the collection works](docs/guide.md#appearance)
+There are 40 optional adult poses, off by default. Under **Settings → Appearance**, scroll below the themes. Open **More options → Optional collections** and check **I’m 18 or older. Show adult poses**. The choice takes effect immediately in this browser. Look for **Adult poses…** in **Pose** and **3D scene**.
+
+[See the checkbox](docs/screenshots/optional-collections.png) · [How the collection works](docs/guide.md#appearance)
 
 </details>
 

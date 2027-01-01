@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> SYSTEMCTL_BIN=/bin/false PROMPT_MAKER_ELEVENLABS=<address of tests/mock-elevenlabs.mjs> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests batch-pose loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene ready-scenes earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests batch-pose loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene ready-scenes earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut optional-collections wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -463,6 +463,29 @@ const steps = {
     await open(`${DEMO}/#settings`);
     await js("document.querySelector('[data-settings-tab=instructions]').click(); document.querySelector('#addPromptSet').click(); 1");
     await sleep(700); await shot('prompt-sets');
+  },
+  async ['optional-collections']() {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1400, deviceScaleFactor: 1, mobile: false });
+    await open(`${CLEAN}/#settings`);
+    const bounds = await js(`(async () => {
+      const find = q => document.querySelector(q);
+      find('[data-settings-tab=appearance]').click();
+      find('#appearanceCard [data-ui-theme-choice=midnight]').click();
+      find('.appearance-more > summary').click();
+      find('.appearance-more details > summary').click();
+      await document.fonts.ready;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const box = find('#sAdultPoses');
+      if (box.checked || !box.offsetWidth || find('#poAdult, #scAdult')) return null;
+      const nav = find('.settings-nav').getBoundingClientRect(), card = find('#appearanceCard').getBoundingClientRect();
+      if (find('#sDataDir').getBoundingClientRect().top < card.bottom + 12) return null;
+      return { x: nav.left - 12, y: card.top - 12, width: card.right - nav.left + 24, height: card.height + 24 };
+    })()`);
+    if (!bounds) throw new Error('Expected the optional collection to be visible and switched off.');
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...bounds, scale: 1 } });
+    await fs.writeFile(`${OUT}/optional-collections.png`, Buffer.from(data, 'base64'));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1760, height: 1100, deviceScaleFactor: 1, mobile: false });
+    console.log('saved optional-collections');
   },
   async ['desktop-shortcut']() {
     const configure = body => fetch(CLEAN + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

@@ -1475,7 +1475,9 @@ The colors change immediately; controls, drafts, selection and layout stay where
 <details>
 <summary><b>Optional collections</b></summary>
 
-Under **Settings → Appearance**, expand **More options**, then **Optional collections**. Adults can check **I’m 18 or older. Show adult poses**. It starts off, applies immediately in this browser and is separate from the choices for looks and LoRAs.
+In **Settings → Appearance**, scroll below the last theme, **Follow system**. Open **More options**, then **Optional collections**. Check **I’m 18 or older. Show adult poses** to add the **Adult poses…** button to **Pose** and **3D scene**. It starts off and changes immediately in this browser. The settings for looks and LoRAs are separate.
+
+<img src="screenshots/optional-collections.png" alt="Appearance settings with both sections open and the adult poses checkbox still off, below Follow system" width="900">
 
 **Adult poses** opens a gallery of 40 mannequin poses. Filter by **Intimate**, **Erotic** or **Sex**, or search by name. In **Pose**, choosing one opens a new pose and keeps the previous one. A pair comes with both people in place. Pick either person to adjust them.
 
@@ -1879,6 +1881,6 @@ Screenshots go to `/tmp/prompt-maker-ui/` (or `$SHOTS`). The suite needs Node 22
 
 `node --test tests/gpu-lines.test.mjs` checks who gets a graphics card: one piece of work at a time on this computer's card, and a render going to a second card only when this one is taken. It needs no ComfyUI, LM Studio or graphics card.
 
-To retake the guide's screenshots, run `node tests/demo-shots.mjs wipe wipe-progress model-update model-setup help create fine-tune loras shape-menu batch-tests gallery render-again ratings sketch models voices comfy-setup lms-setup model-files model-delete ask themes prompt-sets desktop-shortcut system-prompt brain-picker your-picks brains hugging-face workflow-help place-and-person video-editor loaded-models shared-render moss-pose flux-edit live-thinking finish`. It builds two demo copies of the app using mock services and the sample renders in `docs/renders/`. It saves the pictures in `/tmp/promptmaker-demo/shots/` and stops both copies. Review the screenshots before copying them into the guide. Keep prompts and personal data out of the pictures.
+To retake the guide's screenshots, run `node tests/demo-shots.mjs wipe wipe-progress model-update model-setup help create fine-tune loras shape-menu batch-tests gallery render-again ratings sketch models voices comfy-setup lms-setup model-files model-delete ask themes prompt-sets desktop-shortcut optional-collections system-prompt brain-picker your-picks brains hugging-face workflow-help place-and-person video-editor loaded-models shared-render moss-pose flux-edit live-thinking finish`. It builds two demo copies of the app using mock services and the sample renders in `docs/renders/`. It saves the pictures in `/tmp/promptmaker-demo/shots/` and stops both copies. Review the screenshots before copying them into the guide. Keep prompts and personal data out of the pictures.
 
 For the 1.63 changes, including parameter cycles, Brain ratings/thinking, voice storage, and GPU coordination, see the [24-item update log](prompt-maker-updates.md).

@@ -983,6 +983,13 @@ esac
     // A page's address opens it directly, and a picture opens large.
     await goto(`${APP}/#help/troubleshooting`);
     await waitFor('document.querySelector("#helpArticle h1")?.textContent === "Troubleshooting" && document.querySelectorAll("#helpArticle details").length > 10', 'opened by its address');
+    await goto(`${APP}/#help/appearance`);
+    const option = '#helpArticle details [data-shot="optional-collections.png"] img';
+    await waitFor(`!!document.querySelector(${q(option)})`, 'the optional setting is documented');
+    assert(await js(`!document.querySelector(${q(option)}).closest('details').open && !document.querySelector(${q(option)}).checkVisibility()`), 'the screenshot is inside the closed section');
+    await js(`(() => { const img = document.querySelector(${q(option)}); img.closest('details').querySelector('summary').click(); img.scrollIntoView(); })()`);
+    await waitFor(`document.querySelector(${q(option)}).naturalWidth > 0`, 'the guide shows where to find the switch');
+    assert(await visible(option) && !await js('document.querySelector("#sAdultPoses").checked'), 'looking at the switch does not opt in');
     await goto(`${APP}/#help/create`);
     await waitFor('!!document.querySelector("#helpArticle figure img")', 'a page with a picture');
     await js('document.querySelector("#helpArticle figure a").click()');
