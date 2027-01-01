@@ -47,6 +47,13 @@ test('a spoken line is cut where one breathes, and every piece has its time', ()
   all.forEach((p, i) => { assert(p.text.length <= 42); if (i) assert.equal(p.at, all[i - 1].till); });
   assert.deepEqual([phrases('', 3), phrases('Hi', 0), phrases('Hi', 2)], [[], [], [{ at: 0, till: 2, text: 'Hi' }]]);
 });
+test('a line in a language without spaces is cut between words too, and nothing of it is lost', () => {
+  const cut = text => { const all = phrases(text, 10); assert.equal(all.map(p => p.text).join(''), text); near(all.at(-1).till, 10); return all.map(p => p.text); };
+  assert.deepEqual(cut('我们在黎明时分出海。没有人说话，因为我们都知道灯塔后面有什么在等着我们。').slice(0, 2), ['我们在黎明时分出海。', '没有人说话，']);
+  const ja = cut('私たちは夜明けに船を出した。誰も何も言わなかった、灯台の向こうで何が待っているか知っていたから。「行こう！」と彼は言った。');
+  assert.ok(ja.length >= 4 && ja.every(t => t.length <= 21 && !/^[っ、。」てるか]/.test(t)), ja.join(' | '));
+  assert.ok(cut('เราออกเรือตอนรุ่งสางไม่มีใครพูดอะไรเพราะเรารู้ว่าอะไรรออยู่หลังประภาคาร').length === 2);
+});
 test('subtitles follow the sound: moved, cut, changed by hand, and never two at once', () => {
   const film = { clips: [clip(1, 0, 10)], sounds: [sound(3, { at: 2 }), sound(4, { at: 3 })], captions: { show: true, style: 'plain', lines: {} } };
   const said = i => (i === id(3) ? { text: 'One two.', seconds: 2 } : i === id(4) ? { text: 'Three four.', seconds: 2 } : null), go = f => captionsOf(f, layOut(f, { soundOf }), said);

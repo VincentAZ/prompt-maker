@@ -51,22 +51,43 @@ const r3 = n => Math.round(n * 1000) / 1000;
 // A spoken line in pieces short enough to read, each for as long as its share of the letters. The app knows the words and
 // how long the whole line takes, not when each word is said: these times are a good guess, and every one can be changed.
 export function phrases(text, seconds, most = 42) {
-  const words = String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean); // ([laughs] is for the voice)
+  const words = wordsOf(String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()); // ([laughs] is for the voice)
   if (!words.length || !(seconds > 0)) return [];
-  const out = [];
-  let now = '';
-  for (const [i, w] of words.entries()) {
-    const next = now ? `${now} ${w}` : w;
-    if (now && next.length > most) { out.push(now); now = w; } else now = next;
-    const left = words.slice(i + 1).join(' ').length;
-    if (/[.!?…]["”’')]*$/.test(now) && now.length >= 8 || /[,;:–—]$/.test(now) && now.length >= most * 0.55 && left > 10) { out.push(now); now = ''; }
+  const out = []; // ({ text, gap: what stood before it })
+  let now = '', gap = '';
+  const done = () => { out.push({ text: now, gap }); now = ''; };
+  for (const [i, [before, w]] of words.entries()) {
+    if (now && room(now + before + w) > most) done();
+    if (now) now += before + w; else [gap, now] = [before, w];
+    const left = words.slice(i + 1).reduce((n, [x, y]) => n + x.length + room(y), -1);
+    if (ENDS.test(now) && room(now) >= 8 || PAUSES.test(now) && room(now) >= most * (UNSPACED.test(now) ? 0.25 : 0.55) && left > 10) done();
   }
-  if (now) out.push(now);
+  if (now) done();
   // (A last word alone goes with the piece before it, when there is room.)
-  if (out.length > 1 && out.at(-1).length < 7 && out.at(-2).length + out.at(-1).length < most * 1.25) out.push(`${out.splice(-2, 1)[0]} ${out.pop()}`);
-  const weigh = s => s.length + (/[.!?…]["”’')]*$/.test(s) ? 6 : /[,;:–—]$/.test(s) ? 3 : 1), all = out.reduce((n, s) => n + weigh(s), 0);
+  const last = out.at(-1), before = out.at(-2);
+  if (before && room(last.text) < 7 && room(before.text) + room(last.text) < most * 1.25) { before.text += last.gap + last.text; out.pop(); }
+  const weigh = t => room(t) + (ENDS.test(t) ? 6 : PAUSES.test(t) ? 3 : 1), all = out.reduce((n, x) => n + weigh(x.text), 0);
   let t = 0;
-  return out.map(s => { const at = t; t += seconds * weigh(s) / all; return { at: r3(at), till: r3(t), text: s }; });
+  return out.map(x => { const at = t; t += seconds * weigh(x.text) / all; return { at: r3(at), till: r3(t), text: x.text }; });
+}
+const ENDS = /[.!?…。！？][\p{Pe}\p{Pf}"']*$/u, PAUSES = /[,;:–—，、；：]$/;
+// How much of a line it takes: a Chinese, Japanese or Korean sign is as wide as two letters.
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60]/u;
+const room = t => { let n = 0; for (const c of t) n += WIDE.test(c) ? 2 : c.length; return n; };
+// The words of a line, each with what stands before it (a space, or nothing). Chinese, Japanese, Thai and the like have no
+// spaces between words: the browser knows where one ends. A comma stays with its word, an opening bracket with the next one,
+// and the small Japanese words and endings with what they belong to.
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+function wordsOf(text) {
+  return text.split(' ').filter(Boolean).flatMap(w => {
+    if (!UNSPACED.test(w)) return [[' ', w]];
+    const out = [];
+    for (const { segment: x } of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(w)) {
+      const end = out.at(-1)?.[1] || '';
+      if (end && (/^(?![\p{Ps}\p{Pi}])[\p{P}\p{S}ー]/u.test(x) || /[\p{Ps}\p{Pi}]$/u.test(end) || /^\p{Script=Hiragana}+$/u.test(x) && !/\p{P}$/u.test(end) && room(end + x) <= 16)) out.at(-1)[1] += x; else out.push([out.length ? '' : ' ', x]);
+    }
+    return out;
+  });
 }
 // Every subtitle of a film, in time: [{ at, till, text, of, i, zero }]. of: the sound or clip that says it, i: which one of
 // it, zero: the moment of the film its times count from. blank: also the ones without words yet.
