@@ -6,7 +6,10 @@ import { KINDS, SHORTEST, dipPoints, fadePoints, levelAt } from './film-sound.js
 export const NAMES = { speech: 'Voices', effect: 'Effects', music: 'Music' };
 export const clock = (t, exact = true) => { const n = Math.max(0, Math.round(t * 10) / 10), m = Math.floor(n / 60), s = n - m * 60; return `${m}:${exact ? s.toFixed(1).padStart(4, '0') : String(Math.floor(s)).padStart(2, '0')}`; };
 const NEAR = 8; // so many pixels from an edge, a sound jumps to it
-const LANE = 48; // the height of a row of sounds
+const LANE = 48, TITLES = 30; // the height of a row of sounds, and of titles
+const high = kind => (kind === 'title' ? TITLES : LANE);
+// What lies in the lanes: the titles and the sounds.
+const inLanes = plan => [...plan.titles.map(t => ({ ...t, kind: 'title', over: 0 })), ...plan.sounds];
 
 // get(): { film, plan, selected, picked, busy, time }. on: what the user does. peaks(sound id): how loud it is, 100 times a
 // second. called(clip), nameOf(sound id): what they are called. urlOf(clip): its video, or nothing when it was deleted.
@@ -43,7 +46,11 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
       el.dataset.video = `${c.render}/${c.file}`;
       el.dataset.url = url || '';
       el.style.width = `${at.seconds ? x(at.seconds) : 80}px`;
-      el.style.marginLeft = ghost?.id === c.id ? `${x(ghost.by)}px` : '';
+      el.style.marginLeft = ghost?.id === c.id || at.mix ? `${(ghost?.id === c.id ? x(ghost.by) : 0) - x(at.mix)}px` : ''; // (they overlap while one goes over into the other)
+      el.style.setProperty('--join', `${x(at.mix || at.black / 2)}px`);
+      el.classList.toggle('mixes', at.mix > 0);
+      el.classList.toggle('darkens', at.black > 0);
+      el.classList.toggle('still', Boolean(c.still));
       el.draggable = !busy && film.clips.length > 1;
       el.classList.toggle('active', c.id === selected);
       el.classList.toggle('gone', !url);
@@ -66,8 +73,8 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
   // Sounds that are heard at the same time go under each other in their lane.
   function drawLanes() {
     const { film, plan, picked } = get(), focus = document.activeElement?.closest?.('.ve-cue')?.dataset.id;
-    for (const kind of KINDS) {
-      const lane = lanes.querySelector(`[data-kind="${kind}"]`), its = plan.sounds.filter(s => s.kind === kind).sort((a, b) => a.at - b.at), rows = [], there = new Map([...lane.querySelectorAll('.ve-cue')].map(el => [el.dataset.id, el]));
+    for (const kind of ['title', ...KINDS]) {
+      const lane = lanes.querySelector(`[data-kind="${kind}"]`), its = inLanes(plan).filter(s => s.kind === kind).sort((a, b) => a.at - b.at), rows = [], there = new Map([...lane.querySelectorAll('.ve-cue')].map(el => [el.dataset.id, el]));
       const drawn = its.map(s => {
         const el = there.get(s.id) || document.createElement('button'), width = Math.max(s.gone || s.seconds <= 0 ? 60 : 14, x(s.seconds)), left = Math.min(x(s.at), Math.max(0, x(plan.total) - 14)) + (s.clip ? push(s.at, true) : 0);
         let row = rows.findIndex(end => end <= left + 0.5);
@@ -79,24 +86,24 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
           el.dataset.id = s.id;
           el.innerHTML = '<canvas aria-hidden="true"></canvas><b></b><i class="ve-edge" data-edge="start"></i><i class="ve-edge" data-edge="end"></i>';
         }
-        el.style.cssText = `left:${left}px;width:${width}px;top:${row * LANE + 4}px`;
+        el.style.cssText = `left:${left}px;width:${width}px;top:${row * high(kind) + 4}px`;
         el.classList.toggle('active', s.id === picked);
         el.classList.toggle('gone', s.gone);
         el.classList.toggle('over', s.over > 0.05);
         el.classList.toggle('tiny', width < 40); // (no room for ends to drag: it is all to move it by)
         el.setAttribute('aria-pressed', String(s.id === picked));
-        const name = nameOf(s.sound);
+        const name = kind === 'title' ? s.text.trim().split('\n')[0] || 'No words yet' : nameOf(s.sound);
         el.querySelector('b').textContent = name;
         el.title = s.over > 0.05 ? (s.seconds > 0 ? `${name}: the film ends ${s.over.toFixed(1)} seconds before this does` : `${name}: the film ends before this starts`) : name;
-        el.setAttribute('aria-label', `${name}, ${s.gone ? 'deleted' : `from ${s.at.toFixed(1)} to ${(s.at + s.seconds).toFixed(1)} seconds`}. Enter picks it, left and right arrow keys move it, Delete takes it out.`);
+        el.setAttribute('aria-label', `${name}, ${s.gone ? (kind === 'title' ? 'not shown' : 'deleted') : `from ${s.at.toFixed(1)} to ${(s.at + s.seconds).toFixed(1)} seconds`}. Enter picks it, left and right arrow keys move it, Delete takes it out.`);
         return el;
       });
       for (const [id, el] of there) if (!its.some(s => s.id === id)) el.remove();
       const cues = [...lane.querySelectorAll('.ve-cue')]; // (in time, so Tab goes from left to right; not while one is held)
       if (moving) { for (const el of drawn) if (!there.has(el.dataset.id)) lane.append(el); } else if (drawn.some((el, i) => el !== cues[i])) lane.append(...drawn);
-      const high = `${Math.max(1, rows.length) * LANE + 4}px`;
-      lane.style.height = high;
-      $('veLaneNames').querySelector(`[data-kind="${kind}"]`).style.height = high;
+      const tall = `${rows.length ? rows.length * high(kind) + 4 : 34}px`; // (an empty one is low: the picture can use the room)
+      lane.style.height = tall;
+      $('veLaneNames').querySelector(`[data-kind="${kind}"]`).style.height = tall;
       lane.classList.toggle('bare', !its.length);
     }
     if (focus && document.activeElement?.closest?.('.ve-cue')?.dataset.id !== focus) lanes.querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
@@ -137,14 +144,14 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
     for (const el of lanes.querySelectorAll('.ve-cue')) {
       const cue = plan.sounds.find(c => c.id === el.dataset.id), its = cue && peaks(cue.sound), left = parseFloat(el.style.left), width = parseFloat(el.style.width), g = cue && sheet(el.querySelector('canvas'), left, width, LANE - 8);
       if (!g) continue;
-      const high = (LANE - 25) / 2, mid = LANE - 9 - high; // (under its name)
+      const half = (LANE - 25) / 2, mid = LANE - 9 - half; // (under its name)
       g.pen.fillStyle = getComputedStyle(el).color;
       const fades = fadePoints(cue), level = t => cue.gain * levelAt(fades, t) * (cue.kind === 'music' ? levelAt(room, t) : 1);
       for (let px = 0; px < g.w; px += 2) {
         const t = (g.from + px) / scale, inside = cue.every ? t % cue.every : t, k = Math.floor((cue.from + inside) * 100), n = Math.max(1, Math.round(200 / scale));
         let loud = its ? 0 : 0.12;
         if (its) for (let j = k; j < k + n; j++) loud = Math.max(loud, its[j] || 0);
-        const h = Math.max(0.5, Math.min(1, loud * Math.min(1.2, level(cue.at + t))) ** 0.7 * high);
+        const h = Math.max(0.5, Math.min(1, loud * Math.min(1.2, level(cue.at + t))) ** 0.7 * half);
         g.pen.globalAlpha = 0.75;
         g.pen.fillRect(px, mid - h, 1.3, h * 2);
       }
@@ -154,9 +161,9 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
   // Pictures from the video itself, fetched one after another and kept.
   const frames = new Map(), queue = []; // (null: on its way, or it can't be read)
   let reader = null, reading = false;
-  function frameOf(url, t) {
+  function frameOf(url, t, still = false) {
     const key = `${url} ${t.toFixed(1)}`;
-    if (!frames.has(key)) { frames.set(key, null); queue.push({ key, url, t }); read(); }
+    if (!frames.has(key)) { frames.set(key, null); queue.push({ key, url, t, still }); read(); }
     return frames.get(key);
   }
   async function read() {
@@ -164,8 +171,9 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
     reading = true;
     reader ||= Object.assign(document.createElement('video'), { muted: true, preload: 'auto', playsInline: true });
     while (queue.length) {
-      const { key, url, t } = queue.pop(); // (what you look at now comes first)
+      const { key, url, t, still } = queue.pop(); // (what you look at now comes first)
       if (!get().film.clips.some(c => urlOf(c) === url)) { frames.delete(key); continue; } // (that film isn't open any more)
+      if (still) { try { frames.set(key, await createImageBitmap(await (await fetch(url)).blob(), { resizeHeight: 112, resizeQuality: 'medium' })); paintSoon(); } catch { /* it stays dark */ } continue; }
       try {
         const there = new Promise((done, no) => { const timer = setTimeout(no, 4000), end = go => () => { clearTimeout(timer); reader.onseeked = reader.onloadeddata = reader.onerror = null; go(); }; reader.onerror = end(no); if (reader.dataset.url !== url) { reader.onloadeddata = () => { if (t < 0.05) end(done)(); else { reader.onseeked = end(done); reader.currentTime = Math.min(t, reader.duration - 0.05); } }; reader.dataset.url = url; reader.src = url; } else { reader.onseeked = end(done); reader.currentTime = Math.min(t + 0.001, reader.duration - 0.05); } });
         await there;
@@ -179,9 +187,9 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
   function filmstrip(el, at, c) {
     const url = el.dataset.url, width = x(at.seconds), g = sheet(el.querySelector('canvas'), x(at.at) + push(at.at, true), width, 56);
     if (!g || !url) return;
-    const first = frameOf(url, Math.round(c.start * 2) / 2), one = first ? 56 * first.width / first.height : 100;
+    const first = frameOf(url, Math.round(c.start * 2) / 2, c.still), one = first ? 56 * first.width / first.height : 100;
     for (let i = Math.floor(g.from / one); i * one < g.from + g.w; i++) {
-      const pic = frameOf(url, Math.round((at.start + Math.min(at.seconds, (i + 0.5) * one / scale)) * 2) / 2) || first;
+      const pic = c.still ? first : frameOf(url, Math.round((at.start + Math.min(at.seconds, (i + 0.5) * one / scale)) * 2) / 2) || first;
       if (pic) g.pen.drawImage(pic, i * one - g.from, 0, one, 56);
     }
   }
@@ -250,7 +258,7 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
   // ---------- a sound: move it, or drag its ends ----------
   // Where it may jump to: the clips' edges, the moment on screen, and where the other sounds start and end.
   function snap(moments, own) {
-    const { plan, time } = get(), marks = [0, plan.total, time, ...plan.clips.map(c => c.at), ...plan.sounds.filter(s => s.id !== own && !s.gone).flatMap(s => [s.at, s.at + s.seconds])];
+    const { plan, time } = get(), marks = [0, plan.total, time, ...plan.clips.map(c => c.at), ...inLanes(plan).filter(s => s.id !== own && !s.gone).flatMap(s => [s.at, s.at + s.seconds])];
     let best = null;
     for (const [i, m] of moments.entries()) for (const mark of marks) { const off = Math.abs(mark - m) * scale; if (off <= NEAR && (!best || off < best.off)) best = { off, by: mark - m, mark, i }; }
     snapLine.hidden = !best;
@@ -260,7 +268,7 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
   lanes.addEventListener('pointerdown', e => {
     const el = e.target.closest('.ve-cue');
     if (!el || e.button || get().busy) return;
-    const { plan, film } = get(), id = el.dataset.id, was = plan.sounds.find(s => s.id === id), its = film.sounds.find(s => s.id === id), edge = e.target.dataset.edge, from = timeAt(e), step = `${edge || 'move'} ${id} ${Date.now()}`;
+    const { plan, film } = get(), id = el.dataset.id, was = inLanes(plan).find(s => s.id === id), its = film.sounds?.find(s => s.id === id), edge = e.target.dataset.edge, from = timeAt(e), step = `${edge || 'move'} ${id} ${Date.now()}`;
     on.pick(id);
     el.focus({ preventScroll: true });
     if (was.gone) return;
@@ -275,6 +283,10 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
         if (!edge) {
           by += snap([was.at + by, was.at + was.seconds + by], id);
           on.move(id, Math.max(0, was.at + by), step);
+        } else if (was.kind === 'title') {
+          by += snap([edge === 'start' ? was.at + by : was.at + was.seconds + by], id);
+          by = edge === 'start' ? Math.max(-was.at, Math.min(was.seconds - 0.3, by)) : Math.max(0.3 - was.seconds, by);
+          on.trimTitle(id, edge === 'start' ? { at: was.at + by, seconds: was.seconds - by } : { seconds: was.seconds + by }, step);
         } else if (edge === 'start') {
           by += snap([was.at + by], id);
           by = Math.max(was.every ? -was.at : -Math.min(was.from, was.at), Math.min(was.seconds - SHORTEST, by)); // (what plays over and over still begins with its beginning)
@@ -288,7 +300,7 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
     });
   });
   lanes.addEventListener('keydown', e => {
-    const id = e.target.closest?.('.ve-cue')?.dataset.id, { plan, busy } = get(), s = plan.sounds.find(c => c.id === id);
+    const id = e.target.closest?.('.ve-cue')?.dataset.id, { plan, busy } = get(), s = inLanes(plan).find(c => c.id === id);
     if (!s || busy || moving) return;
     const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (by) { e.preventDefault(); on.pick(id); on.move(id, Math.max(0, s.at + by * (e.shiftKey ? 1 : 0.1)), `keys ${id}`); }
@@ -414,7 +426,7 @@ export function filmTimeline({ $, get, on, peaks, called, urlOf, nameOf }) {
       const el = lanes.querySelector(`[data-id="${CSS.escape(id)}"]`), left = el && parseFloat(el.style.left), had = document.activeElement;
       if (!el) return;
       if (left < wrap.scrollLeft || left > wrap.scrollLeft + wrap.clientWidth - 60) wrap.scrollLeft = left - 60;
-      if (!had || had === document.body || had.matches('#veAddSound, .ve-lane-add, [data-film]')) el.focus({ preventScroll: true });
+      if (!had || had === document.body || had.matches('#veAddSound, #veAddTitle, .ve-lane-add, [data-film]')) el.focus({ preventScroll: true });
     },
   };
 }

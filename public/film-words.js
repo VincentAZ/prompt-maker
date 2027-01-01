@@ -1,0 +1,154 @@
+// The words on a film: titles you type, and subtitles made from the lines the app knows. Where and when they are is
+// worked out here for the page and for the saved video alike, and the page draws them once, as see-through pictures: the
+// preview shows those same pictures, so what you see is what is exported.
+//
+// A title is { id, text, style, clip, at, seconds, x, y, size }. Like a sound it stays with a clip's picture (at: a moment
+// in the video that clip was cut from) or, without one, at a moment of the film. x, y: where its middle is, 0 to 1. size: 1
+// is the normal one. Subtitles: film.captions = { show, style, lines }; lines holds only what you changed yourself, by the
+// sound or clip that says it: [{ at, till, text }] in seconds from where it begins to be heard.
+export const SHAPES = {
+  wide: { name: 'Wide', use: 'YouTube, television, the web', ratio: 16 / 9, size: [1920, 1080] },
+  tall: { name: 'Tall', use: 'Reels, TikTok, Shorts, stories', ratio: 9 / 16, size: [1080, 1920] },
+  square: { name: 'Square', use: 'Posts on Instagram and Facebook', ratio: 1, size: [1080, 1080] },
+  feed: { name: 'Portrait', use: 'The largest post in an Instagram feed', ratio: 4 / 5, size: [1080, 1350] },
+};
+// How many pixels the saved film has: Full HD in a shape you chose, or what its first clip has ([width, height]; a picture
+// can be far larger than any video).
+export function filmSize(shape, first) {
+  if (SHAPES[shape]) return SHAPES[shape].size;
+  const less = first.still ? Math.min(1, 1920 / Math.max(first.width, first.height)) : 1;
+  return [first.width, first.height].map(n => Math.ceil(n * less / 2) * 2);
+}
+export const MOST_TITLES = 40, TITLE_LETTERS = 300, CAPTION_LETTERS = 200, MOST_LINES = 2000; // (lines: of one sound or clip)
+export const TITLE_STYLES = {
+  big: { name: 'Big title', x: 0.5, y: 0.5, seconds: 3, height: 0.1, weight: 700, lines: 1.06, width: 0.84, shadow: 0.5 },
+  name: { name: 'Name or place', x: 0.5, y: 0.84, seconds: 4, height: 0.048, weight: 650, lines: 1.2, width: 0.8, box: 'rgba(12, 16, 15, 0.72)' },
+  quiet: { name: 'Small and quiet', x: 0.5, y: 0.5, seconds: 3, height: 0.055, weight: 480, lines: 1.3, width: 0.7, shadow: 0.35 },
+};
+export const CAPTION_STYLES = {
+  plain: { name: 'White, with an edge', height: 0.052, weight: 600, lines: 1.2, width: 0.84, edge: 0.06, shadow: 0.7 },
+  box: { name: 'On a dark box', height: 0.046, weight: 560, lines: 1.3, width: 0.86, box: 'rgba(0, 0, 0, 0.7)' },
+  loud: { name: 'Large, for social media', height: 0.068, weight: 780, lines: 1.1, width: 0.84, edge: 0.075, shadow: 0.75 },
+};
+export const FADE = 0.25; // a title comes and goes this softly
+// What stays free at the edges, so nothing falls under a phone's buttons: [sides, top, bottom].
+export const SAFE = { tall: [0.06, 0.12, 0.2], other: [0.05, 0.05, 0.06] };
+export const safe = (w, h) => (h > w * 1.4 ? SAFE.tall : SAFE.other);
+
+const within = (n, least, most) => Math.min(most, Math.max(least, n));
+// Where the middle of a title goes that is so high, as far up or down as words go: inside the edges that stay free, and
+// above the subtitles (from: where those begin).
+export const edgePlace = (high, { w, h }, down, from = null) => { const [, top, bottom] = safe(w, h); return high > h ? 0.5 : r3(within((down ? Math.min(from ?? h, h * (1 - bottom)) - high / 2 : h * top + high / 2) / h, 0, 1)); };
+
+const r3 = n => Math.round(n * 1000) / 1000;
+
+// ---------- subtitles ----------
+// A spoken line in pieces short enough to read, each for as long as its share of the letters. The app knows the words and
+// how long the whole line takes, not when each word is said: these times are a good guess, and every one can be changed.
+export function phrases(text, seconds, most = 42) {
+  const words = String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean); // ([laughs] is for the voice)
+  if (!words.length || !(seconds > 0)) return [];
+  const out = [];
+  let now = '';
+  for (const [i, w] of words.entries()) {
+    const next = now ? `${now} ${w}` : w;
+    if (now && next.length > most) { out.push(now); now = w; } else now = next;
+    const left = words.slice(i + 1).join(' ').length;
+    if (/[.!?…]["”’')]*$/.test(now) && now.length >= 8 || /[,;:–—]$/.test(now) && now.length >= most * 0.55 && left > 10) { out.push(now); now = ''; }
+  }
+  if (now) out.push(now);
+  // (A last word alone goes with the piece before it, when there is room.)
+  if (out.length > 1 && out.at(-1).length < 7 && out.at(-2).length + out.at(-1).length < most * 1.25) out.push(`${out.splice(-2, 1)[0]} ${out.pop()}`);
+  const weigh = s => s.length + (/[.!?…]["”’')]*$/.test(s) ? 6 : /[,;:–—]$/.test(s) ? 3 : 1), all = out.reduce((n, s) => n + weigh(s), 0);
+  let t = 0;
+  return out.map(s => { const at = t; t += seconds * weigh(s) / all; return { at: r3(at), till: r3(t), text: s }; });
+}
+// Every subtitle of a film, in time: [{ at, till, text, of, i, zero }]. of: the sound or clip that says it, i: which one of
+// it, zero: the moment of the film its times count from. blank: also the ones without words yet.
+// plan: what layOut made of the film. saidIn(id): { text, seconds, from } of a sound (from: when it starts to be heard in
+// it) or of a clip somebody speaks in, or nothing when the app doesn't know the words.
+export function captionsOf(film, plan, saidIn, blank = false) {
+  const own = film.captions?.lines || {}, out = [];
+  const add = (id, at, seconds, skipped) => {
+    const said = saidIn(id);
+    if (!own[id] && !said?.text) return;
+    for (const [i, c] of (own[id] || phrases(said.text, said.seconds)).entries()) {
+      const from = at + c.at - skipped, till = at + c.till - skipped;
+      if (till <= at + 0.05 || from >= at + seconds - 0.05 || !blank && !c.text.trim()) continue; // (that part was cut off)
+      out.push({ at: r3(Math.max(at, from)), till: r3(Math.min(at + seconds, till)), text: c.text, of: id, i, zero: r3(at - skipped) });
+    }
+  };
+  for (const s of plan.sounds) if (s.kind === 'speech' && !s.gone && s.seconds > 0 && s.gain > 0) add(s.id, s.at, s.seconds, s.from);
+  for (const c of plan.clips) if (own[c.id] || c.talks && c.gain > 0) add(c.id, c.at, c.seconds, c.start);
+  out.sort((a, b) => a.at - b.at);
+  // (One at a time: when two people speak at once, the next one waits for nobody and takes over.)
+  out.forEach((c, i) => { const next = out[i + 1]; if (next && c.till > next.at) c.till = Math.max(c.at, next.at); });
+  return out.filter(c => c.till - c.at > 0.05);
+}
+// A film without the lines of sounds and clips that are no longer in it.
+export function tidied(film) {
+  const own = film.captions?.lines, here = new Set([...film.clips, ...(film.sounds || [])].map(x => x.id)), left = own && Object.entries(own).filter(([id]) => here.has(id));
+  return !own || left.length === Object.keys(own).length ? film : { ...film, captions: { ...film.captions, lines: Object.fromEntries(left) } };
+}
+const stamp = t => { const ms = Math.round(t * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+export const srt = captions => captions.map((c, i) => `${i + 1}\n${stamp(c.at)} --> ${stamp(c.till)}\n${c.text}\n`).join('\n');
+
+// ---------- titles ----------
+// When each title is on screen: [{ ...title, at, seconds, gone }]. gone: its clip doesn't show that moment any more.
+export function titlesOf(film, plan) {
+  return (film.titles || []).map(t => {
+    const clip = t.clip ? plan.clips.find(c => c.id === t.clip) : null, at = clip ? clip.at + t.at - clip.start : t.at, from = Math.max(clip ? clip.at : 0, at), till = Math.min(plan.total, at + t.seconds);
+    return { ...t, from: t.at, at: r3(from), seconds: r3(Math.max(0, till - from)), gone: till - from < 0.1 || Boolean(clip) && at > clip.at + clip.seconds - 0.02 };
+  });
+}
+export const softly = t => Math.min(FADE, t.seconds / 2);
+export const titleAt = (t, now) => (t.gone || now < t.at || now > t.at + t.seconds ? 0 : within(Math.min(now - t.at, t.at + t.seconds - now) / softly(t), 0, 1));
+
+// ---------- drawing them ----------
+export const FONT = 'Bricolage, "Noto Sans", "Noto Sans CJK SC", "Noto Sans Arabic", "Noto Color Emoji", system-ui, sans-serif';
+function wrap(pen, text, most) {
+  const out = [];
+  for (const part of String(text).split('\n')) {
+    let now = '';
+    // (Languages without spaces break between letters.)
+    const bits = part.includes(' ') || !/[\u3000-\u9fff\uac00-\ud7af\u0e00-\u0e7f]/.test(part) ? part.split(/(?<= )/) : [...part];
+    for (const w of bits) { if (now && pen.measureText(now + w.trimEnd()).width > most) { out.push(now.trimEnd()); now = w; } else now += w; }
+    out.push(now.trimEnd());
+  }
+  return out;
+}
+// Lines of about the same length: no last word on a line of its own.
+function balanced(pen, text, most) {
+  return String(text).split('\n').flatMap(part => {
+    const first = wrap(pen, part, most), many = first.length;
+    if (many < 2) return first;
+    let least = most / (many + 1), good = most;
+    for (let i = 0; i < 8; i++) { const n = (least + good) / 2; if (wrap(pen, part, n).length > many) least = n; else good = n; }
+    return wrap(pen, part, good);
+  });
+}
+// The words as a picture: what is drawn, and where its top left corner goes in a film of w × h. canvas: a fresh one.
+// Returns { canvas, x, y, w, h, out: it reaches past the edge }.
+export function drawWords(canvas, text, style, { w, h, x = 0.5, y = 0.5, size = 1 }) {
+  const short = Math.min(w, h * 1.2), px = Math.max(8, Math.round(short * style.height * size)), pen = canvas.getContext('2d'), font = `${style.weight} ${px}px ${FONT}`, [side] = safe(w, h);
+  pen.font = font;
+  const lines = balanced(pen, text, w * Math.min(style.width, 1 - side * 2)), wide = Math.max(1, ...lines.map(l => pen.measureText(l).width)), step = px * style.lines, pad = Math.ceil(px * (style.box ? 0.42 : 0.3));
+  canvas.width = Math.ceil(wide + pad * 2); canvas.height = Math.ceil(step * lines.length + pad * 2);
+  pen.font = font; pen.textAlign = 'center'; pen.textBaseline = 'alphabetic'; pen.lineJoin = 'round';
+  if (style.box) { pen.fillStyle = style.box; pen.beginPath(); pen.roundRect(0, 0, canvas.width, canvas.height, px * 0.28); pen.fill(); }
+  lines.forEach((l, i) => {
+    const cx = canvas.width / 2, cy = pad + step * i + step / 2 + px * 0.35;
+    if (style.shadow) { pen.shadowColor = `rgba(0, 0, 0, ${style.shadow})`; pen.shadowBlur = px * 0.22; pen.shadowOffsetY = px * 0.03; }
+    if (style.edge) { pen.strokeStyle = 'rgba(0, 0, 0, 0.9)'; pen.lineWidth = px * style.edge * 2; pen.strokeText(l, cx, cy); pen.shadowColor = 'transparent'; } // (its shadow lies under the edge)
+    pen.fillStyle = '#fff'; pen.fillText(l, cx, cy);
+    pen.shadowColor = 'transparent'; pen.shadowBlur = 0; pen.shadowOffsetY = 0;
+  });
+  const left = Math.round(x * w - canvas.width / 2), top = Math.round(y * h - canvas.height / 2);
+  return { canvas, x: left, y: top, w: canvas.width, h: canvas.height, out: left < 0 || top < 0 || left + canvas.width > w || top + canvas.height > h };
+}
+// Subtitles sit inside the edges that stay free; a tall film keeps them out of the way of the buttons. place: nothing is at the bottom.
+export const PLACES = ['top', 'middle', 'bottom'];
+export function captionPlace(words, { w, h, place }) {
+  const [, top, bottom] = safe(w, h);
+  return { ...words, x: Math.round((w - words.w) / 2), y: Math.round(place === 'top' ? h * top : place === 'middle' ? (h - words.h) / 2 : h * (1 - bottom) - words.h) };
+}

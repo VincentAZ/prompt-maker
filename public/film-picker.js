@@ -8,7 +8,7 @@ const ONE = { speech: 'Speech', effect: 'Sound effect', music: 'Music' };
 // sounds(): the list, newest first; known(): it was read (false: it couldn't be). add(sound): into the film. upload(files): your own. make(kind): the page that makes them.
 export function filmPicker({ esc, sounds, known, add, upload, make, hush }) {
   const box = document.createElement('dialog'), audio = new Audio(), takes = new Map(); // group → the take that is picked
-  let kind = '', best = false, now = null, where = '';
+  let kind = '', best = false, now = null, where = '', verb = 'Add';
   box.className = 'modal ve-pick';
   box.setAttribute('aria-labelledby', 'vePickTitle');
   box.innerHTML = `<div class="modal-head"><h2 id="vePickTitle">Add sound</h2><button type="button" class="icon-btn" aria-label="Close">✕</button></div>
@@ -38,7 +38,7 @@ export function filmPicker({ esc, sounds, known, add, upload, make, hush }) {
     const s = taken(all), el = document.createElement('div'), on = now === s.id && !audio.paused, how = [s.kind === 'speech' && s.voice?.name || (s.by === 'you' ? 'Your own file' : ONE[s.kind]), clockTime(s.seconds)].join(' · ');
     el.className = `ve-pick-row${on ? ' playing' : ''}`;
     el.dataset.group = s.group;
-    el.innerHTML = `<button type="button" class="snd-play" data-play aria-label="${on ? 'Pause' : 'Play'} ${esc(s.title)}">${on ? '❚❚' : '▶'}</button><div><b title="${esc(s.text || s.title)}">${esc(s.title)}</b><small>${esc(how)}</small></div>${all.length > 1 ? `<div class="seg" role="group" aria-label="Which take of ${esc(s.title)}">${all.map(x => `<button type="button" data-take="${esc(x.id)}" aria-pressed="${x === s}"${x.star ? ' title="Your best"' : ''}>${x.take}${x.star ? ' ★' : ''}</button>`).join('')}</div>` : '<span></span>'}<button type="button" class="btn small primary" data-add aria-label="Add ${esc(s.title)}">＋ Add</button>`;
+    el.innerHTML = `<button type="button" class="snd-play" data-play aria-label="${on ? 'Pause' : 'Play'} ${esc(s.title)}">${on ? '❚❚' : '▶'}</button><div><b title="${esc(s.text || s.title)}">${esc(s.title)}</b><small>${esc(how)}</small></div>${all.length > 1 ? `<div class="seg" role="group" aria-label="Which take of ${esc(s.title)}">${all.map(x => `<button type="button" data-take="${esc(x.id)}" aria-pressed="${x === s}"${x.star ? ' title="Your best"' : ''}>${x.take}${x.star ? ' ★' : ''}</button>`).join('')}</div>` : '<span></span>'}<button type="button" class="btn small primary" data-add aria-label="${esc(verb)} ${esc(s.title)}">${verb === 'Add' ? '＋ ' : ''}${esc(verb)}</button>`;
     return el;
   }
   function redraw(group) { // (one row, so the focus stays)
@@ -72,7 +72,7 @@ export function filmPicker({ esc, sounds, known, add, upload, make, hush }) {
   find.addEventListener('input', draw);
   box.addEventListener('close', () => { audio.pause(); now = null; });
   return {
-    open(which = '', at = '') { hush(); kind = which; best = false; where = at; find.value = ''; draw(); box.showModal(); list.scrollTop = 0; find.focus(); },
+    open(which = '', at = '', title = 'Add sound', does = 'Add') { box.querySelector('h2').textContent = title; verb = does; hush(); kind = which; best = false; where = at; find.value = ''; draw(); box.showModal(); list.scrollTop = 0; find.focus(); },
     draw() { if (box.open) draw(); },
   };
 }

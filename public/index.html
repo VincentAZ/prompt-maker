@@ -223,21 +223,21 @@
         <span class="ve-steps"><button id="veUndo" type="button" class="btn small" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button><button id="veRedo" type="button" class="btn small" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button></span>
         <div class="ve-export"><input id="veTitle" maxlength="120" placeholder="Name your film" aria-label="Name of your film"><button id="veSave" type="button" class="btn primary" disabled title="Make one video of your film. It goes in your Library">Export video</button></div>
       </header>
-      <div id="veResult" class="ve-result" role="status" hidden><b id="veSaved"></b><span>In your Library. This film stays here to change.</span><button id="veViewResult" type="button" class="btn small">Watch video</button><a id="veDownload" class="btn small" download>Download</a><button id="veSaveTo" type="button" class="btn small" hidden>📁 Save to…</button><button id="veOpenLibrary" type="button" class="btn small">Open Library</button></div>
-      <p id="veStatus" class="hint ve-status" role="status" hidden></p>
+      <div id="veResult" class="ve-result" role="status" hidden><b id="veSaved"></b><span>In your Library. This film stays here to change. <button id="veResultChecks" type="button" class="link-btn" hidden></button></span><button id="veViewResult" type="button" class="btn small">Watch video</button><a id="veDownload" class="btn small" download>Download</a><button id="veSaveTo" type="button" class="btn small" hidden>📁 Save to…</button><button id="veOpenLibrary" type="button" class="btn small">Open Library</button></div>
+      <div class="ve-working"><p id="veStatus" class="hint ve-status" role="status" hidden></p><progress id="veShare" max="1" value="0" aria-label="How far your film is" hidden></progress><button id="veStop" type="button" class="btn small" hidden>Stop</button></div>
       <div class="ve-layout">
         <aside class="ve-library card" aria-label="Choose videos">
-          <div class="ve-section-head"><h2>Your videos</h2><button id="veRefresh" type="button" class="btn small" title="Look for new videos" aria-label="Look for new videos">↻</button></div>
+          <div class="ve-section-head"><div id="veShelf" class="seg" role="group" aria-label="What to choose from"><button type="button" data-shelf="video" aria-pressed="true">Videos</button><button type="button" data-shelf="image" aria-pressed="false">Pictures</button></div><button id="veRefresh" type="button" class="btn small" title="Look for new videos" aria-label="Look for new videos">↻</button></div>
           <input id="veSearch" type="search" placeholder="Search your videos…" aria-label="Search your videos">
-          <p id="veLibraryNote" class="hint" role="status"></p><div id="veLibrary" class="ve-library-grid"></div>
+          <p id="veLibraryNote" class="hint" role="status"></p><div id="veLibrary" class="ve-library-grid"></div><button id="veMore" type="button" class="btn small" hidden>Show more</button>
         </aside>
         <section id="veStage" class="ve-stage card" aria-label="Your film">
-          <div id="veScreen" class="ve-screen"><video class="front" preload="auto" playsinline></video><video preload="auto" playsinline></video><p id="vePreviewEmpty">Your film plays here.</p><p id="vePreviewError" class="ve-trouble" role="alert" hidden></p></div>
+          <div id="veScreen" class="ve-screen"><div id="veFrame" class="ve-frame"><video class="front" preload="auto" playsinline></video><img alt=""><video preload="auto" playsinline></video><img alt=""><div id="veVeil" class="ve-veil"></div><div id="veWords" class="ve-words"><canvas class="ve-said" hidden></canvas><i class="ve-guide-x" hidden></i><i class="ve-guide-y" hidden></i></div></div><p id="vePreviewEmpty">Your film plays here.</p><p id="vePreviewError" class="ve-trouble" role="alert" hidden></p></div>
           <div class="ve-transport">
             <button id="vePlay" type="button" class="ve-play" disabled title="Play or pause (Space)" aria-label="Play your film">▶</button>
             <input id="veScrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Where you are in your film">
             <span id="veClock" class="ve-clock">0:00.0 / 0:00.0</span>
-            <button id="veRepeat" type="button" class="btn small" aria-pressed="false" title="Play the picked clip or sound over and over">⟲ Repeat</button>
+            <button id="veRepeat" type="button" class="btn small" aria-pressed="false" aria-label="Repeat" title="Play the picked clip or sound over and over">⟲<span> Repeat</span></button>
             <button id="veFull" type="button" class="btn small" title="Full screen" aria-label="Full screen">⛶</button>
           </div>
         </section>
@@ -253,6 +253,18 @@
               <input id="veEndRange" type="range" min="0" max="1" step="0.01" value="1" aria-label="Where the clip ends">
               <p class="ve-row"><span id="veTrimNote" class="hint"></span><button id="veResetTrim" type="button" class="btn small">Whole clip</button></p>
             </fieldset>
+            <label id="veStillRow" class="ve-stay" hidden>Shown for<input id="veStill" type="number" min="0.1" max="600" step="0.5"> seconds</label>
+            <button id="veStillAll" type="button" class="link-btn" hidden></button>
+            <div id="veJoinRow" class="ve-own" hidden>
+              <div class="ve-takes"><span>Starts with</span><div id="veJoin" class="seg" role="group" aria-label="How this clip starts"><button type="button" data-join="" title="Straight after the clip before">a cut</button><button type="button" data-join="mix" title="The clip before goes over into this one">a blend</button><button type="button" data-join="black" title="The picture goes to black and comes back">black</button></div></div>
+              <label id="veJoinLong" class="ve-slide" hidden><span>It takes <output id="veJoinSays"></output></span><input id="veJoinFor" type="range" min="0.2" max="3" step="0.1"></label>
+              <button id="veJoinAll" type="button" class="link-btn" hidden>Do this between all clips</button>
+            </div>
+            <div id="veFitRow" class="ve-own" hidden>
+              <div class="ve-takes"><span>Show</span><div id="veFit" class="seg" role="group" aria-label="How this clip sits in the picture"><button type="button" data-fit="whole" title="All of it, with black beside it">all of it</button><button type="button" data-fit="fill" title="No black beside it: the edges are cut off">cropped to fill</button></div></div>
+              <label id="veViewRow" class="ve-slide" hidden><span>What stays in view <output id="veViewSays"></output></span><input id="veView" type="range" min="0" max="1" step="0.01"></label>
+              <p id="veViewHint" class="hint" hidden>Or drag the picture itself. <button id="veViewMiddle" type="button" class="link-btn">Back to the middle</button></p>
+            </div>
             <div id="veClipSound" class="ve-own"><label class="ve-slide"><span>Its own sound <output id="veClipLoud"></output></span><input id="veClipGain" type="range" min="0" max="1" step="0.05"></label>
             <label class="check"><input id="veClipTalks" type="checkbox"> Somebody speaks in this clip</label></div>
             <div class="ve-acts"><button type="button" class="btn small" data-clip="earlier">← Earlier</button><button type="button" class="btn small" data-clip="later">Later →</button><button type="button" class="btn small" data-clip="split" title="Two clips, cut at the picture on screen (S)">✂ Split here</button><button type="button" class="btn small danger" data-clip="remove">Remove</button></div>
@@ -265,29 +277,66 @@
             <p id="veCut" class="hint" hidden></p>
             <label class="ve-slide"><span>Loudness <output id="veLoud"></output></span><input id="veGain" type="range" min="0" max="1.5" step="0.05"></label>
             <div class="ve-ends"><label>Starts at<input id="veAt" type="number" min="0" step="0.1"></label><button id="veAtHere" type="button" class="btn small" title="It starts at the picture on screen">At this picture</button></div>
+            <div id="veStaysRow" class="ve-takes" title="When you move clips around: does it go along with its clip, or stay where it is? For somebody who tells the story, pick “the film”"><span>Stays with</span><div id="veStays" class="seg" role="group" aria-label="What it stays with when you move clips"><button type="button" data-stays="clip">its clip</button><button type="button" data-stays="film">the film</button></div></div>
             <label class="ve-slide"><span>Fades in <output id="veFadeInSays"></output></span><input id="veFadeIn" type="range" min="0" max="5" step="0.1"></label>
             <label class="ve-slide"><span>Fades out <output id="veFadeOutSays"></output></span><input id="veFadeOut" type="range" min="0" max="5" step="0.1"></label>
             <details class="snd-more"><summary>Only a part of it</summary>
               <div class="ve-ends"><label>Skip the first<input id="veFrom" type="number" min="0" step="0.1"></label><label>Play for<input id="veLong" type="number" min="0.1" step="0.1"></label></div>
               <p class="ve-row"><span class="hint">In seconds. You can also drag its ends in your film.</span><button id="veWhole" type="button" class="btn small">Whole sound</button></p>
             </details>
-            <div class="ve-acts"><button type="button" class="btn small" data-sound="copy">Duplicate</button><button type="button" class="btn small danger" data-sound="remove">Remove</button></div>
+            <div class="ve-acts"><button type="button" class="btn small" data-sound="swap" title="Another sound in its place, as loud and with the same fades">Replace…</button><button type="button" class="btn small" data-sound="copy">Duplicate</button><button type="button" class="btn small danger" data-sound="remove">Remove</button></div>
+          </div>
+          <div id="veTitleSide" class="ve-side-in" hidden>
+            <header><span class="hint">Title</span><h2 class="sr-only">Change this title</h2></header>
+            <textarea id="veWordsText" rows="2" maxlength="300" spellcheck="true" placeholder="Type your words" aria-label="The words of this title"></textarea>
+            <div id="veWordsStyle" class="seg ve-styles" role="group" aria-label="How it looks"></div>
+            <label class="ve-slide"><span>Size <output id="veWordsSizeSays"></output></span><input id="veWordsSize" type="range" min="0.4" max="2.5" step="0.05"></label>
+            <div class="ve-takes"><span>Place</span><div id="veWordsPlace" class="seg" role="group" aria-label="Where it is in the picture"><button type="button" data-y="top">top</button><button type="button" data-y="middle">middle</button><button type="button" data-y="bottom">bottom</button></div></div>
+            <p class="hint">Or drag it on the picture.</p>
+            <div class="ve-ends"><label>Starts at<input id="veWordsAt" type="number" min="0" step="0.1"></label><button id="veWordsHere" type="button" class="btn small" title="It starts at the picture on screen">At this picture</button></div>
+            <label class="ve-stay">Shown for<input id="veWordsLong" type="number" min="0.3" step="0.1"> seconds</label>
+            <p id="veWordsGone" class="hint" hidden>You don’t see this: that part of the clip was cut off.</p>
+            <div class="ve-acts"><button type="button" class="btn small" data-title="copy">Duplicate</button><button type="button" class="btn small danger" data-title="remove">Remove</button></div>
+          </div>
+          <div id="veSubSide" class="ve-side-in" hidden>
+            <header><h2>Subtitles</h2></header>
+            <label class="check"><input id="veSubShow" type="checkbox"> Show them in the video</label>
+            <div id="veSubStyle" class="seg ve-styles" role="group" aria-label="How subtitles look"></div>
+            <div class="ve-takes"><span>Place</span><div id="veSubPlace" class="seg" role="group" aria-label="Where subtitles are"><button type="button" data-place="top">top</button><button type="button" data-place="middle">middle</button><button type="button" data-place="bottom">bottom</button></div></div>
+            <p id="veSubSay" class="hint"></p>
+            <p id="veSubLost" class="hint" hidden></p>
+            <div class="ve-acts"><button id="veSubAdd" type="button" class="btn small">＋ A line here</button><button id="veSubFile" type="button" class="btn small" title="For sites that take subtitles as a file of their own, like YouTube">⬇ As a file (.srt)</button></div>
+            <ol id="veLines" class="ve-lines" aria-label="Everything that is said"></ol>
+            <button id="veSubReset" type="button" class="link-btn" hidden>Back to the lines as the app made them</button>
+          </div>
+          <div id="veShapeSide" class="ve-side-in" hidden>
+            <header><h2>Shape of your film</h2></header>
+            <div id="veShapes" class="ve-shapes" role="group" aria-label="Shape"></div>
+            <div class="ve-own"><button id="veCopyFilm" type="button" class="btn small">⧉ Make a copy for another shape</button><p class="hint">This film stays as it is.</p></div>
+            <label class="check" title="The whole film is made louder or softer, so it fits in between other videos"><input id="veEven" type="checkbox"> Export it as loud as other videos on the web</label>
+          </div>
+          <div id="veCheckSide" class="ve-side-in" hidden>
+            <header><h2>Before you export</h2></header>
+            <ul id="veCheckList" class="ve-checks"></ul><p id="veCheckNone" class="hint">All good.</p>
           </div>
         </section>
         <section class="ve-sequence card" aria-label="The timeline of your film">
           <div class="ve-tools">
             <button id="veAddSound" type="button" class="btn">＋ Add sound</button>
+            <button id="veAddTitle" type="button" class="btn" title="Words on your film: its name, a place, who somebody is">Aa Add title</button>
+            <button id="veSubs" type="button" class="btn" aria-expanded="false" aria-controls="veSubSide">💬 Subtitles</button>
+            <button id="veShape" type="button" class="btn" aria-expanded="false" aria-controls="veShapeSide" title="Wide for YouTube, tall for Reels and TikTok"></button>
             <button id="veSplit" type="button" class="btn small" title="Cut the clip in two at the picture on screen (S)">✂ Split</button>
             <label class="check" id="veDipRow" title="The music goes down before somebody speaks and comes back after"><input id="veDip" type="checkbox"> Music gets quieter while somebody speaks</label>
             <span class="ve-zoom"><button id="veZoomOut" type="button" class="btn small" aria-label="Zoom out">−</button><input id="veZoom" type="range" min="0" max="1" step="0.01" value="0" aria-label="Zoom of the timeline"><button id="veZoomIn" type="button" class="btn small" aria-label="Zoom in">＋</button><button id="veZoomAll" type="button" class="btn small" title="See the whole film">Fit</button></span>
           </div>
           <div class="ve-track">
-            <div class="ve-names" aria-hidden="true"><span class="ve-names-clips">Videos</span><div id="veLaneNames"><span data-kind="speech">Voices</span><span data-kind="effect">Effects</span><span data-kind="music">Music</span></div></div>
+            <div class="ve-names" aria-hidden="true"><span class="ve-names-clips">Videos</span><div id="veLaneNames"><span data-kind="title">Titles</span><span data-kind="speech">Voices</span><span data-kind="effect">Effects</span><span data-kind="music">Music</span></div></div>
             <div id="veTimelineWrap" class="ve-timeline-wrap">
               <div id="veWide" class="ve-wide">
                 <div class="ve-ruler"><canvas id="veRuler" aria-hidden="true"></canvas></div>
                 <ol id="veTimeline" class="ve-timeline" aria-label="Clips in play order" aria-describedby="veOrderStatus"></ol>
-                <div id="veLanes" class="ve-lanes"><div class="ve-lane" data-kind="speech" role="group" aria-label="Voices"><button type="button" class="ve-lane-add" data-add-kind="speech">＋ A line somebody says</button></div><div class="ve-lane" data-kind="effect" role="group" aria-label="Effects"><button type="button" class="ve-lane-add" data-add-kind="effect">＋ A sound effect</button></div><div class="ve-lane" data-kind="music" role="group" aria-label="Music"><button type="button" class="ve-lane-add" data-add-kind="music">＋ Music</button></div></div>
+                <div id="veLanes" class="ve-lanes"><div class="ve-lane" data-kind="title" role="group" aria-label="Titles"><button type="button" class="ve-lane-add" data-add-kind="title">Aa Words on your film</button></div><div class="ve-lane" data-kind="speech" role="group" aria-label="Voices"><button type="button" class="ve-lane-add" data-add-kind="speech">＋ A line somebody says</button></div><div class="ve-lane" data-kind="effect" role="group" aria-label="Effects"><button type="button" class="ve-lane-add" data-add-kind="effect">＋ A sound effect</button></div><div class="ve-lane" data-kind="music" role="group" aria-label="Music"><button type="button" class="ve-lane-add" data-add-kind="music">＋ Music</button></div></div>
                 <div id="veSnap" class="ve-snap" hidden aria-hidden="true"></div>
                 <div id="vePlayhead" class="ve-playhead" aria-hidden="true"></div>
                 <div id="veDropMarker" class="ve-drop-marker" hidden aria-hidden="true"><span>Drop here</span></div>
@@ -295,7 +344,7 @@
             </div>
           </div>
           <div id="veEmpty" class="ve-empty"><button id="veFirst" type="button" class="btn primary">＋ Choose your first video</button><span>or drag one here</span></div>
-          <p class="ve-foot hint"><span><span id="veSummary"></span> <button id="veTakeOut" class="link-btn" type="button" hidden>Take it out</button></span><span id="veOrderStatus" role="status"></span></p>
+          <p class="ve-foot hint"><span><span id="veSummary"></span> <button id="veTakeOut" class="link-btn" type="button" hidden>Take it out</button> <button id="veChecks" class="link-btn" type="button" aria-controls="veCheckSide" hidden></button></span><span id="veOrderStatus" role="status"></span></p>
         </section>
       </div>
     </section>

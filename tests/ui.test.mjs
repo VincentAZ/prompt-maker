@@ -9353,6 +9353,125 @@ esac
     await goto(`${APP}/#create`);
   });
 
+  await test('video editor: pictures, blends, titles, subtitles and shapes, as you see them and as they are saved', async () => {
+    if (!(await clip)) return console.log('    (skipped: no ffmpeg)');
+    const made = async (title, color, size, seconds, more = {}) => {
+      const id = crypto.randomUUID(), renderId = crypto.randomUUID(), file = `${renderId}_0.${seconds ? 'mp4' : 'png'}`, createdAt = new Date().toISOString();
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=${size}:r=24:d=${seconds || 1}`, ...(seconds ? ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'] : ['-frames:v', '1']), path.join(dataDir, 'renders', file)]);
+      return { id, theme: title, modelId: 'joined', modelName: 'Sample', modelKind: seconds ? 'video' : 'image', createdAt, ...more, variations: [{ versions: [{ text: '', createdAt }], renders: [{ id: renderId, seed: 0, createdAt, files: [{ file, kind: seconds ? 'video' : 'image', name: file }] }] }] };
+    };
+    const all = [await made('Talking', '0x0000C0', '160x90', 4, { line: { text: 'We sailed out at dawn. Nobody said a word.', seconds: 4 } }), await made('Green hills', '0x00A000', '160x90', 3), await made('Poster', '0xC00000', '90x160', 0)];
+    await fs.writeFile(path.join(dataDir, 'history.json'), JSON.stringify([...all, ...(await (await fetch(`${APP}/api/history`)).json())]));
+    await cdp.send('Page.navigate', { url: 'about:blank' });
+    await goto(`${APP}/#video-editor`);
+    const add = e => `#veLibrary [data-add="${e.variations[0].renders[0].id}/${e.variations[0].renders[0].files[0].file}"]`, nth = n => `#veTimeline li:nth-child(${n}) [data-action="select"]`;
+    const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return b.pages[b.current]; }, kept = async () => { await sleep(100); await waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'film kept'); };
+    const goTo = async t => { await js(`(() => { const s = document.querySelector('#veScrub'); s.value = ${t}; s.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(250); };
+    const long = () => js('Number(document.querySelector("#veScrub").max)');
+    await waitFor(`document.querySelector('${add(all[1])}')`, 'the videos', 15000);
+    await js('document.querySelector("#veNew").disabled || document.querySelector("#veNew").click()');
+    await click(add(all[0])); await click(add(all[1]));
+    // A picture is on the other shelf, and shown for as long as you say.
+    await click('#veShelf [data-shelf="image"]');
+    await waitFor(`document.querySelector('${add(all[2])}')`, 'the pictures');
+    await click(add(all[2]));
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 3 && !document.querySelector("#veSave").disabled', 'two videos and a picture');
+    eq(await long(), 11, 'a picture is there for four seconds');
+    await type('#veStill', '0.1'); await press('Tab');
+    assert(!(await js('document.querySelector("#veSave").disabled')), 'the shortest picture can still be saved');
+    await type('#veStill', '2'); await press('Tab');
+    eq(await long(), 9, 'now for two');
+    // It melts into the one before it, and the film gets that much shorter.
+    await click('#veJoin [data-join="mix"]');
+    eq(await long(), 8.5, 'both are there at once');
+    await goTo(6.75);
+    await waitFor('[...document.querySelectorAll("#veFrame > :is(video, img)")].filter(el => getComputedStyle(el).visibility === "visible" && Number(getComputedStyle(el).opacity) > 0.2).length === 2', 'both on screen in the middle of the blend');
+    // No cut inside a blend: the film would change its length.
+    await press('s');
+    eq(await count('#veTimeline > li'), 3, 'not cut there'); assert((await text('#veOrderStatus')).includes('blends'), 'and it says why');
+    // A title, typed, and moved with the keys.
+    await goTo(1);
+    await click('#veAddTitle');
+    await type('#veWordsText', 'By the water');
+    await js('document.querySelector(".ve-word.picked").focus()');
+    for (let i = 0; i < 3; i++) await press('ArrowUp');
+    await kept();
+    let now = await film();
+    eq([now.titles[0].text, now.titles[0].y, now.titles[0].at, now.even].join(), 'By the water,0.47,1,true', 'the title is kept, and a new film is as loud as the web wants');
+    // The subtitles: what was said, cut where one breathes; typing in one keeps the cursor there.
+    await click('#veSubs');
+    await waitFor('document.querySelectorAll("#veLines > li").length === 2', 'two lines'); eq(await js('document.querySelector("#veSubShow").checked'), true, 'they are shown from the first time on');
+    eq(await value('#veLines li:nth-child(1) textarea'), 'We sailed out at dawn.', 'the words the clip was made with');
+    await click('#veLines li:nth-child(2) textarea');
+    await js('(() => { const t = document.activeElement; t.setSelectionRange(t.value.length, t.value.length); })()');
+    for (const k of ['s', 's', 's']) { await cdp.send('Input.insertText', { text: k }); await sleep(60); }
+    eq(await value('#veLines li:nth-child(2) textarea'), 'Nobody said a word.sss', 'every letter arrives'); eq(await js('document.activeElement.tagName'), 'TEXTAREA', 'the cursor is still in it');
+    // Nothing moves while the mouse is down: what you press is what you get, also below the line you were in.
+    await click('#veLines li:nth-child(1) textarea'); await cdp.send('Input.insertText', { text: 'x' });
+    await waitFor('document.querySelector("#veLines li:nth-child(1)").matches(".open")', 'its times are under it');
+    const below = () => js('(() => { const r = document.querySelector("#veLines li:nth-child(2) .ve-line-off").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
+    await js('document.querySelector("#veLines li:nth-child(2)").scrollIntoView({ block: "nearest" })'); await sleep(80);
+    const off = await below();
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: off.x, y: off.y, button: 'left', clickCount: 1 }); await sleep(120);
+    eq((await below()).y, off.y, 'it stays where it is');
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: off.x, y: off.y, button: 'left', clickCount: 1 });
+    await waitFor('document.querySelectorAll("#veLines > li").length === 1', 'the line is taken out with one click');
+    await js('document.querySelector("#veUndo").click()'); await js('document.querySelector("#veUndo").click()');
+    await js('document.activeElement.blur()');
+    await js('document.querySelector("#veUndo").click()');
+    await waitFor('document.querySelector("#veLines li:nth-child(2) textarea")?.value === "Nobody said a word."', 'one step back takes back what was typed');
+    // A square film: what has another shape fills it.
+    await click('#veShape'); await click('[data-shape="square"]');
+    await kept();
+    now = await film();
+    eq([now.shape, ...now.clips.map(c => c.fit)].join(), 'square,fill,fill,fill', 'it is square, and filled');
+    await shot('video-editor-words');
+    await viewport(390, 900, true);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth + 1'), 'it fits a phone');
+    await viewport(1440, 1100);
+    await type('#veTitle', 'Words and pictures');
+    await click('#veSave');
+    await waitFor('!document.querySelector("#veResult").hidden', 'saved film', 90000);
+    const entry = (await (await fetch(`${APP}/api/history`)).json())[0], r = entry.variations[0].renders[0], out = path.join(dataDir, 'renders', r.files[0].file), info = await videotools.probe(out);
+    eq([entry.theme, info.width, info.height].join(), 'Words and pictures,1080,1080', 'Full HD, square'); assert(Math.abs(info.seconds - 8.5) < 0.1, `as long as the preview: ${info.seconds}`);
+    const has = (t, y, test) => { const px = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', out, '-vf', `crop=700:90:190:${y}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1e7 }); let n = 0; for (let i = 0; i < px.length; i += 3) if (test(px[i], px[i + 1], px[i + 2])) n++; return n / (px.length / 3); };
+    const white = (a, b, c) => a > 200 && b > 200 && c > 200;
+    assert(has(2, 460, white) > 0.1 && has(0.5, 460, white) < 0.01 && has(5, 460, white) < 0.01, 'the title is there when it should be, and only then');
+    assert(has(1, 930, white) > 0.05 && has(3, 930, white) > 0.05 && has(5, 930, white) < 0.01, 'the subtitles too');
+    assert(has(7.9, 100, (a, b, c) => a > 150 && b < 60 && c < 60) > 0.95 && has(6.75, 100, (a, b) => a > 50 && a < 150 && b > 40 && b < 130) > 0.95, 'the picture fills the film, and melts in');
+    // And it opens again as it was made, to change it.
+    await click('#veNew');
+    await click('#veOpenLibrary').catch(() => click('.tabs [data-view="gallery"]'));
+    await waitFor(`document.querySelector('#reelGrid [data-key="${r.id}/${r.files[0].file}"]')`, 'it is in the Library');
+    await click(`#reelGrid [data-key="${r.id}/${r.files[0].file}"]`);
+    await click('#lbInfo [data-lb="film"]');
+    await waitFor('document.querySelector("#view-video-editor").classList.contains("active") && document.querySelectorAll("#veTimeline > li").length === 3', 'its clips are back');
+    await kept();
+    now = await film();
+    eq([now.shape, now.titles.length, now.captions.show, now.clips[2].still, now.clips[2].join, now.even].join(), 'square,1,true,true,mix,true', 'with its words, its shape and its blend');
+    // A film from before there were shapes takes none over from the empty page it opens on.
+    const past = await (await fetch(`${APP}/api/history`)).json(), old = past.find(e => e.id === entry.id).variations[0].renders[0];
+    for (const k of ['shape', 'titles', 'captions', 'even']) delete old[k];
+    await fs.writeFile(path.join(dataDir, 'history.json'), JSON.stringify(past));
+    await click('#veNew'); await click('#veShelf [data-shelf="video"]');
+    await waitFor(`document.querySelector('${add(all[1])}')`, 'the videos');
+    await click(add(all[1]));
+    await click('#veShape'); await click('[data-shape="tall"]');
+    await kept();
+    await click(nth(1)); await press('Delete');
+    await waitFor('!document.querySelector("#veTimeline li [data-action=select]")', 'an empty film again');
+    await kept();
+    await goto(`${APP}/#gallery`);
+    await waitFor(`document.querySelector('#reelGrid [data-key="${r.id}/${r.files[0].file}"]')`, 'the older film', 15000);
+    await click(`#reelGrid [data-key="${r.id}/${r.files[0].file}"]`);
+    await click('#lbInfo [data-lb="film"]');
+    await waitFor('document.querySelectorAll("#veTimeline > li").length === 3', 'its clips');
+    await kept();
+    now = await film();
+    eq([now.shape, now.titles, now.captions, now.even].map(String).join(), 'undefined,undefined,undefined,false', 'as it was made, and as loud');
+    for (const e of [...all, entry]) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE', headers: { Origin: APP } }); // tidy: the tests after this open the newest card
+    await goto(`${APP}/#create`);
+  });
   await test('video editor: voices, effects and music under the film: add, move, trim, another take, split, save, change again', async () => {
     if (!(await clip)) return console.log('    (skipped: no ffmpeg)');
     const make = (file, ...args) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...args, path.join(dataDir, file)]), now = new Date().toISOString(), fixtures = [];
@@ -9433,6 +9552,29 @@ esac
     await kept();
     voice = (await film()).sounds[1];
     eq([voice.sound, voice.fadeIn].join(), [sounds[0].id, 0.4].join(), 'the first take, fading in');
+    // Another sound in its place keeps what you set; and a narrator stays at its moment when clips move.
+    await click('#veSoundSide [data-sound="swap"]');
+    await waitFor('document.querySelector(".ve-pick[open] h2")?.textContent === "Replace this sound"', 'the sounds to replace it with');
+    await click('.ve-pick-row [data-add]');
+    await kept();
+    let other = (await film()).sounds;
+    eq([other.length, other[1].id, other[1].sound, other[1].fadeIn, other[1].at].join(), [2, voice.id, sounds[1].id, 0.4, voice.at].join(), 'in the same place, with the same fade');
+    await click('#veStays [data-stays="film"]');
+    await kept();
+    eq((await film()).sounds[1].clip, null, 'it goes with the film');
+    await click('#veUndo'); await click('#veUndo');
+    await kept();
+    other = (await film()).sounds[1];
+    eq([other.sound, other.clip].join(), [sounds[0].id, voice.clip].join(), 'two steps back');
+    // A spoken line in the place of the music is a spoken line: it goes with a clip, and isn't repeated like music.
+    await click(cue('music')); await click('#veSoundSide [data-sound="swap"]');
+    await click('.ve-pick [data-kind="speech"]'); await click('.ve-pick-row [data-add]');
+    await kept();
+    const was = (await film()).sounds.find(x => x.id !== voice.id);
+    assert(was.kind === 'speech' && was.clip !== null, `a line, on a clip: ${was.kind} ${was.clip}`);
+    await click('#veUndo'); await click(cue('speech'));
+    await kept();
+    eq((await film()).sounds.find(x => x.id === was.id).kind, 'music', 'music again');
     // The first clip is cut shorter at its beginning: the voice stays with its picture.
     const at = voice.at;
     await pull('#veTimeline li:nth-child(1) [data-edge="start"]', 1 * px);

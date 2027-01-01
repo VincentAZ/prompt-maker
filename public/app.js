@@ -1426,13 +1426,13 @@ const pictureItems = list => renderItems(list).filter(it => it.file.kind === 'im
 function finishPicture(it) { closeLightbox(); showView('finish', { byUser: true }); finishing.begin(it.render.id, it.file.file); }
 function updateReelJoin(items = reelItems) {
   const picked = items.filter(it => reelPicked.has(reelKey(it)));
-  const count = (picked.length ? picked : items).filter(it => it.file.kind === 'video').length;
+  const count = picked.length || items.filter(it => it.file.kind === 'video').length, stills = picked.some(it => it.file.kind === 'image'); // (pictures too, when you picked them)
   $('#reelJoin').hidden = !reelOpen() || !count || reelFilter.hidden;
-  $('#reelJoin').textContent = `Edit / join ${count}${picked.length ? ' selected' : ''} video${count === 1 ? '' : 's'}`;
+  $('#reelJoin').textContent = stills ? `🎬 Make a film of ${count === 1 ? 'it' : `these ${count}`}` : `Edit / join ${count}${picked.length ? ' selected' : ''} video${count === 1 ? '' : 's'}`;
 }
 $('#reelJoin').addEventListener('click', () => {
   const selected = reelItems.filter(it => reelPicked.has(reelKey(it)));
-  const items = (selected.length ? selected : reelItems).filter(it => it.file.kind === 'video');
+  const items = selected.length ? selected : reelItems.filter(it => it.file.kind === 'video');
   if (!items.length) return toast('Select a video to edit.', true);
   showView('video-editor', { byUser: true });
   videoEditor.open(items);

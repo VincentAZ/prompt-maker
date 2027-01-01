@@ -371,14 +371,14 @@ const steps = {
     const { ask, made, clean } = await sampleSounds(), [song, rain, , , voice] = made;
     const videos = (await ask('/api/history', 'GET')).flatMap(e => e.variations.flatMap(v => (v.renders || []).flatMap(r => r.files.filter(f => f.kind === 'video').map(f => ({ render: r.id, file: f.file })))));
     if (videos.length < 3) throw new Error('Expected three sample videos.');
-    const id = n => String(n).padStart(12, '0'), clips = [[2, 0, 4], [0, 0, 5], [1, 0.5, 4.5], [0, 10, 14]].map(([v, start, end], i) => ({ id: id(i + 1), ...videos[v], start, end }));
+    const id = n => String(n).padStart(12, '0'), clips = [[2, 0, 4], [0, 0, 5], [1, 0.5, 4.5], [0, 10, 14]].map(([v, start, end], i) => ({ id: id(i + 1), ...videos[v], start, end, ...(i % 2 ? { join: 'mix' } : {}) }));
     const sound = (n, sound, kind, clip, at, more) => ({ id: id(n), sound, kind, clip, at, from: 0, long: null, gain: 1, fadeIn: 0, fadeOut: 0, ...more });
     const put = async pages => { const { revision } = await ask('/api/films', 'GET'); const r = await ask('/api/films', 'PUT', { pages, current: 0, revision }); if (r.error) throw new Error(r.error); };
     try {
-      await put([{ id: id(9), title: 'By the water', clips, sounds: [sound(11, song, 'music', null, 0, { gain: 0.4, fadeOut: 2 }), sound(12, voice, 'speech', clips[0].id, 1), sound(13, rain, 'effect', clips[1].id, 1.5, { gain: 0.8 })] }]);
+      await put([{ id: id(9), title: 'By the water', clips: clips.map(c => ({ ...c, fit: 'fill' })), shape: 'wide', even: true, titles: [{ id: id(21), text: 'By the water', style: 'big', clip: clips[1].id, at: 1, seconds: 3, x: 0.5, y: 0.5, size: 1 }], captions: { show: true, style: 'plain', lines: { [id(12)]: [{ at: 0, till: 1.4, text: 'The boats came home before dark.' }, { at: 1.4, till: 3.4, text: 'He mended his nets, as he did every night.' }] } }, sounds: [sound(11, song, 'music', null, 0, { gain: 0.4, fadeOut: 2 }), sound(12, voice, 'speech', clips[1].id, 1), sound(13, rain, 'effect', clips[0].id, 1, { gain: 0.8 })] }]);
       await open(`${DEMO}/#video-editor`);
       await sleep(2500);
-      await js(`(() => { const s = document.querySelector('#veScrub'); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#veLanes [data-kind=speech] .ve-cue').click(); document.activeElement.blur(); })()`);
+      await js(`(() => { const s = document.querySelector('#veScrub'); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('.ve-clip button')[1].click(); s.value = 6.2; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#veSubs').click(); document.activeElement.blur(); })()`);
       await sleep(2500);
       if (await js(`document.querySelector('#veSave').disabled`)) throw new Error('The film isn’t ready to export.');
       await shot('video-editor');

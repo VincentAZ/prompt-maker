@@ -129,3 +129,45 @@ test('a file of your own has to hold its own sound: a playlist is refused', asyn
     await assert.rejects(videotools.toMp3(list, path.join(data, 'no.mp3')));
   }
 });
+
+// One picture's colour at a moment: [r, g, b] of a small part (x, y: 0 to 1).
+const colour = (file, at, x = 0.5, y = 0.5) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', `crop=4:4:(iw-4)*${x}:(ih-4)*${y},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+const like = (got, want, by = 14, why = '') => assert(got.every((v, i) => Math.abs(v - want[i]) <= by), `${why} ${got} is not ${want}`);
+const seconds = file => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=duration', '-select_streams', 'v', '-of', 'csv=p=0', file]).toString());
+const flat = async (name, colour, s, size = '128x72') => { const file = path.join(data, name); execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=${colour}:s=${size}:r=24`, ...(/png$/.test(name) ? ['-frames:v', '1'] : ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', String(s), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']), file]); return file; };
+test('clips go over into each other, through black, and after a cut, as long and as bright as the calculation says', async t => {
+  if (!(await videotools.hasFfmpeg())) return t.skip('no ffmpeg');
+  const red = await flat('red.mp4', '0xC00000', 2), blue = await flat('blue.mp4', '0x0000C0', 2), green = await flat('green.mp4', '0x00C000', 2), out = path.join(data, 'joins.mp4');
+  const clips = [{ id: 'a', file: red, start: 0, end: 2 }, { id: 'b', file: blue, start: 0, end: 2, join: 'mix', joinFor: 1 }, { id: 'c', file: green, start: 0, end: 2 }, { id: 'd', file: red, start: 0, end: 2, join: 'black', joinFor: 1 }, { id: 'e', file: blue, start: 0, end: 2, join: 'mix' }];
+  await videotools.concat(clips, out);
+  const plan = layOut({ clips });
+  near(seconds(out), plan.total, 0.05);
+  like(colour(out, 0.5), [192, 0, 0]); like(colour(out, 1.5), [96, 0, 96], 20, 'half way'); like(colour(out, 2.5), [0, 0, 192]); like(colour(out, 3.5), [0, 192, 0], 14, 'a plain cut');
+  like(colour(out, plan.clips[3].at), [0, 0, 0], 20, 'black'); like(colour(out, plan.clips[3].at + 1), [192, 0, 0]); like(colour(out, plan.total - 0.5), [0, 0, 192]);
+});
+test('a film has the shape you chose: a clip whole or filling it, and a picture as long as you want', async t => {
+  if (!(await videotools.hasFfmpeg())) return t.skip('no ffmpeg');
+  const wide = path.join(data, 'halves.mp4'), still = await flat('still.png', '0xC0C000', 0, '90x90'), out = path.join(data, 'tall.mp4');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0xC00000:s=64x72:r=24', '-f', 'lavfi', '-i', 'color=0x0000C0:s=64x72:r=24', '-filter_complex', '[0][1]hstack', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', wide]);
+  await videotools.concat([{ id: 'a', file: wide, start: 0, end: 1 }, { id: 'b', file: wide, start: 0, end: 1, fit: 'fill', view: [0, 0.5] }, { id: 'c', file: wide, start: 0, end: 1, fit: 'fill', view: [1, 0.5] }, { id: 'd', file: still, still: true, start: 0, end: 1.5, fit: 'fill' }], out, { shape: 'tall' });
+  const info = await videotools.probe(out);
+  assert.deepEqual([info.width, info.height], [1080, 1920]);
+  near(info.seconds, 4.5, 0.06);
+  like(colour(out, 0.5, 0.5, 0.02), [0, 0, 0], 10, 'whole: bars above'); like(colour(out, 0.5, 0.1, 0.5), [192, 0, 0]);
+  like(colour(out, 1.5, 0.5, 0.02), [192, 0, 0], 14, 'filling, its left side'); like(colour(out, 2.5, 0.5, 0.98), [0, 0, 192], 14, 'filling, its right side'); like(colour(out, 4, 0.5, 0.02), [192, 192, 0]);
+});
+test('words lie over the film when and where they should, and it can be as loud as the web wants', async t => {
+  if (!(await videotools.hasFfmpeg())) return t.skip('no ffmpeg');
+  const { encode } = await import('../lib/png.js'), { loudnessOf } = videotools, blue = await flat('sea.mp4', '0x0000C0', 4, '160x90'), out = path.join(data, 'words.mp4');
+  const box = async (name, w, h, rgba) => { const d = new Uint8Array(w * h * 4); for (let i = 0; i < d.length; i += 4) d.set(rgba, i); d[3] = 0; const file = path.join(data, name); await fs.writeFile(file, await encode({ width: w, height: h, data: d })); return file; };
+  const white = await box('title.png', 40, 20, [255, 255, 255, 255]), strip = await box('strip.png', 160, 20, [255, 255, 0, 255]), other = await box('strip2.png', 160, 20, [0, 255, 0, 255]), blank = await box('blank.png', 160, 20, [0, 0, 0, 0]);
+  await videotools.concat([{ id: 'a', file: blue, start: 0, end: 4 }], out, { titles: [{ file: white, left: 60, top: 10, clip: null, at: 1, seconds: 1 }, { file: white, left: 0, top: 0, clip: 'a', at: 9, seconds: 1 }], captions: { y: 66, blank, all: [{ file: strip, at: 0.5, till: 1.5 }, { file: other, at: 1.5, till: 2 }, { file: strip, at: 3, till: 3.5 }] }, even: true });
+  near(seconds(out), 4, 0.05);
+  like(colour(out, 0.8, 0.5, 0.2), [0, 0, 192]); like(colour(out, 1.5, 0.5, 0.2), [255, 255, 255]); like(colour(out, 2.2, 0.5, 0.2), [0, 0, 192]); like(colour(out, 1.5, 0.05, 0.2), [0, 0, 192], 14, 'only where it is');
+  like(colour(out, 0.2, 0.5, 0.85), [0, 0, 192]); like(colour(out, 1, 0.5, 0.85), [255, 255, 0]); like(colour(out, 1.8, 0.5, 0.85), [0, 255, 0]); like(colour(out, 2.5, 0.5, 0.85), [0, 0, 192]); like(colour(out, 3.25, 0.5, 0.85), [255, 255, 0]); like(colour(out, 3.8, 0.5, 0.85), [0, 0, 192]);
+  near(await loudnessOf(out), -14, 1);
+  const solid = path.join(data, 'solid.png');
+  await fs.writeFile(solid, await encode({ width: 160, height: 20, data: new Uint8Array(160 * 20 * 4).fill(255) }));
+  await assert.rejects(videotools.concat([{ id: 'a', file: blue, start: 0, end: 4 }], path.join(data, 'no.mp4'), { captions: { y: 66, blank, all: [{ file: solid, at: 0, till: 1 }] } }), /subtitles/);
+  assert.deepEqual((await fs.readdir(data)).filter(f => /\.(txt|tmp)|-even|no\.mp4/.test(f)), [], 'nothing is left behind');
+});

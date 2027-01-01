@@ -17,7 +17,7 @@ import * as voice from './lib/voice.js';
 import * as eleven from './lib/elevenlabs.js';
 import * as people from './lib/people.js';
 import * as sounds from './lib/sounds.js';
-import { validSounds } from './lib/films.js';
+import { validClip, validSounds, validWords } from './lib/films.js';
 import { PAGE_ID } from './lib/page-versions.js';
 import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
@@ -29,6 +29,7 @@ import * as firstSetup from './lib/setup.js';
 import * as ffmpegSetup from './lib/ffmpeg-setup.js';
 import * as update from './lib/update.js';
 import { spawn } from 'node:child_process';
+import { encode as encodePng, pngInfo } from './lib/png.js';
 import * as videotools from './lib/videotools.js';
 import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, thinksByLine, withThinkingLine, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
 import { usesPlaceAndPerson } from './public/picture-roles.js';
@@ -2463,6 +2464,98 @@ async function adoptRender(settings, promptId, rec) {
   }
 }
 
+// How a clip of a film is shown: a picture, filling its shape, and how it begins (lib/films.js).
+const joining = new Map(); // the films that are being made: name → { share, stop }
+const stoppedEarly = new Set();
+const clipLook = c => Object.fromEntries(['still', 'fit', 'view', 'join', 'joinFor'].filter(k => c[k] !== undefined).map(k => [k, c[k]]));
+// Whole renders, or the clips of a film, as one new video in the Library. job: says how far it is, and stops it.
+async function joinVideos(body, job) {
+  const editing = Array.isArray(body.clips);
+  const requested = editing ? body.clips : (Array.isArray(body.ids) ? body.ids : []).map(id => ({ id: String(id) }));
+  if (requested.length < (editing ? 1 : 2)) throw store.httpError(400, 'Pick at least two videos to join, or one clip to edit.');
+  if (requested.length > 60) throw store.httpError(400, 'Use up to 60 clips in one video.');
+  if (requested.some(c => !c || typeof c.id !== 'string' || !c.id || (c.file != null && typeof c.file !== 'string') || (c.start != null && (!Number.isFinite(c.start) || c.start < 0)) || (c.end != null && (!Number.isFinite(c.end) || c.end <= (c.start ?? 0))) || (c.clip !== undefined && !PAGE_ID.test(c.clip)) || (c.talks !== undefined && typeof c.talks !== 'boolean') || (editing && !validClip({ id: 'checked', render: c.id, file: c.file || 'whole', start: c.start ?? 0, end: c.end ?? null, ...(c.gain === undefined ? {} : { gain: c.gain }), ...clipLook(c) })))) throw store.httpError(400, 'Check each clip’s video, start and end.');
+  const ids = requested.map(c => c.id);
+  if (!(await videotools.hasFfmpeg())) throw store.httpError(400, 'Joining videos needs ffmpeg on this computer (see Settings → Services).');
+  const all = await store.listHistory();
+  const parts = ids.map((id, i) => {
+    for (const e of all) for (const v of e.variations) for (const r of v.renders || []) if (r.id === id || (!editing && r.id.startsWith(id))) return { e, r, file: r.files.find(f => f.kind === (requested[i].still ? 'image' : 'video') && (!requested[i].file || f.file === requested[i].file)) };
+    return null;
+  });
+  const lost = parts.findIndex(x => !x);
+  if (lost >= 0) throw store.httpError(404, `There's no render with the id ${ids[lost]}.`);
+  const still = parts.find(x => !x.file);
+  if (still && editing) throw store.httpError(400, 'One of the chosen video files is no longer available. Refresh your videos and choose it again.');
+  if (still) throw store.httpError(400, `“${(still.e.theme || 'from an image').slice(0, 40)}” (take ${still.e.variations.findIndex(v => (v.renders || []).includes(still.r)) + 1}) is a picture, not a video.`);
+  // What is heard under them (public/film-sound.js): each sound says which clip it goes with, so the clips have names here.
+  const clips = requested.map((c, i) => ({ id: c.clip ?? `clip${i}`, start: c.start, end: c.end, ...(c.gain !== undefined ? { gain: c.gain } : {}), ...clipLook(c), talks: c.still ? false : c.talks ?? Boolean(parts[i].e.line) }));
+  const heard = body.sounds ?? [], dip = body.dip !== false;
+  if (!validSounds(heard, clips) || clips.some(c => c.gain !== undefined && !(c.gain >= 0 && c.gain <= 1)) || new Set(clips.map(c => c.id)).size !== clips.length) throw store.httpError(400, 'One of the sounds of this film can’t be used. Take it out and put it in again.');
+  const have = new Map((heard.length ? await sounds.list() : []).map(s => [s.id, { file: path.join(store.SOUNDS_DIR, s.file), seconds: s.seconds, loop: Boolean(s.options?.loop) }]));
+  if (heard.some(s => !have.has(s.sound))) throw store.httpError(404, 'One of the sounds of this film was deleted. Take it out, or bring it back from Recently deleted on the Voices & sound page.');
+  // The words on it, as the page drew them (public/film-words.js).
+  const words = { shape: body.shape || undefined, titles: body.titles?.length ? body.titles : undefined, captions: body.captions || undefined };
+  if (!validWords(words, new Set(clips.map(c => c.id)))) throw store.httpError(400, 'One of the titles or subtitles of this film can’t be used. Take it out and put it in again.');
+  const id = crypto.randomUUID();
+  const file = `${id}_1.mp4`;
+  const t0 = Date.now(), since = store.timesErased();
+  const drawn = await wordPictures(body.drawn, words.titles || []);
+  try {
+    await videotools.concat(clips.map((c, i) => ({ ...c, file: path.join(store.RENDERS_DIR, parts[i].file.file) })), path.join(store.RENDERS_DIR, file), { sounds: heard, dip, soundOf: id => have.get(id), shape: words.shape, ...drawn.for, even: body.even === true, signal: job.stop.signal, share: n => { job.share = n; } });
+  } finally { await drawn.done(); }
+  const info = await videotools.probe(path.join(store.RENDERS_DIR, file));
+  if (job.stop.signal.aborted) { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw videotools.halt(); }
+  const now = new Date().toISOString();
+  const title = String(body.title || '').trim().slice(0, 120) || `Joined: ${parts.length} videos`;
+  const render = {
+    id, text: title, workflowName: 'Joined in Prompt Maker', seed: null, count: 1,
+    size: info?.width ? `${info.width}×${info.height}` : null, duration: info?.seconds ? `${Math.round(info.seconds * 10) / 10}s` : null,
+    joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null, ...(requested[i].clip ? { clip: requested[i].clip } : {}), ...(requested[i].gain !== undefined ? { gain: requested[i].gain } : {}), ...(requested[i].talks !== undefined ? { talks: requested[i].talks } : {}), ...clipLook(requested[i]) } : {}) })),
+    ...(heard.length ? { sounds: heard } : {}), ...(dip ? {} : { dip }), ...Object.fromEntries(Object.entries(words).filter(([, v]) => v)), ...(body.even === true ? { even: true } : {}),
+    files: [{ file, kind: 'video', name: `${store.slugify(title).slice(0, 40) || 'joined'}_${id.slice(0, 6)}.mp4` }],
+    createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
+  };
+  const entry = await store.addHistory({ since, modelId: 'joined', modelName: 'Joined video', modelKind: 'video', theme: title, joined: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] })
+    .catch(async err => { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw err; });
+  let folder = await libraryFolders.existing(body.folder); // the one that was open when it was asked for
+  if (folder) await libraryFolders.move([render.id], folder).catch(err => { folder = null; console.warn(`Couldn't put a joined video in its folder: ${err.message}`); });
+  return { entry, render, folder, seconds: info?.seconds || null };
+}
+// The words of a film, drawn by the page at the size of the film: drawn = { titles: { id: { left, top, png } }, captions:
+// { top, pngs, all: [{ i, at, till }] } }. As files for ffmpeg, in a folder of their own that done() clears away.
+async function wordPictures(drawn, titles) {
+  const bad = () => store.httpError(400, 'The words of this film couldn’t be drawn. Reload the page (Ctrl+R) and try again.');
+  const shown = titles.filter(t => t.text.trim()), captions = drawn?.captions?.all?.length ? drawn.captions : null;
+  if (drawn?.captions && !Array.isArray(drawn.captions.all)) throw bad();
+  if (!shown.length && !captions) return { for: {}, done() {} };
+  const near = n => Number.isInteger(n) && Math.abs(n) < 20000, dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-maker-words-')), done = () => fs.rm(dir, { recursive: true, force: true });
+  const keep = async (name, png) => {
+    const bytes = Buffer.from(typeof png === 'string' ? png : '', 'base64'), info = pngInfo(bytes);
+    if (!info || info.width * info.height > 5e7) throw bad();
+    await fs.writeFile(path.join(dir, name), bytes);
+    return { file: path.join(dir, name), ...info };
+  };
+  try {
+    const out = { titles: [] };
+    for (const [i, t] of shown.entries()) {
+      const d = drawn?.titles?.[t.id];
+      if (d === null) continue; // (its moment was cut out of the film)
+      if (!d || !near(d.left) || !near(d.top)) throw bad();
+      out.titles.push({ ...t, left: d.left, top: d.top, file: (await keep(`title${i}.png`, d.png)).file });
+    }
+    if (captions) {
+      const { all, pngs, top } = captions;
+      if (!Array.isArray(pngs) || !Array.isArray(all) || !pngs.length || pngs.length > 5000 || !near(top) || all.length > 20000 || all.some((c, i) => !c || !Number.isInteger(c.i) || !pngs[c.i] || !Number.isFinite(c.at) || !Number.isFinite(c.till) || c.at < (all[i - 1]?.till ?? 0) - 1e-6 || c.till <= c.at || c.till > 1e6)) throw bad();
+      const strips = [];
+      for (const [i, png] of pngs.entries()) strips.push(await keep(`said${i}.png`, png));
+      const { width, height } = strips[0], blank = path.join(dir, 'blank.png');
+      if (strips.some(s => s.width !== width || s.height !== height)) throw bad();
+      await fs.writeFile(blank, await encodePng({ width, height, data: new Uint8Array(width * height * 4) }));
+      out.captions = { y: top, blank, all: all.map(c => ({ at: c.at, till: c.till, file: strips[c.i].file })) };
+    }
+    return { for: out, done };
+  } catch (err) { await done(); throw err; }
+}
 // The pieces of a long video, saved one by one in ComfyUI (wf.splitPieces), downloaded and joined into one video in the
 // renders folder, with the motion video's sound if the workflow had it. Returns the file's name. ComfyUI's copies of
 // the pieces go (with Clean up ComfyUI's output folder on) only once the video is safely joined.
@@ -3232,52 +3325,19 @@ async function route(req, res) {
     const settings = await store.getSettings();
     return sendJson(res, 200, { detected: await comfy.detectOutputDir(settings.comfyUrl).catch(() => null), configured: settings.comfyOutputDir });
   }
+  // How far the film is that is being made, and stopping it. (Its page gave it that name.)
+  if ((match = p.match(/^\/api\/renders\/join\/([\w-]{1,80})$/)) && (m === 'GET' || m === 'DELETE')) {
+    const job = joining.get(match[1]);
+    if (m === 'DELETE') { if (job) job.stop.abort(); else { stoppedEarly.add(match[1]); if (stoppedEarly.size > 100) stoppedEarly.delete(stoppedEarly.values().next().value); } }
+    return sendJson(res, 200, { share: job?.share ?? null });
+  }
   // Join whole renders or an editor sequence with per-file start/end times into a new History entry.
   if (p === '/api/renders/join' && m === 'POST') {
-    const body = await readBody(req);
-    const editing = Array.isArray(body.clips);
-    const requested = editing ? body.clips : (Array.isArray(body.ids) ? body.ids : []).map(id => ({ id: String(id) }));
-    if (requested.length < (editing ? 1 : 2)) throw store.httpError(400, 'Pick at least two videos to join, or one clip to edit.');
-    if (requested.length > 60) throw store.httpError(400, 'Use up to 60 clips in one video.');
-    if (requested.some(c => !c || typeof c.id !== 'string' || !c.id || (c.file != null && typeof c.file !== 'string') || (c.start != null && (!Number.isFinite(c.start) || c.start < 0)) || (c.end != null && (!Number.isFinite(c.end) || c.end <= (c.start ?? 0))) || (c.clip !== undefined && !PAGE_ID.test(c.clip)) || (c.talks !== undefined && typeof c.talks !== 'boolean'))) throw store.httpError(400, 'Check each clip’s video, start and end.');
-    const ids = requested.map(c => c.id);
-    if (!(await videotools.hasFfmpeg())) throw store.httpError(400, 'Joining videos needs ffmpeg on this computer (see Settings → Services).');
-    const all = await store.listHistory();
-    const parts = ids.map((id, i) => {
-      for (const e of all) for (const v of e.variations) for (const r of v.renders || []) if (r.id === id || (!editing && r.id.startsWith(id))) return { e, r, file: r.files.find(f => f.kind === 'video' && (!requested[i].file || f.file === requested[i].file)) };
-      return null;
-    });
-    const lost = parts.findIndex(x => !x);
-    if (lost >= 0) throw store.httpError(404, `There's no render with the id ${ids[lost]}.`);
-    const still = parts.find(x => !x.file);
-    if (still && editing) throw store.httpError(400, 'One of the chosen video files is no longer available. Refresh your videos and choose it again.');
-    if (still) throw store.httpError(400, `“${(still.e.theme || 'from an image').slice(0, 40)}” (take ${still.e.variations.findIndex(v => (v.renders || []).includes(still.r)) + 1}) is a picture, not a video.`);
-    // What is heard under them (public/film-sound.js): each sound says which clip it goes with, so the clips have names here.
-    const clips = requested.map((c, i) => ({ id: c.clip ?? `clip${i}`, start: c.start, end: c.end, ...(c.gain !== undefined ? { gain: c.gain } : {}), talks: c.talks ?? Boolean(parts[i].e.line) }));
-    const heard = body.sounds ?? [], dip = body.dip !== false;
-    if (!validSounds(heard, clips) || clips.some(c => c.gain !== undefined && !(c.gain >= 0 && c.gain <= 1)) || new Set(clips.map(c => c.id)).size !== clips.length) throw store.httpError(400, 'One of the sounds of this film can’t be used. Take it out and put it in again.');
-    const have = new Map((heard.length ? await sounds.list() : []).map(s => [s.id, { file: path.join(store.SOUNDS_DIR, s.file), seconds: s.seconds, loop: Boolean(s.options?.loop) }]));
-    if (heard.some(s => !have.has(s.sound))) throw store.httpError(404, 'One of the sounds of this film was deleted. Take it out, or bring it back from Recently deleted on the Voices & sound page.');
-    const id = crypto.randomUUID();
-    const file = `${id}_1.mp4`;
-    const t0 = Date.now(), since = store.timesErased();
-    await videotools.concat(clips.map((c, i) => ({ ...c, file: path.join(store.RENDERS_DIR, parts[i].file.file) })), path.join(store.RENDERS_DIR, file), { sounds: heard, dip, soundOf: id => have.get(id) });
-    const info = await videotools.probe(path.join(store.RENDERS_DIR, file));
-    const now = new Date().toISOString();
-    const title = String(body.title || '').trim().slice(0, 120) || `Joined: ${parts.length} videos`;
-    const render = {
-      id, text: title, workflowName: 'Joined in Prompt Maker', seed: null, count: 1,
-      size: info?.width ? `${info.width}×${info.height}` : null, duration: info?.seconds ? `${Math.round(info.seconds * 10) / 10}s` : null,
-      joined: parts.map((x, i) => ({ entryId: x.e.id, renderId: x.r.id, file: x.file.file, ...(editing ? { start: requested[i].start ?? 0, end: requested[i].end ?? null, ...(requested[i].clip ? { clip: requested[i].clip } : {}), ...(requested[i].gain !== undefined ? { gain: requested[i].gain } : {}), ...(requested[i].talks !== undefined ? { talks: requested[i].talks } : {}) } : {}) })),
-      ...(heard.length ? { sounds: heard } : {}), ...(dip ? {} : { dip }),
-      files: [{ file, kind: 'video', name: `${store.slugify(title).slice(0, 40) || 'joined'}_${id.slice(0, 6)}.mp4` }],
-      createdAt: now, secs: Math.round((Date.now() - t0) / 100) / 10,
-    };
-    const entry = await store.addHistory({ since, modelId: 'joined', modelName: 'Joined video', modelKind: 'video', theme: title, joined: true, variations: [{ versions: [{ text: title, instruction: null, createdAt: now }], renders: [render] }] })
-      .catch(async err => { await store.removeFile(path.join(store.RENDERS_DIR, file)); throw err; });
-    let folder = await libraryFolders.existing(body.folder); // the one that was open when it was asked for
-    if (folder) await libraryFolders.move([render.id], folder).catch(err => { folder = null; console.warn(`Couldn't put a joined video in its folder: ${err.message}`); });
-    return sendJson(res, 200, { entry, render, folder, seconds: info?.seconds || null });
+    const body = await readBody(req, 300 * 1024 * 1024); // (the words of a long film are hundreds of pictures)
+    const job = { share: 0, stop: new AbortController() }, called = PAGE_ID.test(body.job) && !joining.has(body.job) ? body.job : crypto.randomUUID();
+    if (stoppedEarly.delete(called)) job.stop.abort(); // (Stop was faster than the film)
+    joining.set(called, job);
+    try { return sendJson(res, 200, await joinVideos(body, job)); } finally { joining.delete(called); }
   }
 
   // 🎙 Voices

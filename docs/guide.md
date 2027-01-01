@@ -590,34 +590,51 @@ You can leave the page while something is being made. **■ Stop** makes no more
 
 ### The Video editor
 
-<img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film in the middle, what you can change on the right, and under them the timeline with clips, voices, effects and music" width="900">
+<img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film with a title and a subtitle in the middle, what you can change on the right, and under them the timeline with clips, titles, voices, effects and music" width="900">
 
-Put your videos in order, keep the best moments, and add voices, sound effects and music. What you hear while you work is what the finished video sounds like. Your originals are never changed.
+Put your videos and pictures in order, keep the best moments, let them flow into each other, and add titles, subtitles, voices, sound effects and music. What you see and hear while you work is what the finished video looks and sounds like. Your originals are never changed.
 
 **Make a film**
 
-1. **Choose your videos.** Press **＋** on a video at the left, or drag it to where you want it. Point at one to see it move. The same video can go in more than once.
+1. **Choose your videos.** Press **＋** on a video at the left, or drag it to where you want it. Point at one to see it move. The same video can go in more than once. **Pictures** above the list shows your pictures instead: one goes in for four seconds, and **Shown for** at the right, or dragging its end, makes that longer or shorter (**All pictures this long** does it for every one, for a slide show). You can also pick pictures and videos with **Select** in the Library and press **🎬 Make a film of these**.
 2. **Put them in order.** Drag a clip and let go at the green **Drop as clip…** line.
 3. **Keep the best part.** Drag the ends of a clip. Or click it and use **Keep this part** at the right: move the sliders, type the seconds, or stop at a picture and press **At this picture** beside From or To. **✂ Split** (or **S**) cuts a clip in two where you are.
-4. **Add sound.** See below.
-5. **Name your film and press Export video.** The new video goes in your Library. **Watch video**, **Download** and **📁 Save to…** are right there; the film stays, to change and export again.
+4. **Choose how a clip begins.** Click it, and beside **Starts with** pick **a cut**, **a blend** (the clip before it melts into it) or **black** (the film goes dark for a moment). **Do this between all clips** saves you the clicking, and a clip you add later begins the same way. A blend shows both clips at once, so the film gets that much shorter.
+5. **Add words and sound.** See below.
+6. **Name your film and press Export video.** A bar shows how far it is, and **Stop** ends it. The new video goes in your Library. **Watch video**, **Download** and **📁 Save to…** are right there; the film stays, to change and export again.
+
+**Titles and subtitles**
+
+- **Aa Add title** puts words on the picture where you are: a **big title**, a **name or place** on a dark box, or **small and quiet** words. Drag them on the picture to their place; they catch the middle. Under the film you drag them to another moment, or drag their ends. A title stays with its picture when you reorder or trim your clips.
+- **💬 Subtitles** makes them from the lines you had spoken on [Voices & sound](#voices) or in a speaking clip. Prompt Maker knows the words, but not when each one is said, so the times are a good guess: play the film, click a line, and correct its words, **From** and **To**. **＋ A line here** adds one yourself, for a clip of which the app doesn't know the words.
+- Pick how they look: **white, with an edge**, **on a dark box**, or **large, for social media**, and whether they are at the top, in the middle or at the bottom. **⬇ As a file (.srt)** is for YouTube and others that show subtitles themselves; untick **Show them in the video** if you only want that file.
+
+**The shape of your film**
+
+- **▭ Shape** makes it **Wide** (YouTube), **Tall** (Reels, TikTok, Shorts), **Square** or **Portrait**, in Full HD. Without a choice it has the shape of its first clip.
+- A clip in another shape is **cropped to fill** the film when you picked one. Prompt Maker keeps what the eye goes to in view, which is a guess: look at each clip once and drag its picture to choose yourself. **All of it** shows the whole clip, with black beside it.
+- **⧉ Make a copy for another shape** keeps this film and opens a second one beside it, for the same story on another channel. It is called after the shape you give it.
+- **Export it as loud as other videos on the web** is on. It brings the sound of the finished video to the level YouTube, TikTok and Instagram use, so it is not too soft or turned down there.
+
+**Before you export**, a **⚠** under the timeline says what to look at: a title without words, past the edge, over the subtitles or under a phone's buttons, a voice that is cut off, two voices at once, or a voice without subtitles. Click it, and each point takes you there. Nothing stops you from exporting anyway.
 
 **Sound under your film**
 
 - **＋ Add sound** shows what you made on **[Voices & sound](#voices)**. Listen, pick the take, press **＋ Add**. It goes in where your film is; the first music starts at the beginning. **Use in film** beside a sound on that page does the same.
 - **＋ Your own file** adds a song or a recording from your computer (MP3, WAV, M4A, OGG, FLAC, or the sound of a video, up to 300 MB and two hours). You can also drop it on the timeline. If it lands in the wrong row, click it and say what it is: **a voice**, **an effect** or **music**.
-- **Move it** by dragging. It jumps to where a clip starts or ends, to the moment on screen and to other sounds. Drag its ends to use only a part. A voice or an effect **stays with its picture** when you reorder or trim your clips; music stays where it is in the film.
+- **Move it** by dragging. It jumps to where a clip starts or ends, to the moment on screen and to other sounds. Drag its ends to use only a part. A voice or an effect **stays with its picture** when you reorder or trim your clips; music stays where it is in the film. For somebody who tells the story over all your clips, click the voice and set **Stays with** to **the film**.
 - **Music fills the film.** It starts again when it is too short, and fades out at the end. **Music gets quieter while somebody speaks** makes room for your voices, and for clips in which somebody talks (tick **Somebody speaks in this clip** if it doesn't know).
-- Click a sound to change its **loudness**, its **fades**, when it **starts**, or to try **another take** in its place. **▶ Hear it in your film** starts just before it. Click a clip to turn down **its own sound**.
+- Click a sound to change its **loudness**, its **fades**, when it **starts**, or to try **another take** in its place. **Replace…** puts another sound there, as loud and with the same fades; that is how you change one line of a film. **▶ Hear it in your film** starts just before it. Click a clip to turn down **its own sound**.
 
 **Good to know**
 
-- **Everything is kept while you work**, also after a reload: the clips, the sounds, the name and **Undo**. Pick a film at the top, or **＋ New film** for another beside it. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)).
-- **To change a film you already made,** open it in the Library and choose **✂ Edit this film**. Its clips and sounds come back as they were, and exporting makes a new video beside the first.
+- **Everything is kept while you work**, also after a reload: the clips, the words, the sounds, the name and **Undo**. Pick a film at the top, or **＋ New film** for another beside it. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)).
+- **To change a film you already made,** open it in the Library and choose **✂ Edit this film**. Its clips, words and sounds come back as they were, and exporting makes a new video beside the first.
 - **Keys:** `Space` plays and pauses. `←` and `→` go one picture back or on, with `Shift` one second. `S` splits, `Delete` takes out what you picked, `Ctrl+Z` undoes. With `Tab` you walk through the clips and sounds: `Enter` picks one, `Enter` again goes to its settings and `Esc` comes back; the arrow keys move it.
 - **⟲ Repeat** plays the picked clip or sound over and over. **Fit** shows the whole film; `Ctrl` and the mouse wheel zoom.
 - If a video or a sound in a film was deleted, it says so. **Take it out** under the timeline removes it, or bring it back from **Recently deleted**.
-- The film has the shape of its first clip; a clip in another shape gets black bars. Up to 60 clips and 60 sounds. Exporting needs ffmpeg (**Settings → Services**).
+- The film carries nothing hidden: no prompt, no settings, no place where a phone was.
+- Up to 60 clips, 60 sounds and 40 titles. Exporting needs ffmpeg (**Settings → Services**).
 
 ### People
 

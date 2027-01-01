@@ -3,27 +3,31 @@
 import { FPS, LONGEST_FADE, LOUDEST, MOST_SOUNDS, SHORTEST, STARTS_AT, anchor, layOut, round, splitClip, withoutClip } from './film-sound.js';
 import { filmPicker } from './film-picker.js';
 import { filmPlayer } from './film-player.js';
+import { filmPanels, sizeName } from './film-panels.js';
+import { drawnFor, filmStage } from './film-stage.js';
 import { NAMES, clock, filmTimeline } from './film-timeline.js';
+import { filmSize, titlesOf, tidied } from './film-words.js';
 import { earlierVersions, freshPageId, pageKeeper } from './page-keeper.js';
 
-const MOST_FILMS = 100, MOST_CLIPS = 60;
+const MOST_FILMS = 100, MOST_CLIPS = 60, STILL_FOR = 4, STILL_MOST = 600, SHELF = 60; // (a picture: how many seconds at first, and at most; and how many you see at once to choose from)
 // makeSound(kind): opens the page where sounds are made.
 // create(): the page where videos are made.
 export function createVideoEditor({ api, items, esc, save, watch, library, toast, makeSound, create }) {
   const $ = id => document.getElementById(id);
   const root = $('view-video-editor');
-  // A film is { id, title, clips, sounds, dip } (see film-sound.js) and never changed as it is: every edit makes a new one,
+  // A film is { id, title, clips, sounds, dip, shape, titles, captions, even } (see film-sound.js and film-words.js) and never changed as it is: every edit makes a new one,
   // so Undo and the server can keep the one before.
   const EMPTY = { title: '', clips: [] };
   let pages = null, current = 0, revision = '', dirty = false, saving = false, oldServer = false;
   const undo = [], redo = [];
   let merging = '', edited = 0; // what is being typed or slid (that is one step for Undo), and when the last edit was
   let videos = new Map(), known = false; // render/file → { entry, render, file }, once the Library has been read
-  const lengths = new Map(), shapes = new Map(); // render/file → seconds, and how wide it is for its height
+  const lengths = new Map(), sizes = new Map(); // render/file → seconds, and [width, height]
   let mine = new Map(), heard = null; // sound id → what was made on Voices & sound; heard: it has been read (false: it couldn't be)
   let soundtrack = true; // false: the running app is older than this page and knows no sounds in a film
-  let available = [], busy = false, playing = false, result = null;
-  let selected = null, picked = null; // the clip, or the sound, that is picked: one of the two
+  let available = [], pictures = [], shelf = 'video', onShelf = SHELF, busy = false, playing = false, result = null;
+  let selected = null, picked = null; // the clip, or the sound or title, that is picked: one of the two
+  let panel = ''; // what is beside the picture instead: 'captions', 'shape' or 'checks'
   let loading = 0, asked = 0;
   let sliding = false; // a slider is being moved
   let typing = ''; // the number that is being typed: it isn't written over
@@ -34,12 +38,13 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   const elsewhere = () => root.inert || !root.classList.contains('active') || document.querySelector('dialog[open], #lightbox:not([hidden])'); // (keys are for something else)
   const clips = () => film().clips;
   const ref = c => `${c.render}/${c.file}`;
-  const clipOf = it => ({ id: freshPageId(), render: it.render.id, file: it.file.file, start: 0, end: null });
+  const clipOf = it => ({ id: freshPageId(), render: it.render.id, file: it.file.file, start: 0, ...(it.file.kind === 'image' ? { end: STILL_FOR, still: true } : { end: null }) });
   const found = c => videos.get(ref(c));
-  const length = c => lengths.get(ref(c));
+  const length = c => (c.still ? STILL_MOST : lengths.get(ref(c)));
+  const ratioOf = c => { const s = sizes.get(ref(c)); return s && s[0] / s[1]; };
   const seconds = c => Math.max(0, (c.end ?? length(c) ?? 0) - c.start);
-  const title = it => it.entry.theme || it.file.name || 'Untitled video';
-  const called = c => (found(c) ? title(found(c)) : known ? 'This video was deleted' : '…');
+  const title = it => it.entry.theme || it.file.name || (it.file.kind === 'image' ? 'Untitled picture' : 'Untitled video');
+  const called = c => (found(c) ? title(found(c)) : known ? `This ${c.still ? 'picture' : 'video'} was deleted` : '…');
 
   // ---------- opening and saving ----------
   const keeper = pageKeeper({
@@ -103,7 +108,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   }
 
   // ---------- one film ----------
-  const blank = p => !p.clips.length && !p.title && !p.sounds?.length;
+  const blank = p => !p.clips.length && !p.title && !p.sounds?.length && !p.titles?.length;
   // Undo goes on where it was on this film.
   function resume() {
     const take = had => { undo.splice(0, undo.length, ...had.undo); redo.splice(0, redo.length, ...had.redo); };
@@ -129,7 +134,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     say('');
     resume();
     player.forget();
-    picked = null;
+    picked = null; panel = '';
     selected = (clips().find(c => c.id === selected) || clips()[0])?.id ?? null;
     filmBar(); renderLibrary(); refresh();
     player.seek(0);
@@ -157,7 +162,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (undo.length > 200) undo.shift();
     merging = step;
     redo.length = 0;
-    pages[current] = { ...film(), ...change };
+    // (A film that only begins now is as loud as the web wants; one from before stays as loud as it was.)
+    pages[current] = tidied({ ...film(), ...(!clips().length && film().even === undefined && !('even' in change) ? { even: true } : {}), ...change });
     changedSince();
     keeper.noteSteps(film(), undo, redo);
     filmBar();
@@ -173,7 +179,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     changedSince();
     keeper.noteSteps(film(), undo, redo);
     $('veTitle').value = film().title;
-    if (!chosen() && !chosenSound()) { picked = null; selected = clips()[0]?.id ?? null; }
+    if (!chosen() && !chosenSound() && !chosenTitle()) { picked = null; selected = clips()[0]?.id ?? null; }
     say('');
     filmBar(); renderLibrary(); refresh();
     keep();
@@ -194,7 +200,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (pages.length >= MOST_FILMS) return toast('You can keep 100 films. Delete one to make room.', true);
       pages = [...pages, made];
       switchFilm(pages.length - 1);
-    } else { edit(made); showFilm(); }
+    } else { edit({ ...Object.fromEntries(['sounds', 'dip', 'shape', 'titles', 'captions', 'even'].map(k => [k, undefined])), ...made }); showFilm(); }
     return true;
   }
   $('veFilm').addEventListener('change', () => switchFilm(Number($('veFilm').value)));
@@ -221,6 +227,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     pen.fillStyle = '#151b19';
     pen.fillRect(0, 0, 192, 108);
     await Promise.all(some.map(async (c, i) => {
+      const put = (pic, w0, h0) => { const w = 192 / side, h = 108 / rows, k = Math.min(w / w0, h / h0), dw = w0 * k, dh = h0 * k; pen.drawImage(pic, (i % side) * w + (w - dw) / 2, Math.floor(i / side) * h + (h - dh) / 2, dw, dh); };
+      if (c.still) { const pic = Object.assign(new Image(), { src: source(found(c)) }); try { await pic.decode(); put(pic, pic.naturalWidth, pic.naturalHeight); } catch { /* it stays dark */ } return; }
       const video = document.createElement('video');
       video.muted = true;
       video.preload = 'auto';
@@ -229,8 +237,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       video.src = source(found(c));
       try {
         await drawn;
-        const w = 192 / side, h = 108 / rows, k = Math.min(w / video.videoWidth, h / video.videoHeight), dw = video.videoWidth * k, dh = video.videoHeight * k;
-        pen.drawImage(video, (i % side) * w + (w - dw) / 2, Math.floor(i / side) * h + (h - dh) / 2, dw, dh);
+        put(video, video.videoWidth, video.videoHeight);
       } catch { /* it stays dark */ } finally { video.removeAttribute('src'); video.load(); }
     }));
   }
@@ -239,7 +246,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     say: made => `${made.title || 'No name yet'} · ${made.clips.length} clip${made.clips.length === 1 ? '' : 's'}${made.sounds?.length ? ` · ${made.sounds.length} sound${made.sounds.length === 1 ? '' : 's'}` : ''}`,
     back(made, deleted) {
       if (busy) throw new Error('Your film is being saved. Try again in a moment.');
-      if (!deleted) { edit({ title: made.title, clips: made.clips, sounds: made.sounds, dip: made.dip }); $('veTitle').value = film().title; picked = null; selected = clips()[0]?.id ?? null; renderLibrary(); return refresh(); }
+      if (!deleted) { edit({ title: made.title, clips: made.clips, sounds: made.sounds, dip: made.dip, shape: made.shape, titles: made.titles, captions: made.captions, even: made.even }); $('veTitle').value = film().title; picked = null; selected = clips()[0]?.id ?? null; renderLibrary(); return refresh(); }
       if (pages.length >= MOST_FILMS) throw new Error('Delete a film first to make room for this one.');
       pages = [...pages, made];
       switchFilm(pages.length - 1);
@@ -250,24 +257,82 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   let planned = null;
   const soundOf = id => mine.get(id);
   const layout = film => layOut(film, { lengthOf: length, soundOf: id => { const s = soundOf(id); return s && { seconds: s.seconds, loop: Boolean(s.options?.loop) }; }, talksIn: c => Boolean(found(c)?.entry.line) });
-  const plan = () => (planned ||= layout(film()));
-  const from = { videoOf: id => { const c = clips().find(c => c.id === id), it = c && found(c); return it ? source(it) : ''; }, soundUrl: id => { const s = soundOf(id); return s ? soundFile(s) : ''; } };
-  const ready = () => clips().length > 0 && clips().every(c => found(c) && Number.isFinite(length(c)) && seconds(c) >= 0.0999) && (film().sounds || []).every(s => soundOf(s.sound));
+  const plan = () => { if (!planned) { planned = layout(film()); planned.titles = titlesOf(film(), planned); } return planned; };
+  // How many pixels the film has: its words are drawn for that.
+  const size = () => { const c = clips()[0], [width, height] = (c && sizes.get(ref(c))) || [1920, 1080]; return filmSize(film().shape, { width, height, still: c?.still }); };
+  // What a sound or a clip says, word for word, when the app made it.
+  function saidIn(id) {
+    const s = soundIn(id), its = s && soundOf(s.sound), c = !s && clips().find(c => c.id === id), line = c && found(c)?.entry.line;
+    if (its?.kind === 'speech' && its.text) return { text: its.text, seconds: its.seconds };
+    return line?.text ? { text: line.text, seconds: line.seconds > 0 ? line.seconds : length(c) || 0 } : null;
+  }
+  const from = { videoOf: id => { const c = clips().find(c => c.id === id), it = c && found(c); return it ? source(it) : ''; }, soundUrl: id => { const s = soundOf(id); return s ? soundFile(s) : ''; }, lookOf: id => clips().find(c => c.id === id) || {} };
+  const begins = p => p.at + (p.mix || p.black / 2); // where a clip is there in full: after it came over the one before it
+  const ready = () => clips().length > 0 && clips().every(c => found(c) && (!c.still || sizes.has(ref(c))) && Number.isFinite(length(c)) && seconds(c) >= 0.0999) && (film().sounds || []).every(s => soundOf(s.sound));
+  // Small pictures of a clip, to see what it is about: three moments of a video, or the picture itself.
+  async function glimpses(c) {
+    const it = found(c), out = [];
+    if (!it) return out;
+    let pen = null;
+    const keep = el => {
+      const size = [el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight], k = 96 / Math.max(...size), [w, h] = size.map(n => Math.max(4, Math.round(n * k)));
+      pen ||= Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+      pen.drawImage(el, 0, 0, w, h); out.push(pen.getImageData(0, 0, w, h));
+    };
+    const video = c.still ? null : Object.assign(document.createElement('video'), { muted: true, preload: 'auto' });
+    const until = name => new Promise((done, no) => { video.addEventListener(name, done, { once: true }); video.addEventListener('error', no, { once: true }); setTimeout(no, 5000); });
+    try {
+      if (!video) { const pic = Object.assign(new Image(), { src: source(it) }); await pic.decode(); keep(pic); return out; }
+      const there = until('loadeddata');
+      video.src = source(it);
+      await there;
+      for (const share of [0.1, 0.5, 0.9]) { const seen = until('seeked'); video.currentTime = c.start + (seconds(c) || Math.max(0, video.duration - c.start) || 0) * share; await seen; keep(video); }
+    } catch { /* (then it stays in the middle, or goes by what was seen) */ }
+    finally { if (video) { video.removeAttribute('src'); video.load(); } }
+    return out;
+  }
   const chosen = () => clips().find(c => c.id === selected);
   const chosenSound = () => (film().sounds || []).find(s => s.id === picked);
+  const chosenTitle = () => (film().titles || []).find(t => t.id === picked);
+
+  // ---------- what lies over the picture, and the panels beside it ----------
+  const done = () => { merging = ''; };
+  const panels = filmPanels({
+    $, film, plan, edit, refresh, say, toast, size, saidIn, ratioOf, glimpses, undone: () => redo.length > 0, reveal: id => line.reveal(id), busy: () => busy || !pages,
+    here: () => player.time, seek: t => { trouble(''); player.seek(t); }, pick: pickSound, open: show,
+    nameOf: id => { const s = soundIn(id), c = clips().find(c => c.id === id); return s ? soundOf(s.sound)?.title || 'a sound' : c ? called(c) : ''; },
+    copy() { const { id, ...same } = film(); if (addFilm({ ...same, title: `${same.title.trim() || 'My film'} (copy)`.slice(0, 120) })) { show('shape'); toast('This is the copy. Choose its shape.'); } }, // eslint-disable-line no-unused-vars
+  });
+  const stage = filmStage({
+    frame: $('veFrame'), layer: $('veWords'),
+    get() {
+      const c = !playing && !picked && chosen(), p = c && plan().clips.find(x => x.id === c.id), on = p && player.time >= p.at - 0.05 && player.time <= p.at + p.seconds + 0.05;
+      return { titles: plan().titles, captions: panels.captions(), style: panels.captionStyle(), place: panels.captionPlace(), size: size(), picked, busy, playing, framing: on && !busy && c.fit === 'fill' && panels.other(c) ? { view: c.view || [0.5, 0.5], wide: ratioOf(c) / panels.ratio() } : null };
+    },
+    on: { pick: pickSound, move: (id, to, step) => panels.editTitle(id, to, step), remove: id => panels.removeTitle(id), view: panels.view, done, play: () => { if (plan().total) player.toggle(); } },
+  });
+  // (The same one again closes it.)
+  function show(what) { panel = panel === what && what !== 'checks' ? '' : what; side(); if (panel) root.querySelector('.ve-side').scrollTop = 0; }
+  $('veSubs').addEventListener('click', () => { show('captions'); if (panel) panels.firstTime(); });
+  $('veResultChecks').addEventListener('click', () => show('checks'));
+  $('veShape').addEventListener('click', () => show('shape'));
+  $('veChecks').addEventListener('click', () => show('checks'));
 
   const player = filmPlayer({
-    screens: [...$('veScreen').querySelectorAll('video')],
+    screens: [...$('veScreen').querySelectorAll('video')], veil: $('veVeil'),
     onTime(t) {
       const { total } = plan();
       $('veClock').textContent = `${clock(t)} / ${clock(total)}`;
       $('veScrub').value = t;
       if (!playing) $('veScrub').setAttribute('aria-valuetext', `${t.toFixed(1)} of ${total.toFixed(1)} seconds`);
       line.place(playing || document.activeElement === $('veScrub'));
+      stage.draw(t);
+      if (panel === 'captions') panels.follow(t);
     },
-    onClip(id) { const c = clips().find(c => c.id === id); trouble(c && known && !found(c) ? 'This video was deleted. Remove the clip, or put another in its place.' : ''); },
+    onClip(id) { const c = clips().find(c => c.id === id); trouble(c && known && !found(c) ? `This ${c.still ? 'picture' : 'video'} was deleted. Remove the clip, or put another in its place.` : ''); },
     onState(now) {
       playing = Boolean(now);
+      $('veWords').classList.toggle('playing', playing);
       $('vePlay').textContent = playing ? '❚❚' : '▶';
       $('vePlay').classList.toggle('loading', now === 'loading');
       $('vePlay').setAttribute('aria-label', playing ? 'Pause' : 'Play your film');
@@ -282,10 +347,11 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     get: () => ({ film: film(), plan: plan(), selected: picked ? null : selected, picked, busy, time: player.time }),
     on: {
       say, pick: pickSound, grab: stop,
-      settings() { (picked ? $('veHear') : $('veStart')).focus(); }, // (Esc goes back, see below)
+      settings() { (chosenTitle() ? $('veWordsText') : picked ? $('veHear') : chosen()?.still ? $('veStill') : $('veStart')).focus(); }, // (Esc goes back, see below)
       seek: t => { trouble(''); player.seek(t); },
-      select(id, t) { select(id); const c = plan().clips.find(c => c.id === id); player.seek(t ?? c.at); },
-      move(id, at, step) { const s = soundIn(id); if (s) editSound(id, anchor(plan(), s.kind, at), step); },
+      select(id, t) { select(id); const c = plan().clips.find(c => c.id === id); player.seek(t ?? begins(c)); },
+      trimTitle: panels.trimTitle,
+      move(id, at, step) { const s = soundIn(id); if (!s) return panels.moveTitle(id, at, step); editSound(id, anchored(s, at), step); },
       trim(id, { at, ...change }, step) { // (one end of a sound)
         const s = soundIn(id), its = soundOf(s.sound), left = its.seconds - (change.from ?? s.from), repeats = s.kind === 'music' || its.options?.loop, now = plan().sounds.find(x => x.id === id), start = at ?? now.at;
         if (change.from !== undefined) change.from = round(Math.max(0, change.from));
@@ -294,21 +360,32 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
           if (s.kind === 'music' && start + change.long >= plan().total - 0.02 || !repeats && change.long >= left - 0.02) change.long = null;
           else change.long = round(change.long);
         }
-        editSound(id, { ...change, ...(at === undefined ? {} : anchor(plan(), s.kind, at)) }, step);
+        editSound(id, { ...change, ...(at === undefined ? {} : anchored(s, at)) }, step);
       },
-      trimClip: trim, removeSound, removeClip, moveClip: move, insert: (k, at) => { const it = available.find(it => key(it) === k); if (it) add(it, at); },
+      trimClip: trim, removeSound: removePicked, removeClip, moveClip: move, insert: (k, at) => { const it = onTheShelf().find(it => key(it) === k); if (it) add(it, at); },
       files: (files, t, kind) => upload(files, kind, t),
-      done() { merging = ''; line.draw(); const c = chosen(); if (c && peeked) player.seek(peeked === 'end' ? plan().clips.find(x => x.id === c.id).at + seconds(c) - 0.02 : plan().clips.find(x => x.id === c.id).at); peeked = ''; },
+      done() { merging = ''; line.draw(); const c = chosen(); if (c && peeked) player.seek(peeked === 'end' ? plan().clips.find(x => x.id === c.id).at + seconds(c) - 0.02 : begins(plan().clips.find(x => x.id === c.id))); peeked = ''; },
     },
   });
   function say(text) { if ($('veOrderStatus').textContent !== text) $('veOrderStatus').textContent = text; }
 
   // Everything that follows from the film. quiet: a drag is going on, and shows its own picture.
-  let peeked = '';
+  let peeked = '', looking = 0;
+  // The picture takes the room that is left under what is above it (a notice, the film that is ready) and over the timeline.
+  const frameBox = root.querySelector('.ve-layout');
+  function room() {
+    const above = Math.round(frameBox.getBoundingClientRect().top + scrollY + 18);
+    if (above > 18 && root.classList.contains('active')) frameBox.style.setProperty('--ve-above', `${above}px`);
+  }
+  new ResizeObserver(room).observe(root.querySelector('.ve-top'));
+  addEventListener('resize', room);
   function refresh({ focus, quiet } = {}) {
     planned = null;
-    const p = plan(), n = clips().length, sounds = film().sounds || [], gone = sounds.filter(s => heard && !soundOf(s.sound)).length;
-    if (picked && !chosenSound()) picked = null;
+    panels.forget();
+    const p = plan(), n = clips().length, [wide, high] = size(), sounds = film().sounds || [], gone = sounds.filter(s => heard && !soundOf(s.sound)).length;
+    if (picked && !chosenSound() && !chosenTitle()) picked = null;
+    $('veFrame').style.setProperty('--ratio', wide / high);
+    $('veFrame').hidden = !n;
     if (selected && !chosen()) selected = null;
     $('veScrub').max = p.total;
     $('veEmpty').hidden = n > 0;
@@ -317,12 +394,15 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     const why = missing(), away = lost().length + gone;
     $('veTakeOut').hidden = !away || busy;
     $('veTakeOut').textContent = away === 1 ? 'Take it out' : 'Take them out';
-    $('veSummary').textContent = why || (n ? `${n} clip${n === 1 ? '' : 's'}${sounds.length ? ` · ${sounds.length} sound${sounds.length === 1 ? '' : 's'}` : ''} · ${clock(p.total)}${gone ? ` · ${gone === 1 ? 'One sound was' : `${gone} sounds were`} deleted: take ${gone === 1 ? 'it' : 'them'} out, or bring ${gone === 1 ? 'it' : 'them'} back from Recently deleted on Voices & sound.` : ''}${notes(p)}` : '');
+    $('veSummary').textContent = why || (n ? `${n} clip${n === 1 ? '' : 's'}${sounds.length ? ` · ${sounds.length} sound${sounds.length === 1 ? '' : 's'}` : ''} · ${clock(p.total)}${gone ? ` · ${gone === 1 ? 'One sound was' : `${gone} sounds were`} deleted: take ${gone === 1 ? 'it' : 'them'} out, or bring ${gone === 1 ? 'it' : 'them'} back from Recently deleted on Voices & sound.` : ''}${notes()}` : '');
     $('veSave').title = why || 'Make one video of your film. It goes in your Library';
     $('veSave').disabled = busy || !ready();
     $('vePlay').disabled = !p.total;
     $('veSplit').disabled = busy || !n;
     $('veAddSound').disabled = busy || !pages;
+    for (const id of ['veAddTitle', 'veSubs', 'veShape']) $(id).disabled = busy || !n || !soundtrack;
+    $('veShape').textContent = `▭ ${film().shape ? sizeName(film().shape) : 'Shape'}`;
+    if (!quiet) panels.look(); else { clearTimeout(looking); looking = setTimeout(() => { panels.look(); if (panel === 'checks') panels.checkSide(); }, 350); }
     $('veDip').checked = film().dip !== false;
     $('veDip').disabled = busy;
     $('veDipRow').hidden = !sounds.some(s => s.kind === 'music');
@@ -331,7 +411,8 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     player.set(p, from);
     for (const s of sounds) { const its = soundOf(s.sound); if (its && !player.sound(soundFile(its))?.peaks) player.load(soundFile(its)).then(() => line.paint()); }
     repeatRange();
-    if (!player.playing && !quiet) player.show(Math.min(player.time, p.total));
+    room();
+    if (!player.playing && (!quiet || !line.dragging && !peeked)) player.show(Math.min(player.time, p.total));
     measure();
   }
   // What stands in the way of the video, if anything.
@@ -339,25 +420,26 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   function missing() {
     const all = clips(), gone = lost().map(c => all.indexOf(c) + 1);
     if (!all.length) return '';
-    if (gone.length === 1) return `The video of clip ${gone[0]} was deleted. Take it out to export your film.`;
+    if (gone.length === 1) return `The ${lost()[0].still ? 'picture' : 'video'} of clip ${gone[0]} was deleted. Take it out to export your film.`;
     if (gone.length) return `The videos of clips ${gone.slice(0, -1).join(', ')} and ${gone.at(-1)} were deleted. Take them out to export your film.`;
     if (!known || all.some(c => !Number.isFinite(length(c)))) return 'Reading your videos…';
     if (film().sounds?.length && heard === false) return 'Your sounds can’t be read right now. ↻ beside Your videos tries again.';
     return '';
   }
-  function notes(p) {
-    const cut = p.sounds.filter(s => s.kind !== 'music' && !s.gone && s.over > 0.05), one = shapes.get(ref(clips()[0] || {})), other = clips().findIndex(c => one && shapes.has(ref(c)) && Math.abs(shapes.get(ref(c)) / one - 1) > 0.02);
-    return (cut.length ? ` · ${cut.length === 1 ? `“${soundOf(cut[0].sound).title}” is` : `${cut.length} sounds are`} cut off where your film ends` : '') + (other > 0 ? ` · Clip ${other + 1} has another shape than clip 1, so it gets black bars` : '');
+  function notes() {
+    const one = size()[0] / size()[1], other = clips().findIndex(c => sizes.has(ref(c)) && !c.fit && Math.abs(ratioOf(c) / one - 1) > 0.02);
+    return (other > 0 || film().shape && !other ? ` · Clip ${other + 1} has another shape than ${film().shape ? 'your film' : 'clip 1'}, so it gets black bars` : '');
   }
   // How long a video is that isn't in the list (hidden, or left out by the search).
   const measuring = new Set();
   function measure() {
     for (const c of clips()) {
       const k = ref(c), it = found(c);
-      if (!it || Number.isFinite(length(c)) || measuring.has(k)) continue;
+      if (!it || (c.still ? sizes.has(k) : Number.isFinite(length(c))) || measuring.has(k)) continue;
       measuring.add(k);
+      if (c.still) { const pic = Object.assign(new Image(), { src: source(it) }); pic.onload = () => { sizes.set(k, [pic.naturalWidth, pic.naturalHeight]); measuring.delete(k); refresh(); }; pic.onerror = () => trouble(`“${title(it)}” can’t be read. Take it out of your film.`); continue; }
       const video = Object.assign(document.createElement('video'), { muted: true, preload: 'metadata', src: source(it) }), end = () => { video.removeAttribute('src'); video.load(); };
-      video.onloadedmetadata = () => { shapes.set(k, video.videoWidth / video.videoHeight); gotLength(k, video.duration); measuring.delete(k); end(); };
+      video.onloadedmetadata = () => { sizes.set(k, [video.videoWidth, video.videoHeight]); gotLength(k, video.duration); measuring.delete(k); end(); };
       video.onerror = () => { trouble(`“${title(it)}” can’t be read. Take it out of your film.`); end(); };
     }
   }
@@ -368,31 +450,39 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   }
 
   // ---------- what is picked, and what can be changed about it ----------
-  function select(id) { selected = id; picked = null; line.draw(); side(); repeatRange(); }
-  function pickSound(id) { if (picked === id) return; picked = id; if (id) selected = null; line.draw(); side(); repeatRange(); }
+  function select(id) { selected = id; picked = null; panel = ''; line.draw(); side(); repeatRange(); stage.draw(); }
+  function pickSound(id) { if (picked === id && !(id && panel)) return; picked = id; if (id) { selected = null; panel = ''; } line.draw(); side(); repeatRange(); stage.draw(); } // (a sound or a title)
   function repeatRange() {
-    const on = $('veRepeat').getAttribute('aria-pressed') === 'true', p = plan(), it = picked ? p.sounds.find(s => s.id === picked) : p.clips.find(c => c.id === selected);
+    const on = $('veRepeat').getAttribute('aria-pressed') === 'true', p = plan(), it = picked ? p.sounds.find(s => s.id === picked) || p.titles.find(t => t.id === picked) : p.clips.find(c => c.id === selected);
     player.repeat(!on || !p.total ? null : it?.seconds ? [it.at, it.at + it.seconds] : [0, p.total]);
   }
   const put = (id, value, says) => { if (typing !== id) $(id).value = value; if (says) $(id).setAttribute('aria-valuetext', says); };
   const percent = n => `${Math.round(n * 100)}%`, lasts = n => (n ? `${Number(n.toFixed(1))} s` : 'none');
   function side() {
-    const c = !picked && chosen(), s = chosenSound();
-    $('veNothing').hidden = Boolean(c || s);
+    const c = !panel && !picked && chosen(), s = !panel && chosenSound(), t = !panel && chosenTitle();
+    $('veNothing').hidden = Boolean(c || s || t || panel);
+    $('veTitleSide').hidden = !t;
+    for (const [what, id, button] of [['captions', 'veSubSide', 'veSubs'], ['shape', 'veShapeSide', 'veShape'], ['checks', 'veCheckSide', '']]) { $(id).hidden = panel !== what; if (button) $(button).setAttribute('aria-expanded', String(panel === what)); }
+    panels.titleSide(t, put);
+    panels.clipSide(c, clips().indexOf(c), put);
+    if (panel === 'captions') panels.captionSide();
+    if (panel === 'shape') panels.shapeSide();
+    if (panel === 'checks') panels.checkSide();
     $('veClipSide').hidden = !c;
     $('veSoundSide').hidden = !s;
     if (c) {
       const long = length(c), i = clips().indexOf(c);
       $('veClipNumber').textContent = `Clip ${i + 1} of ${clips().length}`;
       $('veClipTitle').textContent = called(c);
+      $('veTrim').hidden = Boolean(c.still);
       $('veTrim').disabled = busy || !long || !found(c);
-      if (long) {
+      if (long && !c.still) {
         for (const id of ['veStart', 'veStartRange', 'veEnd', 'veEndRange']) $(id).max = long.toFixed(3);
         put('veStart', Number(c.start.toFixed(2))); put('veStartRange', c.start, `${c.start.toFixed(1)} seconds`);
         put('veEnd', Number((c.end ?? long).toFixed(2))); put('veEndRange', c.end ?? long, `${(c.end ?? long).toFixed(1)} seconds`);
         $('veTrimNote').textContent = `${seconds(c).toFixed(2)} of ${long.toFixed(2)} seconds`;
       }
-      $('veClipSound').hidden = !soundtrack;
+      $('veClipSound').hidden = !soundtrack || Boolean(c.still);
       put('veClipGain', c.gain ?? 1, percent(c.gain ?? 1));
       $('veClipLoud').textContent = c.gain === 0 ? 'off' : percent(c.gain ?? 1);
       $('veClipTalks').checked = plan().clips[i].talks;
@@ -414,12 +504,15 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       put('veFadeIn', s.fadeIn, lasts(s.fadeIn)); $('veFadeInSays').textContent = lasts(s.fadeIn);
       put('veFadeOut', s.fadeOut, lasts(s.fadeOut)); $('veFadeOutSays').textContent = lasts(s.fadeOut);
       put('veFrom', s.from); put('veLong', Number(p.seconds.toFixed(2)));
-      for (const el of $('veSoundSide').querySelectorAll('input, button:not([data-sound=remove])')) el.disabled = busy || !its;
+      $('veStaysRow').hidden = s.kind === 'music' || clips().length < 2;
+      for (const b of $('veStays').children) b.setAttribute('aria-pressed', String((b.dataset.stays === 'film') === (s.clip === null)));
+      for (const el of $('veSoundSide').querySelectorAll('input, button:not([data-sound=remove], [data-sound=swap])')) el.disabled = busy || !its;
     }
   }
 
   // ---------- the sounds ----------
   const soundIn = id => (film().sounds || []).find(s => s.id === id);
+  const anchored = (s, t) => anchor(plan(), s.clip === null ? 'music' : s.kind, t); // (one that stays with the film goes on doing so)
   // (Always something the server keeps too: one wrong number would hold up the saving of all your films.)
   const within = (n, least, most) => Math.min(most, Math.max(least, Number(n) || 0)), DAY = 86400;
   const sane = s => ({ ...s, at: within(s.at, 0, DAY), from: within(s.from, 0, DAY), long: s.long == null ? null : within(s.long, SHORTEST, DAY), gain: within(s.gain, 0, LOUDEST), fadeIn: within(s.fadeIn, 0, LONGEST_FADE), fadeOut: within(s.fadeOut, 0, LONGEST_FADE) });
@@ -429,19 +522,33 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   }
   // Music that is the first in a film plays from its start; everything else goes where the film is now.
   const hereOr0 = () => (player.time >= plan().total - 0.05 ? 0 : player.time);
-  function addSound(s, t = null, like = null, here = hereOr0()) {
+  function addSound(s, t = null, like = null, here = hereOr0(), twin = '') { // (twin: the one it is a copy of, with the lines you wrote for it)
     if (busy || !pages) return;
     const all = film().sounds || [];
     if (all.length >= MOST_SOUNDS) return toast('A film holds up to 60 sounds.', true);
     const at = t ?? (s.kind === 'music' && !all.some(x => x.kind === 'music') ? 0 : here);
     const made = { id: freshPageId(), sound: s.id, kind: s.kind, ...anchor(plan(), s.kind, at), from: 0, long: null, ...STARTS_AT[s.kind], ...like };
     mine.set(s.id, s);
-    edit({ sounds: [...all, made] });
+    edit({ sounds: [...all, made], ...(film().captions?.lines[twin] ? { captions: { ...film().captions, lines: { ...film().captions.lines, [made.id]: film().captions.lines[twin] } } } : {}) });
     picked = made.id; selected = null;
     refresh();
     line.reveal(made.id);
     say(like ? `Another “${s.title}”, at ${clock(at)}.` : `“${s.title}” is in your film${s.kind === 'music' && !at ? ', from the start' : ` at ${clock(at)}`}. Drag it to move it.`);
   }
+  // Another sound in the place of one: as loud, with the same fades and at the same moment. Lines you corrected stay when
+  // the words are the same, and go with their new times; other words get lines of their own.
+  function swapSound(id, s) {
+    const was = soundIn(id), old = was && soundOf(was.sound);
+    if (busy || !was || was.sound === s.id) return;
+    const words = x => String(x?.text || '').trim(), same = Boolean(old) && (old.group === s.group || Boolean(words(old)) && words(old) === words(s)), k = old?.seconds > 0 ? s.seconds / old.seconds : 1, all = film().captions?.lines, own = all?.[id];
+    const left = own && !same ? Object.fromEntries(Object.entries(all).filter(([of]) => of !== id)) : own && { ...all, [id]: own.map(l => ({ ...l, at: round(l.at * k), till: Math.max(round(l.at * k) + 0.05, round(l.till * k)) })) };
+    const other = s.kind !== was.kind ? { kind: s.kind, ...anchor(plan(), s.kind, plan().sounds.find(x => x.id === id).at), ...STARTS_AT[s.kind] } : {}; // (a line in the place of music doesn't go on like music)
+    mine.set(s.id, s);
+    edit({ sounds: film().sounds.map(x => (x.id === id ? sane({ ...x, ...other, sound: s.id, ...(same ? { from: Math.min(x.from, Math.max(0, round(s.seconds - SHORTEST))) } : { from: 0, long: null }) }) : x)), ...(left ? { captions: { ...film().captions, lines: left } } : {}) });
+    refresh();
+    return own && !same;
+  }
+  function removePicked(id) { if (soundIn(id)) removeSound(id); else panels.removeTitle(id); }
   function removeSound(id) {
     const s = soundIn(id);
     if (busy || !s) return;
@@ -454,10 +561,19 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     say(`Took out “${soundOf(s.sound)?.title || 'the deleted sound'}”. ↶ Undo brings it back.`);
   }
   const finishUpdate = () => toast('Restart Prompt Maker in Settings → Updates to finish the update. Then sounds can go in your film.', true);
-  async function upload(files, kind, t = null) {
+  // (From the list of sounds: into the film, or in the place of the one you are replacing.)
+  // (id: that one, as it was when you picked it or chose your file.)
+  let instead = '';
+  function take(s, id, ...how) {
+    if (!soundIn(id)) return addSound(s, ...how);
+    const old = soundOf(soundIn(id).sound)?.title, anew = swapSound(id, s);
+    say(`“${s.title}” is in the place of ${old ? `“${old}”` : 'the deleted sound'}.${anew ? ' Its subtitles were made again, from the new words.' : ''} ↶ Undo brings it back.`);
+    line.reveal(id);
+  }
+  async function upload(files, kind, t = null, id = '') {
     if (!soundtrack) return finishUpdate();
     const into = film().id, here = hereOr0();
-    for (const f of files.slice(0, 20)) {
+    for (const f of files.slice(0, id ? 1 : 20)) {
       say(`Adding “${f.name}”…`);
       $('veAddSound').textContent = 'Adding…';
       try {
@@ -466,16 +582,18 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
         listing++; // (a list that was asked for before this doesn't have it)
         mine.set(made.id, made);
         while (busy) await new Promise(r => setTimeout(r, 200)); // (the film is being made)
-        if (film().id === into) addSound(made, t, null, here);
+        if (film().id === into) take(made, id, t, null, here);
         else { say(''); toast(`“${made.title}” is among your sounds. You opened another film meanwhile: ＋ Add sound puts it in the one you want.`); }
         if (f.type.startsWith('video/')) toast(`The sound of “${f.name}” was added. The videos of a film come from your Library.`);
       } catch (err) { say(''); toast(err.message, true); }
     }
     $('veAddSound').textContent = '＋ Add sound';
   }
-  const picker = filmPicker({ esc, sounds: () => [...mine.values()], known: () => heard, add: s => addSound(s), upload, make: kind => makeSound(kind), hush: stop });
-  function openPicker(kind = '') {
+  const picker = filmPicker({ esc, sounds: () => [...mine.values()], known: () => heard, add: s => take(s, instead), upload: (files, kind) => upload(files, kind, null, instead), make: kind => makeSound(kind), hush: stop });
+  function openPicker(kind = '', id = '') {
     if (!soundtrack) return finishUpdate();
+    instead = id;
+    if (id) { picker.open(kind, 'It comes in the place of the one you have: as loud, with the same fades, at the same moment.', 'Replace this sound', 'Use this'); return readSounds(); }
     const p = plan(), t = player.time >= p.total - 0.05 ? 0 : player.time;
     picker.open(kind, p.total ? `It goes in at ${clock(t)}, where your film is now. The first music starts at the beginning.` : 'It goes in at the start.');
     readSounds();
@@ -490,18 +608,24 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     return heard;
   }
   $('veAddSound').addEventListener('click', () => openPicker());
-  $('veLanes').addEventListener('click', e => { const kind = e.target.closest('[data-add-kind]')?.dataset.addKind; if (kind && !busy) openPicker(kind); });
+  $('veLanes').addEventListener('click', e => { const kind = e.target.closest('[data-add-kind]')?.dataset.addKind; if (kind === 'title' && !busy) panels.addTitle(); else if (kind && !busy) openPicker(kind); });
   $('veDip').addEventListener('change', () => { edit({ dip: $('veDip').checked ? undefined : false }); refresh(); });
   for (const [id, what] of [['veGain', 'gain'], ['veFadeIn', 'fadeIn'], ['veFadeOut', 'fadeOut']]) $(id).addEventListener('input', () => { if (picked) editSound(picked, { [what]: Number($(id).value) }, `${what} ${picked}`); });
-  $('veAt').addEventListener('change', () => { const s = chosenSound(), n = Number($('veAt').value); if (s && $('veAt').value !== '' && n >= 0) editSound(s.id, anchor(plan(), s.kind, n)); });
-  $('veAtHere').addEventListener('click', () => { const s = chosenSound(); if (s) editSound(s.id, anchor(plan(), s.kind, player.time)); });
+  $('veAt').addEventListener('change', () => { const s = chosenSound(), n = Number($('veAt').value); if (s && $('veAt').value !== '' && n >= 0) editSound(s.id, anchored(s, n)); });
+  $('veAtHere').addEventListener('click', () => { const s = chosenSound(); if (s) editSound(s.id, anchored(s, player.time)); });
+  $('veStays').addEventListener('click', e => {
+    const to = e.target.closest('[data-stays]')?.dataset.stays, s = chosenSound(), p = s && plan().sounds.find(x => x.id === s.id);
+    if (!p || p.gone || (to === 'film') === (s.clip === null)) return;
+    editSound(s.id, anchor(plan(), to === 'film' ? 'music' : s.kind, p.at));
+    say(to === 'film' ? 'It stays at its moment now, also when you move clips.' : 'It goes along with its clip now.');
+  });
   $('veFrom').addEventListener('change', () => { const s = chosenSound(), its = s && soundOf(s.sound), n = Number($('veFrom').value); if (its && n >= 0) editSound(s.id, { from: round(Math.max(0, Math.min(n, its.seconds - SHORTEST))) }); });
   $('veLong').addEventListener('change', () => { const s = chosenSound(), n = Number($('veLong').value); if (s && n >= SHORTEST) editSound(s.id, { long: round(n) }); });
   $('veWhole').addEventListener('click', () => { const s = chosenSound(); if (s) editSound(s.id, { from: 0, long: null }); });
   $('veTakes').addEventListener('click', e => {
     const id = e.target.closest('[data-take]')?.dataset.take, s = chosenSound(), its = soundOf(id);
     if (!s || !its || s.sound === id) return;
-    editSound(s.id, { sound: id, from: Math.min(s.from, Math.max(0, round(its.seconds - SHORTEST))) });
+    swapSound(s.id, its);
     $('veTakes').querySelector(`[data-take="${CSS.escape(id)}"]`)?.focus();
     if (!player.playing) hear();
   });
@@ -519,18 +643,23 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     const what = e.target.closest('[data-sound]')?.dataset.sound, s = chosenSound();
     if (!s) return;
     if (what === 'remove') removeSound(s.id);
-    if (what === 'copy') { const p = plan().sounds.find(x => x.id === s.id), { from, long, gain, fadeIn, fadeOut } = s; addSound(soundOf(s.sound), Math.min(p.at + p.seconds, Math.max(0, plan().total - 0.5)), { from, long, gain, fadeIn, fadeOut }); }
+    if (what === 'swap') openPicker(s.kind, s.id);
+    if (what === 'copy') { const p = plan().sounds.find(x => x.id === s.id), { from, long, gain, fadeIn, fadeOut } = s; addSound(soundOf(s.sound), Math.min(p.at + p.seconds, Math.max(0, plan().total - 0.5)), { from, long, gain, fadeIn, fadeOut }, 0, s.id); }
   });
 
   // ---------- the clips ----------
   // (Only the videos you can see are read: there may be hundreds.)
   const inSight = new IntersectionObserver(seen => { for (const { target: video, isIntersecting } of seen) if (isIntersecting && video.dataset.src) { video.src = video.dataset.src; delete video.dataset.src; inSight.unobserve(video); } }, { root: $('veLibrary'), rootMargin: '200px' });
+  function onTheShelf() { return shelf === 'image' ? pictures : available; }
   function renderLibrary() {
-    const q = $('veSearch').value.toLowerCase().trim();
-    const shown = available.filter(it => title(it).toLowerCase().includes(q));
-    $('veLibraryNote').textContent = !available.length ? 'Your rendered videos will appear here. Make a video in Create first.' : !shown.length ? 'No videos match that search.' : `${q ? `${shown.length} of ${available.length}` : available.length} video${available.length === 1 ? '' : 's'} · ＋ puts one in your film`;
+    $('veSearch').placeholder = `Search your ${shelf === 'image' ? 'pictures' : 'videos'}…`; $('veSearch').setAttribute('aria-label', $('veSearch').placeholder);
+    const q = $('veSearch').value.toLowerCase().trim(), here = onTheShelf(), one = shelf === 'image' ? 'picture' : 'video';
+    const all = here.filter(it => title(it).toLowerCase().includes(q)), shown = shelf === 'image' ? all.slice(0, onShelf) : all; // (there may be thousands of pictures)
+    for (const b of $('veShelf').children) b.setAttribute('aria-pressed', String(b.dataset.shelf === shelf));
+    $('veLibraryNote').textContent = !here.length ? (shelf === 'image' ? 'The pictures in your Library appear here.' : 'Your rendered videos will appear here. Make a video in Create first.') : !shown.length ? `No ${one}s match that search.` : `${q ? `${all.length} of ${here.length}` : here.length} ${one}${here.length === 1 ? '' : 's'} · ＋ puts one in your film`;
+    $('veMore').hidden = all.length <= shown.length;
     const there = new Map([...$('veLibrary').children].map(el => [el.dataset.key, el]));
-    for (const [k, tile] of there) if (!shown.some(it => key(it) === k)) inSight.unobserve(tile.querySelector('video'));
+    for (const [k, tile] of there) if (tile.querySelector('video') && !shown.some(it => key(it) === k)) inSight.unobserve(tile.querySelector('video'));
     $('veLibrary').replaceChildren(...shown.map(it => {
       const k = key(it), times = clips().filter(c => ref(c) === k).length, tile = there.get(k) || document.createElement('div');
       if (!there.has(k)) {
@@ -538,12 +667,15 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
         tile.dataset.key = k;
         tile.draggable = true;
         tile.title = title(it);
+        if (it.file.kind === 'image') tile.innerHTML = `<img loading="lazy" alt="" draggable="false" src="${esc(source(it))}"><span>${esc(title(it))}</span><button type="button" data-add="${esc(k)}">＋</button><i></i><small></small>`;
+        else {
         tile.innerHTML = `<video muted playsinline loop preload="metadata" data-src="${esc(source(it))}#t=0.1"></video><span>${esc(title(it))}</span><button type="button" data-add="${esc(k)}">＋</button><i></i><small></small>`;
         const video = tile.querySelector('video');
-        video.addEventListener('loadedmetadata', () => { shapes.set(k, video.videoWidth / video.videoHeight); gotLength(k, video.duration); tile.querySelector('small').textContent = clock(video.duration); });
+        video.addEventListener('loadedmetadata', () => { sizes.set(k, [video.videoWidth, video.videoHeight]); gotLength(k, video.duration); tile.querySelector('small').textContent = clock(video.duration); });
         tile.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !playing) video.play().catch(() => {}); });
         tile.addEventListener('pointerleave', () => { if (!video.paused) { video.pause(); video.currentTime = 0.1; } });
         inSight.observe(video);
+        }
       }
       const b = tile.querySelector('button');
       b.setAttribute('aria-label', `Add “${title(it)}” to your film${times ? ' again' : ''}`);
@@ -555,19 +687,26 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   function add(it, place = clips().length) {
     if (busy || !pages) return;
     if (clips().length >= MOST_CLIPS) return toast('A film holds up to 60 clips.', true);
-    const made = clipOf(it), next = clips().slice();
+    if (it.file.kind === 'image' && !soundtrack) return finishUpdate();
+    // (A film with a shape of its own is filled. When all clips go over into each other the same way, so does a new one.)
+    const made = { ...clipOf(it), ...(film().shape ? { fit: 'fill' } : {}) }, [, second, ...rest] = clips(), goes = second?.join && rest.every(c => c.join === second.join && c.joinFor === second.joinFor) ? { join: second.join, ...(second.joinFor ? { joinFor: second.joinFor } : {}) } : null;
+    let next = clips().slice();
     next.splice(place, 0, made);
-    edit({ clips: next });
-    selected = made.id; picked = null;
+    if (goes) next = next.map((c, i) => (i && !c.join ? { ...c, ...goes } : c));
+    edit({ clips: next }, `add ${made.id}`);
+    selected = made.id; picked = null; panel = '';
     renderLibrary(); refresh();
-    player.seek(plan().clips.find(c => c.id === made.id).at);
+    player.seek(begins(plan().clips.find(c => c.id === made.id)));
     say(`“${title(it)}” is clip ${place + 1}.`);
+    if (made.fit) panels.framed([made.id], `add ${made.id}`);
   }
   $('veLibrary').addEventListener('click', e => {
     const b = e.target.closest('[data-add]');
-    const it = b && available.find(it => key(it) === b.dataset.add);
+    const it = b && onTheShelf().find(it => key(it) === b.dataset.add);
     if (it) add(it);
   });
+  $('veShelf').addEventListener('click', e => { const to = e.target.closest('[data-shelf]')?.dataset.shelf; if (to && to !== shelf) { shelf = to; onShelf = SHELF; $('veLibrary').scrollTop = 0; renderLibrary(); } });
+  $('veMore').addEventListener('click', () => { onShelf += SHELF; renderLibrary(); });
   $('veLibrary').addEventListener('dragstart', e => { const k = e.target.closest?.('[data-key]')?.dataset.key; if (!k || busy || !pages) return e.preventDefault(); line.bring(k, e); });
   $('veLibrary').addEventListener('dragend', () => line.clearDrag());
   function move(from, to) {
@@ -585,11 +724,14 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     stop();
     const next = withoutClip(film(), id, plan(), heard !== true);
     if (next.sounds && !next.sounds.length) next.sounds = undefined;
+    if (next.titles && !next.titles.length) next.titles = undefined;
+    const words = (film().titles?.length || 0) - (next.titles?.length || 0);
     edit(next);
     const beside = clips()[Math.min(i, clips().length - 1)]?.id ?? null, went = had - (film().sounds?.length || 0);
     selected = beside;
     renderLibrary(); refresh({ focus: beside });
-    say(`Took out “${name}”${went ? ` and ${went === 1 ? 'the sound' : `the ${went} sounds`} that went with it` : ''}. ↶ Undo brings it back.`);
+    const also = [went && (went === 1 ? 'the sound' : `the ${went} sounds`), words && (words === 1 ? 'the title' : `the ${words} titles`)].filter(Boolean);
+    say(`Took out “${name}”${also.length ? ` and ${also.join(' and ')} that went with it` : ''}. ↶ Undo brings it back.`);
   }
   // Every clip and sound that was deleted, out in one go (and back in one ↶ Undo).
   $('veTakeOut').addEventListener('click', () => {
@@ -598,7 +740,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     stop();
     let next = { ...film(), ...(silent.length ? { sounds: all.filter(s => !silent.includes(s)) } : {}) };
     for (const c of gone) next = { ...next, ...withoutClip(next, c.id, layout(next), heard !== true) };
-    edit({ clips: next.clips, ...(next.sounds ? { sounds: next.sounds.length ? next.sounds : undefined } : {}) });
+    edit({ clips: next.clips, ...(next.sounds ? { sounds: next.sounds.length ? next.sounds : undefined } : {}), ...(next.titles ? { titles: next.titles.length ? next.titles : undefined } : {}) });
     if (!clips().some(c => c.id === selected)) selected = clips()[0]?.id ?? null;
     renderLibrary(); refresh({ focus: selected });
     say(`Took out what was deleted. ↶ Undo brings ${many === 1 ? 'it' : 'them'} back.`);
@@ -614,7 +756,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (busy) return;
     if (clips().length >= MOST_CLIPS) return toast('A film holds up to 60 clips.', true);
     const cut = splitClip(film(), plan(), player.time, freshPageId());
-    if (!cut) return say('Go to the picture where you want to cut first, a little away from where a clip starts or ends.');
+    if (!cut) return say('Go to the picture where you want to cut first, a little away from where a clip starts, ends or blends.');
     const { second, ...change } = cut;
     stop();
     edit(change);
@@ -625,15 +767,15 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   // One end of a clip, at a moment of its video. Gives back where it ended up.
   function trim(id, which, value, step = '') {
     const c = clips().find(c => c.id === id), long = c && length(c);
-    if (busy || !long || !Number.isFinite(value)) return which === 'start' ? c?.start : c?.end;
+    if (busy || !long || !Number.isFinite(value) || c.still && which === 'start') return which === 'start' ? c?.start : c?.end;
     const end = c.end ?? long, at = round(which === 'start' ? Math.max(0, Math.min(value, end - 0.1)) : Math.min(long, Math.max(value, c.start + 0.1)));
     if (player.playing) stop();
-    if (at !== (which === 'start' ? c.start : end)) { edit({ clips: clips().map(x => (x.id === id ? { ...x, [which]: which === 'end' && at >= long - 0.005 ? null : at } : x)) }, step); peeked = which; refresh({ quiet: true }); }
+    if (at !== (which === 'start' ? c.start : end)) { edit({ clips: clips().map(x => (x.id === id ? { ...x, [which]: which === 'end' && !c.still && at >= long - 0.005 ? null : at } : x)) }, step); peeked = which; refresh({ quiet: true }); }
     player.peek(which === 'end' ? Math.max(0, at - 0.03) : at);
     return at;
   }
   // The first or last picture of the picked clip, on the screen.
-  function shown(which) { const p = plan().clips.find(c => c.id === selected); peeked = ''; player.seek(which === 'start' ? p.at : p.at + p.seconds - 0.02); }
+  function shown(which) { const p = plan().clips.find(c => c.id === selected); peeked = ''; player.seek(which === 'start' ? begins(p) : p.at + p.seconds - 0.02); }
   // The picture on screen, as a moment of the picked clip's video.
   function here() {
     const p = plan().clips.find(c => c.id === selected), t = player.time;
@@ -667,7 +809,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   // ---------- playing ----------
   function stop() { player.pause(); }
   $('vePlay').addEventListener('click', () => { trouble(''); player.toggle(); });
-  $('veScreen').addEventListener('click', () => { if (plan().total) player.toggle(); });
+  $('veScreen').addEventListener('click', e => { if (plan().total && !e.target.closest('#veWords')) player.toggle(); });
   $('veScrub').addEventListener('input', () => { trouble(''); player.seek(Number($('veScrub').value)); });
   $('veRepeat').addEventListener('click', () => { $('veRepeat').setAttribute('aria-pressed', String($('veRepeat').getAttribute('aria-pressed') !== 'true')); repeatRange(); });
   $('veFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('veStage').requestFullscreen?.().catch(() => toast('Full screen isn’t possible here.', true)); });
@@ -681,9 +823,9 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     if (e.key === 'Escape' && e.target.closest?.('.ve-side')) { e.preventDefault(); root.querySelector('.ve-cue.active, .ve-clip.active > button')?.focus(); }
     if (e.key === ' ' && !press && plan().total) { e.preventDefault(); trouble(''); player.toggle(); }
     if (e.key.toLowerCase() === 's' && !busy && clips().length) { e.preventDefault(); split(); }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat && !e.target.closest?.('#veTimelineWrap, .ve-library, input, select')) { if (picked) { e.preventDefault(); removeSound(picked); } else if (selected) { e.preventDefault(); removeClip(selected); } }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat && !e.target.closest?.('#veTimelineWrap, .ve-library, input, select')) { if (picked) { e.preventDefault(); removePicked(picked); } else if (selected) { e.preventDefault(); removeClip(selected); } }
   });
-  $('veSearch').addEventListener('input', renderLibrary);
+  $('veSearch').addEventListener('input', () => { onShelf = SHELF; renderLibrary(); });
 
   // ---------- your videos and sounds ----------
   async function load() {
@@ -695,10 +837,11 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       const history = await api('/api/history');
       await list;
       if (request !== loading) return known;
-      const all = items(history).filter(it => it.file.kind === 'video');
+      const all = items(history).filter(it => it.file.kind === 'video' || it.file.kind === 'image');
       videos = new Map(all.map(it => [key(it), it]));
       known = true;
-      available = all.filter(it => !it.render.hidden);
+      available = all.filter(it => it.file.kind === 'video' && !it.render.hidden);
+      pictures = all.filter(it => it.file.kind === 'image' && !it.render.hidden);
       renderLibrary();
       if (!busy && !line.dragging) refresh();
       return true;
@@ -708,23 +851,35 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   const status = text => { $('veStatus').textContent = text; $('veStatus').hidden = !text; };
   $('veSave').addEventListener('click', async () => {
     if (busy || !ready()) return;
+    panels.look();
     stop(); busy = true;
-    const off = [...root.querySelectorAll('button, input, select')].filter(el => !el.disabled);
+    const off = [...root.querySelectorAll('button, input, select, textarea')].filter(el => !el.disabled && el !== $('veStop')), job = freshPageId();
+    let halted = false, asking = null;
+    const ask = async () => { const { share } = await api(`/api/renders/join/${job}`).catch(() => ({})); if (share > 0) $('veShare').value = share; if (busy) asking = setTimeout(ask, 700); };
     for (const el of off) el.disabled = true;
     $('veResult').hidden = true;
     $('veSave').textContent = 'Making it…';
-    status('Putting your film together… You can keep working in another tab.');
+    status('Putting your film together… You can go on with something else meanwhile.');
+    $('veShare').value = 0;
+    $('veStop').disabled = false;
+    $('veStop').onclick = () => { halted = true; $('veStop').disabled = true; api(`/api/renders/join/${job}`, { method: 'DELETE' }).catch(() => {}); };
+    if (soundtrack) { $('veShare').hidden = $('veStop').hidden = false; asking = setTimeout(ask, 700); }
     try {
-      const { sounds, dip } = film();
-      result = await save(clips().map(c => ({ id: c.render, file: c.file, start: c.start, end: c.end ?? length(c), clip: c.id, gain: c.gain, talks: c.talks })), film().title.trim() || 'My film', { sounds, dip });
+      await panels.settled();
+      const { sounds, dip, shape, titles, captions, even } = film(), drawn = soundtrack ? await drawnFor(plan().titles, panels.captions(), size(), panels.captionStyle(), panels.captionPlace()) : undefined;
+      if (halted) throw new Error('Stopped.');
+      result = await save(clips().map(c => { const { id, render, end, ...rest } = c; return { ...rest, id: render, end: end ?? length(c), clip: id }; }), film().title.trim() || 'My film', { sounds, dip, shape, titles, captions, drawn, even: even === true, ...(soundtrack ? { job } : {}) });
       status('');
       $('veSaved').textContent = `Your video “${result.entry.theme}” is ready · ${clock(result.seconds)}`;
       $('veDownload').href = `/renders/${encodeURIComponent(result.render.files[0].file)}`;
       $('veDownload').download = result.render.files[0].name;
+      $('veResultChecks').hidden = $('veChecks').hidden; $('veResultChecks').textContent = $('veChecks').textContent;
       $('veResult').hidden = false;
-    } catch (err) { status(`Couldn't make the video: ${err.message}. Your film is still here.`); }
+    } catch (err) { status(halted ? 'Stopped. Your film is still here.' : `Couldn't make the video: ${err.message}. Your film is still here.`); }
     finally {
       busy = false;
+      clearTimeout(asking);
+      $('veShare').hidden = $('veStop').hidden = true;
       for (const el of off) el.disabled = false;
       $('veSave').textContent = 'Export video'; filmBar(); renderLibrary(); refresh();
     }
@@ -753,10 +908,10 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (busy) return toast('Your film is being saved. Try again in a moment.', true);
       await openFilms();
       if (!pages) return toast('Couldn’t open your films. Try again.', true);
-      const chose = new Map(initial.filter(it => it.file.kind === 'video').map(it => [key(it), it]));
+      const chose = new Map(initial.filter(it => it.file.kind === 'video' || it.file.kind === 'image' && soundtrack).map(it => [key(it), it]));
       for (const [k, it] of chose) videos.set(k, it);
       const some = [...chose.values()].slice(0, MOST_CLIPS);
-      if (!addFilm({ title: '', clips: some.map(clipOf) })) return;
+      if (!addFilm({ title: '', clips: some.map(clipOf), even: true })) return;
       if (chose.size > some.length) status(`A film holds up to 60 clips, so the first 60 of your ${chose.size} are in it.`);
     },
     // A film that was made, to change it: its clips again, in their order and with their trims, and its sounds.
@@ -769,14 +924,15 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (!read) return toast('Couldn’t read your videos. Try again.', true);
       const made = {
         title: String(entry.theme || '').slice(0, 120),
-        clips: render.joined.slice(0, MOST_CLIPS).map(({ renderId, file, start, end, clip, gain, talks }) => {
+        clips: render.joined.slice(0, MOST_CLIPS).map(({ renderId, file, start, end, clip, gain, talks, still, fit, view, join, joinFor }) => {
           const it = [...videos.values()].find(v => v.render.id === renderId && (!file || v.file.file === file));
-          return { id: clip || freshPageId(), render: renderId, file: file || it?.file.file || 'gone', start: start || 0, end: end ?? null, ...(gain === undefined ? {} : { gain }), ...(talks === undefined ? {} : { talks }) };
+          return { id: clip || freshPageId(), render: renderId, file: file || it?.file.file || 'gone', start: start || 0, end: end ?? null, ...(gain === undefined ? {} : { gain }), ...(talks === undefined ? {} : { talks }), ...(still ? { still } : {}), ...(fit ? { fit } : {}), ...(view ? { view } : {}), ...(join ? { join } : {}), ...(joinFor ? { joinFor } : {}) };
         }),
+        ...Object.fromEntries(['shape', 'titles', 'captions'].filter(k => render[k]).map(k => [k, render[k]])), ...{ even: render.even === true },
         ...(render.sounds?.length ? { sounds: render.sounds } : {}), ...(render.dip === false ? { dip: false } : {}),
       };
       const till = c => { const end = c.end ?? length(c); return end == null ? null : Number(end.toFixed(2)); }; // (a whole clip is stored with its length)
-      const bare = p => JSON.stringify([p.title.trim() || 'My film', p.clips.map(c => [c.render, c.file, c.start, till(c), c.gain ?? 1, c.talks ?? null]), p.dip !== false,
+      const bare = p => JSON.stringify([p.title.trim() || 'My film', p.clips.map(c => [c.render, c.file, c.start, till(c), c.gain ?? 1, c.talks ?? null, c.fit || '', c.view || null, c.join || '', c.joinFor || 0]), p.dip !== false, p.shape || '', p.even === true, p.captions || null, (p.titles || []).map(t => [t.text, t.style, p.clips.findIndex(c => c.id === t.clip), t.at, t.seconds, t.x, t.y, t.size]),
         (p.sounds || []).map(s => [s.sound, p.clips.findIndex(c => c.id === s.clip), s.at, s.from, s.long, s.gain, s.fadeIn, s.fadeOut])]);
       const there = pages.findIndex(p => bare(p) === bare(made)); // (it may still be here, as it was made)
       if (there >= 0) { if (there !== current) switchFilm(there); } else if (!addFilm(made)) return;

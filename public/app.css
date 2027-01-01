@@ -2087,6 +2087,7 @@ b + small .ld-link, small .ld-link { color: var(--ice); }
 .reel-grid.selecting .reel-cell.picked::before { content: '✓'; background: var(--hot); color: var(--ink); display: grid; place-items: center; font-weight: 800; }
 .reel-grid.selecting .rate-slot, .reel-grid.selecting .rt-hide { display: none; }
 .reel-grid.selecting .rtile { cursor: pointer; }
+.reel-grid.selecting .rtile .rt-kind { left: 38px; } /* (beside the box) */
 .rt-hide { font-size: 11.5px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* "Hide from Create" where the tile has room, "Hide" on a small one */
 .reel-cell { container-type: inline-size; }
