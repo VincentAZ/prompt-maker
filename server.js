@@ -513,12 +513,17 @@ async function generate(req, res) {
   const sayLine = async () => { if (params.line) params.line = set?.line?.file ? set.line : await spokenLine(settings, params.line); }; // (the set's clip is kept)
   // One prompt for every model in a test: what a Brain wrote for the first one, word for word (no Brain is asked again).
   const written = model.fixedPrompt ? null : writtenBefore(body);
+  // A Brain that can't see may write from the words alone (a model test asks for it): the picture goes to the workflow only.
+  if (body.unseen === true && imageDataUrl) params.unseen = true;
   if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { model, params, imageFile, images, video, source, chain, batch, written }); }
 
-  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
+  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl) && !params.unseen), body.kept);
+  if (llm.vision !== false) delete params.unseen; // (this one sees it)
+  if (params.unseen && !params.theme) throw store.httpError(400, `"${llm.name}" can't see your picture. Type something in Your idea for it to write from.`);
+  const shown = params.unseen ? null : imageDataUrl, shownExtras = params.unseen ? [] : imageDataUrls;
   await sayLine();
   if (llm.vision === false && brainVideo) brainVideo.sheetDataUrl = null; // a text-only Brain goes by the theme alone
-  const seesImages = Boolean(imageDataUrl || brainVideo?.sheetDataUrl);
+  const seesImages = Boolean(shown || brainVideo?.sheetDataUrl);
   const llmModel = llm.id;
   const count = Math.min(BATCH_MAX, Math.max(1, Math.round(Number(body.variations) || 1)));
   const opts = sampling(settings, body.temperature ?? model.defaults.temperature, llm);
@@ -531,7 +536,7 @@ async function generate(req, res) {
   const letGo = store.holdFiles([imageFile, ...images, video?.file, video?.sheet]); // a card sharing them may be deleted meanwhile
   let messages = null;
   try {
-    if (model.characterSheet && imageDataUrl && !params.characterSheet) { // first, the person's traits from the image
+    if (model.characterSheet && shown && !params.characterSheet) { // first, the person's traits from the image
       stream.send({ type: 'status', text: 'Writing the character sheet from your picture…' });
       // The person is the picture in the slot called so (a two-picture workflow: place + person), else the first.
       const personAt = imageSlots.findIndex(x => /person|character|who|face/i.test(x.label || ''));
@@ -544,7 +549,7 @@ async function generate(req, res) {
       }
     }
     for (let index = 0; index < count; index++) {
-      messages = await fitRequest(settings, llm, modelFor(model, settings), m => buildGenerateMessages(masterFor(settings), m, { ...params, sourcePrompt: source?.text, video: brainVideo, extraImages: imageDataUrls }, imageDataUrl, { index: had.length + index, count: had.length + count, previous: [...had, ...texts] }), text => stream.send({ type: 'status', text }));
+      messages = await fitRequest(settings, llm, modelFor(model, settings), m => buildGenerateMessages(masterFor(settings), m, { ...params, sourcePrompt: source?.text, video: brainVideo, extraImages: shownExtras }, shown, { index: had.length + index, count: had.length + count, previous: [...had, ...texts] }), text => stream.send({ type: 'status', text }));
       if (setsStatus(settings)) stream.send({ type: 'status', text: setsStatus(settings) });
       const t0 = Date.now();
       const warm = llm.loaded !== false;
@@ -559,7 +564,7 @@ async function generate(req, res) {
       if (!written) throw brainFailure('empty', EMPTY_HINT);
       await recordRun(llm, looksRefused(written) ? 'refused' : 'ok', t0, warm);
       const whole = imageDataUrl && params.characterSheet ? withSheet(written, params.characterSheet, model) : written; // no trait left out
-      const kept = await keepTheme(settings, llm, { model, params: { ...params, extraImages: imageDataUrls }, imageDataUrl, brainVideo, sourcePrompt: source?.text, text: whole, opts }, { signal: stream.signal, onStatus: text => stream.send({ type: 'status', text }) });
+      const kept = await keepTheme(settings, llm, { model, params: { ...params, extraImages: shownExtras }, imageDataUrl: shown, brainVideo, sourcePrompt: source?.text, text: whole, opts }, { signal: stream.signal, onStatus: text => stream.send({ type: 'status', text }) });
       const text = kept?.text || whole;
       texts.push(text);
       keeps.push(kept?.kept || null);
@@ -705,16 +710,17 @@ async function refine(req, res) {
   // The user may refine an older version; a manual edit is only logged if the text differs from that one.
   const base = variation.versions[Number.isInteger(body.baseIndex) ? body.baseIndex : -1] || variation.versions.at(-1);
   const current = typeof body.currentText === 'string' && body.currentText.trim() ? body.currentText.trim() : base.text;
-  const imageDataUrl = entry.imageFile ? await store.readImageDataUrl(entry.imageFile) : null;
-  const extraImages = [];
-  for (const f of entry.images || []) extraImages.push(f ? await store.readImageDataUrl(f).catch(() => null) : null);
   const brainVideo = model.motionVideo ? await videoForBrain(entry.video) : null;
-  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl)), body.kept);
+  const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(entry.imageFile) && !entry.unseen), body.kept);
+  const unseen = Boolean(entry.unseen) && llm.vision === false; // (its first prompt was written without seeing the picture too)
+  const imageDataUrl = entry.imageFile && !unseen ? await store.readImageDataUrl(entry.imageFile) : null;
+  const extraImages = [];
+  for (const f of unseen ? [] : entry.images || []) extraImages.push(f ? await store.readImageDataUrl(f).catch(() => null) : null);
   if (llm.vision === false && brainVideo) brainVideo.sheetDataUrl = null;
   const seesImages = Boolean(imageDataUrl || brainVideo?.sheetDataUrl);
   const llmModel = llm.id;
   const opts = sampling(settings, body.temperature ?? entry.temperature, llm);
-  const params = { ...pickParams(entry, model, await store.listLooks()), imageSlots: entry.imageSlots, extraImages };
+  const params = { ...pickParams(entry, model, await store.listLooks()), imageSlots: entry.imageSlots, extraImages, ...(unseen ? { unseen } : {}) };
 
   const stream = await startStream(res, settings, llm, 1, seesImages);
   let messages = null;

@@ -3394,6 +3394,7 @@ $('#theme').addEventListener('input', e => {
   syncNewBtn();
   saved.set('theme', $('#theme').value);
   $('#themeClear').disabled = !$('#theme').value;
+  if (!e.target.value.trim() !== testLine.empty) { testLine.empty = !e.target.value.trim(); testLine(); }
   if (themeUndo !== null) {
     // Typing after a replacement retires the undo chip (replaceTheme re-arms it right after its own edit).
     themeUndo = null;
@@ -3522,6 +3523,7 @@ function setImage(img) {
   renderRole();
   renderMotionHint(); // says when the character and the video differ in shape
   syncNewBtn();
+  testLine();
 }
 
 const takeLabel = src => `${src.modelName} · take ${src.index + 1}${src.seed != null ? ` · seed ${src.seed}` : ''}`;
@@ -7175,7 +7177,7 @@ async function addTake() {
   if (state.llmOk === false) await loadLlms();
   if (state.llmOk === false) return showError(`Can't reach LM Studio at ${state.settings.lmStudioUrl}. Its local server is off (quitting the LM Studio app turns it off too).`);
   const llm = selectedLlm();
-  if (entry.imageFile && llm?.vision === false) return showError(`${llm.name} is text-only and can't see this set's image. Pick a vision model (👁) in the top bar.`);
+  if (entry.imageFile && !entry.unseen && llm?.vision === false) return showError(`${llm.name} is text-only and can't see this set's image. Pick a vision model (👁) in the top bar.`);
   await flushEdits();
   showError('');
   const index = entry.variations.length;
@@ -7293,7 +7295,7 @@ async function refineCard(card, instruction, by = tweakBrain(), folder = askedFo
   if (!state.cards.includes(card) || card.interrupted || !versionsOf(card).length) return false; // a lined-up tweak whose take is gone or never finished
   showError('');
   const llm = llmById(by.llmModel) || selectedLlm();
-  if (state.entry.imageFile && llm?.vision === false) {
+  if (state.entry.imageFile && !state.entry.unseen && llm?.vision === false) {
     showError(`${llm.name} is text-only and can't see this take's image. Pick a vision model (👁) in the top bar.`);
     return false;
   }
@@ -12804,9 +12806,9 @@ function testPlan(kind = testKind()) {
     return twins.length < 2 ? r : { ...r, note: own && twins.filter(p => p === own).length === 1 ? `by ${own}` : r.id };
   });
   const gone = (writers || []).filter(id => !llmById(id)).map(id => ({ id, label: id.split('/').at(-1), on: true, why: 'not available right now' }));
-  const blindTo = (b, x) => (state.image && !x.noImage && b.blind ? 'can\'t see your picture' : '');
+  const blindTo = (b, x) => Boolean(state.image && !x.noImage && b.blind);
   if (kind === 'brains') {
-    const rows = brainRows(b => !prefs.brainsOff.includes(b.id)).map(r => ({ ...r, why: blindTo(r, m) || r.why }));
+    const rows = brainRows(b => !prefs.brainsOff.includes(b.id)).map(r => ({ ...r, why: (blindTo(r, m) && 'can\'t see your picture') || r.why }));
     return { kind, ...t, rows, items: rows.filter(r => r.on && !r.why) };
   }
   // One row per workflow in the test, so a model with several ticked runs once with each.
@@ -12827,15 +12829,19 @@ function testPlan(kind = testKind()) {
   const models = new Set(run.map(r => r.model.id)).size;
   const plan = { kind, ...t, once, word: models < run.length ? 'workflow' : t.word, models, rows, runs: run, items: run, brains: null };
   if (!writers) return plan;
-  // Every model with every ticked Brain, a model's side by side. A Brain that can't see sits out the models your picture goes to.
+  // Every model with every ticked Brain, a model's side by side. A Brain that can't see your picture writes from your
+  // words alone (unseen), so every ticked model runs; only without words has it nothing to write from.
   const brains = [...brainRows(b => writers.includes(b.id)), ...gone];
   const ready = brains.filter(b => b.on && !b.why);
   const writtenFor = r => (once ? run[0] : r).model;
-  const items = run.flatMap(r => ready.filter(b => !blindTo(b, writtenFor(r))).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, same: once && r !== run[0], label: ready.length > 1 ? `${r.label} · ${b.label}` : r.label })));
+  const words = Boolean($('#theme').value.trim());
+  const called = b => (b.note ? `${b.label}, ${b.note}` : b.label); // (two Brains can have the same name)
+  const items = run.flatMap(r => ready.filter(b => words || !blindTo(b, writtenFor(r))).map(b => ({ ...r, id: `${r.id}/${b.id}`, brain: b.id, unseen: blindTo(b, r.model), same: once && r !== run[0], label: ready.length > 1 ? `${r.label} · ${called(b)}` : r.label })));
   const blind = ready.filter(b => run.some(r => blindTo(b, writtenFor(r))));
+  const fromWords = words && blind.length ? `${blind.map(called).join(' and ')} can't see your picture, so ${blind.length > 1 ? 'they write' : 'it writes'} from Your idea alone. To have the picture used, tick a Brain that sees images.` : '';
   // (a model none of the Brains can write for isn't in the test)
   const runs = run.filter(r => items.some(i => i.model === r.model && i.flow === r.flow));
-  return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${b.label} (${b.why})`), ...blind.map(b => `${b.label} (can't see your picture)`)], writing: ready.filter(b => items.some(i => i.brain === b.id)), blind, runs, models: new Set(runs.map(r => r.model.id)).size, items };
+  return { ...plan, brains, cant: [...brains.filter(b => b.on && b.why).map(b => `${called(b)} (${b.why})`), ...(words ? [] : blind.map(b => `${called(b)} (can't see your picture, and Your idea is empty)`))], writing: ready.filter(b => items.some(i => i.brain === b.id)).map(b => ({ ...b, label: called(b) })), fromWords, runs, models: new Set(runs.map(r => r.model.id)).size, items };
 }
 // "3 models", "2 Brains".
 const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -12857,6 +12863,9 @@ function testTotal(plan) {
   const { takes, each } = testCounts(plan);
   return plan.items.length * takes * each;
 }
+// Which models and Brains take part depends on the picture and on there being words: the line above the main button
+// and its label follow both.
+function testLine() { if (testKind()) updateGenerateLabel(); }
 function testHint(plan) {
   const n = plan.items.length;
   const total = testTotal(plan);
@@ -12872,7 +12881,7 @@ function testHint(plan) {
   if (plan.brains) {
     if (state.manual) return 'Brains write the prompts in this test: switch off ✍️ Use my own prompt first, or choose My exact words on the Batches page.';
     if (!plan.brains.some(b => b.on)) return 'No Brain ticked yet. Tick who writes the prompt on the Batches page.';
-    const outBrains = plan.cant.length ? ` Left out: ${plan.cant.join(', ')}.` : '';
+    const outBrains = `${plan.fromWords ? ` ${plan.fromWords}` : ''}${plan.cant.length ? ` Left out: ${plan.cant.join(', ')}.` : ''}`;
     if (!n) return `Nothing to test.${left}${outBrains}`;
     const who = plan.writing.length === 1 ? `${plan.writing[0].label} writes` : `${plan.writing.length} Brains each write`;
     if (plan.once) return `${who} ${countOf(testCounts(plan).takes, 'prompt')} for ${plan.runs[0].label}${n > plan.writing.length ? `, and ${plan.runs.length === 2 ? 'the other one gets' : `the other ${plan.runs.length - 1} get`} the very same words` : ''}: ${total} ${media} in all, with the same seed.${left}${outBrains}`;
@@ -12914,7 +12923,7 @@ function renderTests() {
   const runs = plan => {
     const list = plan.runs || plan.items;
     if (plan.brains && !plan.brains.some(b => b.on)) return 'Tick at least one Brain to write the prompts.';
-    const cant = plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : '';
+    const cant = `${plan.fromWords ? ` ${esc(plan.fromWords)}` : ''}${plan.cant?.length ? ` Left out: ${esc(plan.cant.join(', '))}.` : ''}`;
     if (!list.length) return plan.brains && plan.rows.some(r => r.on && !r.why) ? `No Brain can write for these models right now.${cant}` : `Nothing to run it on yet.${cant}`;
     const each = testCounts(plan).takes > 1 ? ' a take' : '';
     const names = () => plan.writing.map(b => esc(b.label)).join(', ');
@@ -13002,8 +13011,10 @@ $('#testList').addEventListener('change', e => {
 // One model's request in a model test, from the request read off the form (for Create's model): the same words,
 // picture and shape; the size nearest the one on Create that this model offers; its own workflow's picture slots.
 // brain: the Brain that writes it (null = your words as they are), takes: how many prompts it writes.
-// pics: the pictures on the form (formPictures), video: the motion video on it.
-function testBody(x, flow, base, name, { brain = null, takes = 1, pics = [], video = null } = {}) {
+// pics: the pictures on the form (formPictures), video: the motion video on it. unseen: the Brain can't see them, so
+// it writes from the words; only a workflow that works with a picture gets them.
+function testBody(x, flow, base, name, { brain = null, takes = 1, pics: form = [], video = null, unseen = false } = {}) {
+  const pics = unseen && !flow.maps?.image ? [] : form;
   const aspectRatio = x.aspectRatios.includes(base.aspectRatio) || !x.aspectRatios.length ? base.aspectRatio : ownAspect(x, ratioOf(base.aspectRatio)) ? base.aspectRatio : closestAspect(x, ratioOf(base.aspectRatio) || 1) || x.defaults.aspectRatio;
   const choices = sizeChoices(x, aspectRatio);
   const resolution = x.id === base.modelId || choices.includes(base.resolution) ? base.resolution
@@ -13024,6 +13035,7 @@ function testBody(x, flow, base, name, { brain = null, takes = 1, pics = [], vid
     ...(picture ? (picture.file ? { imageFile: picture.file } : { image: picture.dataUrl }) : {}),
     ...(picture?.source ? { source: picture.source } : {}),
     ...(slots.length > 1 ? { images: others.map(p => p?.file || null), imageSlots: slots.map(({ label, hint, optional }) => ({ label, hint, optional })) } : {}),
+    ...(unseen && picture ? { unseen: true } : {}),
     ...(x.motionVideo && video ? { video } : {}),
     ...(x.kind === 'video' && base.line && flow.maps?.audio ? { line: base.line } : {}),
   };
@@ -13055,7 +13067,7 @@ async function takeTestOrder(kind, coming, folder) {
   if (kind !== 'brains' && pics.length > 1 && pics[0]?.dataUrl && !pics[0].file) pics[0].file = (await api('/api/images', { method: 'POST', body: { image: pics[0].dataUrl } })).file;
   const items = kind === 'brains'
     ? plan.items.map(r => ({ label: r.label, model: m, body: { ...base, variations: takes, llmModel: r.id, batch: plan.name }, render: setup }))
-    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name, { brain: r.brain, takes, pics, video }), render: setups.get(r.id), ...(plan.once ? { brain: r.brain, same: r.same } : {}) }));
+    : plan.items.map(r => ({ label: r.label, model: r.model, body: testBody(r.model, r.flow, base, plan.name, { brain: r.brain, takes, pics, video, unseen: r.unseen }), render: setups.get(r.id), ...(plan.once ? { brain: r.brain, same: r.same } : {}) }));
   let finish;
   const done = new Promise(r => { finish = r; });
   return { id: ++line.seq, at, body: base, model: m, batches: [], render: null, test: { kind, name: plan.name, word: plan.writing?.length > 1 ? 'prompt' : plan.word, size: testSize(plan), items }, folder, done, finish };

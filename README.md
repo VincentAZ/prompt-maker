@@ -69,6 +69,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.121.1 — Every model you tick runs.** With a picture on Create and a Brain that can't see pictures, a model test quietly dropped most of the models you had ticked. Now they all run: that Brain writes from **Your idea** alone, and the page says so before you start. [How the tests work](docs/guide.md#ready-made-tests). Restart Prompt Maker once after updating.
+
 **1.121.0 — Voices, effects and music in the Video editor.** Your film now has a real timeline: drag clips and their ends, and lay **speech**, **sound effects** and **music** under them. The music makes room when somebody speaks, a voice stays with its picture when you move a clip, and what you hear while you work is what you get. Use the sounds you made in **Voices & sound** or a file of your own. Split a clip, step through it picture by picture, and **Export video** when it's right. [How it works](docs/guide.md#the-video-editor). Restart Prompt Maker once after updating.
 
 <img src="docs/screenshots/video-editor.png" alt="The Video editor: your videos, the film, and a timeline with clips, voices, effects and music" width="900">

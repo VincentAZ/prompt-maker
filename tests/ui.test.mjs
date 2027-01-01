@@ -6113,6 +6113,35 @@ esac
     assert((await text('#stageHead')).includes('the same prompt as for Krea 2 RAW'), 'the page says so too');
     await click('.tabs [data-view="batches"]');
     await click(writes('mock/text-only'));
+    // A picture on Create and a Brain that can't see it: every ticked model still runs, written from the words.
+    await click(`${by}[data-id="brains"]`);
+    if (await js(`document.querySelector('${writes('mock/vision-8b')}').checked`)) await click(writes('mock/vision-8b'));
+    if (!await js(`document.querySelector('${writes('mock/text-only')}').checked`)) await click(writes('mock/text-only'));
+    await click('.tabs [data-view="create"]');
+    await type('#theme', 'a violet kite over the lake');
+    await setFiles('#imageInput', [fixture]);
+    await waitFor('document.querySelector("#outcomeHint").textContent.includes("can\'t see your picture, so it writes from Your idea alone")', 'the line above the button says so');
+    eq(await text('#genLabel'), 'Test 2 workflows', 'none of the ticked ones is dropped');
+    await click('.tabs [data-view="batches"]');
+    const say = await text('#testList li[data-test="picked"] .t-runs');
+    assert(say.includes('Runs on 2') && say.includes('so it writes from Your idea alone') && !say.includes('Left out: Mock Text 7B'), `the card says the same: ${say}`);
+    await shot('ready-made-tests-brain-cannot-see');
+    await click('.tabs [data-view="create"]');
+    before = comfy.prompts.length;
+    await click('#generateBtn');
+    await toastText('Model test done', 40000);
+    await genDone();
+    eq(comfy.prompts.length - before, 2, 'a picture from each');
+    const words = mock.log.filter(b => b.stream && JSON.stringify(b.messages).includes('a violet kite over the lake'));
+    assert(words.length === 2 && !words.some(b => JSON.stringify(b.messages).includes('image_url')), 'written from the words, no picture sent to the Brain');
+    eq((await history()).slice(0, 2).map(e => `${e.llmModel}|${e.imageFile || ''}`).join(), 'mock/text-only|,mock/text-only|', 'these workflows take no picture, so none is kept with them');
+    await type('#theme', '');
+    await waitFor('document.querySelector("#outcomeHint").textContent.includes("and Your idea is empty")', 'without words it has nothing to write from, and it says that');
+    await type('#theme', 'a violet kite over the lake');
+    await click('#imageClear');
+    await click('.tabs [data-view="batches"]');
+    await click(writes('mock/vision-8b'));
+    await click(`${by}[data-id="once"]`);
     // Your own prompt on: it says what to do, and sends nothing.
     await click('.tabs [data-view="create"]');
     before = comfy.prompts.length;
@@ -6126,6 +6155,18 @@ esac
     assert(await js(`document.querySelector('${writes('mock/text-only')}').checked && document.querySelector('${by}[data-id="once"]').checked`), 'the choice is remembered');
     await click(`${by}[data-id="me"]`);
     await waitFor(`!document.querySelector('${writes('mock/text-only')}')`, 'back to your exact words');
+    // For a workflow that works with the picture, it goes along; the Brain is told it can't see it, now and in a tweak.
+    const post = async (path, body) => (await (await fetch(`${APP}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).text()).split('\n').filter(l => l.trim()).map(l => JSON.parse(l.replace(/^data: /, '')));
+    const picture = `data:image/png;base64,${(await fs.readFile(fixture)).toString('base64')}`, order = { modelId: 'krea2-raw', theme: 'make the coat violet', llmModel: 'mock/text-only', image: picture, unseen: true };
+    const last = () => JSON.stringify(mock.log.filter(b => b.stream).at(-1).messages);
+    const entry = (await post('/api/generate', order)).find(e => e.type === 'saved').entry;
+    assert(entry.unseen && entry.imageFile, 'kept with its picture');
+    assert(last().includes('a picture that you cannot see') && !last().includes('image_url'), last().slice(-900));
+    assert((await post('/api/refine', { historyId: entry.id, index: 0, instruction: 'warmer', llmModel: 'mock/text-only' })).some(e => e.type === 'saved'), 'and can be tweaked by the same Brain');
+    assert(!last().includes('image_url'), 'still without the picture');
+    const seen = (await post('/api/generate', { ...order, llmModel: 'mock/vision-8b' })).find(e => e.type === 'saved').entry;
+    assert(!seen.unseen && last().includes('image_url'), 'one that can see it, sees it');
+    for (const id of [entry.id, seen.id]) await fetch(`${APP}/api/history/${id}`, { method: 'DELETE' });
     // The card for every model has the same ticks, with one for the whole model.
     await click('.tabs [data-view="batches"]');
     await click('#testList li[data-test="models"] summary');
