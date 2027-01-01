@@ -1022,7 +1022,8 @@ document.addEventListener('click', e => {
 $('#studioStatus').addEventListener('click', () => { showView('settings', { byUser: true }); showSettingsSection('services'); });
 function renderStudioStatus() {
   const ready = state.llmOk && state.comfy?.ok;
-  const title = state.appDown ? 'Studio disconnected' : state.llmOk === false ? 'Brain offline' : state.comfy?.ok === false ? 'Rendering offline' : ready ? 'All systems ready' : 'Checking your studio';
+  const readyTitle = state.services?.second?.on ? 'Studio ready' : 'All systems ready';
+  const title = state.appDown ? 'Studio disconnected' : state.llmOk === false ? 'Brain offline' : state.comfy?.ok === false ? 'Rendering offline' : ready ? readyTitle : 'Checking your studio';
   $('#studioStatusTitle').textContent = title;
   $('#studioStatus').setAttribute('aria-label', `${title}. Open services`);
   $('#studioStatus .dot').className = `dot ${ready ? 'ok' : 'warn'}`;
@@ -9395,7 +9396,11 @@ function showSettingsSection(section = settingsSection) {
   if (cards.length === 1 && cards[0]._btn) setPanel(cards[0], false, false);
   if (settingsSection === 'memory') refreshMemory();
 }
-$$('[data-settings-tab]').forEach(b => b.addEventListener('click', () => showSettingsSection(b.dataset.settingsTab)));
+$$('[data-settings-tab]').forEach(b => b.addEventListener('click', () => {
+  const returning = b.dataset.settingsTab === 'services' && settingsSection !== 'services';
+  showSettingsSection(b.dataset.settingsTab);
+  if (returning) loadServices();
+}));
 
 function closeAppearanceOptions() {
   $$('#appearanceCard details[open]').forEach(fold => fold.open = false);
@@ -9583,12 +9588,18 @@ $('#sComfyAutostart').addEventListener('change', async e => {
 });
 
 $('#sSecondAutostart').addEventListener('change', async e => {
+  const box = e.currentTarget, on = box.checked;
+  box.disabled = true;
   try {
-    state.settings = await api('/api/settings', { method: 'PUT', body: { secondCardAutostart: e.target.checked } });
-    toast(e.target.checked ? '🔗 The second graphics card connects along with Prompt Maker' : "🔗 The second graphics card won't connect on its own");
+    state.settings = await api('/api/settings', { method: 'PUT', body: { secondCardAutostart: on } });
+    if (state.services?.second) state.services.second.autostart = on;
+    toast(on ? '🔗 The second graphics card connects along with Prompt Maker' : "🔗 The second graphics card won't connect on its own");
   } catch (err) {
-    e.target.checked = !e.target.checked;
+    box.checked = !on;
     toast(err.message, true);
+  } finally {
+    box.disabled = false;
+    loadServices();
   }
 });
 
@@ -9664,16 +9675,19 @@ $('#memoryList').addEventListener('click', async e => {
   finally { await refreshMemory(); releasingModel = false; }
 });
 
-let servicesPoll = null;
-async function loadServices() {
+let servicesPoll = null, servicesCheck = 0;
+async function loadServices(polling = false) {
+  const check = ++servicesCheck;
   const st = await api('/api/services').catch(() => null);
+  if (check !== servicesCheck) return st; // a refresh started before a save mustn't undo its result
   if (st) renderServices(st);
-  loadUpdateStatus();
+  if (!polling) loadUpdateStatus();
   return st;
 }
 
 function renderServices(st) {
   state.services = st;
+  renderStudioStatus();
   const row = (name, { dot, text, start, stop }) => {
     const el = $(`.svc[data-svc="${name}"]`);
     $('.dot', el).className = `dot ${dot}`;
@@ -9719,12 +9733,19 @@ function renderServices(st) {
   $('.svc[data-svc="second"]').hidden = !second;
   $('#sSecondAutostart').closest('label').hidden = !second;
   if (second) {
-    $('#sSecondAutostart').checked = second.autostart;
+    const box = $('#sSecondAutostart');
+    if (!box.disabled) box.checked = second.autostart;
+    const connection = second.worker ? `Connected · ${second.worker}. ` : second.cable ? 'Cable connected. ' : '';
+    const waiting = !comfy.running ? 'Start ComfyUI on this computer to use the second card.'
+      : second.paused ? 'GPU Routing is set to use this computer only.'
+      : second.checkingMemory ? 'Checking how much memory is available.'
+      : second.worker ? 'Waiting for GPU Routing on this computer.'
+      : 'Waiting for the other computer to respond. Retrying…';
     row('second', !second.on
       ? { dot: 'bad', text: 'Not connected. Every render uses this computer’s card', start: true, stop: false }
       : second.card
-        ? { dot: 'ok', text: `Connected · ${second.card}`, start: false, stop: true }
-        : { dot: 'warn', text: comfy.running ? 'Link on, but the other card isn’t answering. Is that computer on?' : 'Ready once ComfyUI runs', start: false, stop: true });
+        ? { dot: 'ok', text: `Ready to render · ${second.card}`, start: false, stop: true }
+        : { dot: 'warn', text: connection + waiting, start: false, stop: true });
   }
   const ff = st.ffmpeg; // (missing from an older server still running: see svcStale)
   row('ffmpeg', !ff
@@ -9744,9 +9765,15 @@ function renderServices(st) {
   $('#sComfyAutostart').checked = comfy.autostart;
   $('#sComfyAutostart').closest('label').hidden = !comfy.local || !comfy.launch;
   $('#sComfyFolder').placeholder = comfy.launch?.from && comfy.launch.from !== 'set' ? `found: ${comfy.launch.dir}` : 'found automatically';
-  // Keep watching while ComfyUI is on its way up.
+  // Watch the link while its row is visible, including after it connects.
   clearTimeout(servicesPoll);
-  if ((comfy.updating || comfy.starting || (second?.on && !second.card && comfy.running) || busy === 'start' || comfy.setup?.state === 'running' || lms.setup?.state === 'running' || st.ffmpeg?.setup?.state === 'running') && isView('settings')) servicesPoll = setTimeout(loadServices, 2000);
+  const watchingCard = second?.on && settingsSection === 'services';
+  const starting = comfy.updating || comfy.starting || busy === 'start' || comfy.setup?.state === 'running' || lms.setup?.state === 'running' || st.ffmpeg?.setup?.state === 'running';
+  if (isView('settings') && (starting || watchingCard)) {
+    servicesPoll = setTimeout(() => {
+      if (isView('settings') && (starting || settingsSection === 'services')) loadServices(true);
+    }, starting || (!second?.card && !second?.paused && comfy.running) ? 2000 : 15000);
+  }
 }
 
 // With Prompt Maker's server stopped, nothing here can be checked or pressed: say so instead of showing stale states.

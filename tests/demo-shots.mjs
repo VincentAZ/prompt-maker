@@ -87,6 +87,19 @@ const startApp = (port, data) => new Promise((resolve, reject) => {
 await startApp(5320, demo);
 // Even the empty copy runs startup cleanup. Keep it away from the creator's live services.
 await fs.writeFile(path.join(BASE, 'data/settings.json'), JSON.stringify({ lmStudioUrl: 'http://127.0.0.1:1', comfyUrl: 'http://127.0.0.1:1' }));
+if (names.includes('desktop-shortcut')) {
+  // Show the direct cable while the other computer is still starting up. Never probe a live worker.
+  env.SYSTEMCTL_BIN = path.join(env.HOME, 'fake-systemctl');
+  env.PM_NMCLI_BIN = path.join(env.HOME, 'fake-nmcli');
+  env.PM_GPU_WORKER_PORT = '0';
+  await fs.writeFile(env.SYSTEMCTL_BIN, `#!/bin/sh
+case "$*" in
+  *list-unit-files*gpu*) echo 'gpu4090-link.service disabled enabled' ;;
+  *is-active*gpu4090-link*) echo active ;;
+esac
+`, { mode: 0o755 });
+  await fs.writeFile(env.PM_NMCLI_BIN, "#!/bin/sh\necho 'GENERAL.CONNECTION:GPU4090 Direct'\necho 'WIRED-PROPERTIES.CARRIER:on'\n", { mode: 0o755 });
+}
 await startApp(5321, path.join(BASE, 'data'));
 // Demonstrate the wider rendering controls with a scrubbed, synthetic workflow.
 const sampleFlow = structuredClone(SAVED_WORKFLOW);
@@ -158,7 +171,7 @@ if (names.includes('desktop-shortcut')) {
   for (const file of ['main.py', 'venv/bin/python', '.prompt-maker-setup']) await fs.writeFile(path.join(shotComfy, file), '');
 }
 // screenshots.mjs launches Chrome with --enable-unsafe-swiftshader for the 3D scene.
-const shots = spawn(process.execPath, ['tests/screenshots.mjs', ...names], { cwd: ROOT, env: { ...process.env, OUT: path.join(BASE, 'shots'), CDP_PORT: '9445', SHOT_COMFY_DIR: shotComfy, SHOT_LM_URL: `http://127.0.0.1:${MOCK}`, CHROME_DIR: path.join(BASE, 'chrome') }, stdio: 'inherit' });
+const shots = spawn(process.execPath, ['tests/screenshots.mjs', ...names], { cwd: ROOT, env: { ...process.env, OUT: path.join(BASE, 'shots'), CDP_PORT: '9445', SHOT_COMFY_DIR: shotComfy, SHOT_COMFY_URL: `http://127.0.0.1:${COMFY}`, SHOT_LM_URL: `http://127.0.0.1:${MOCK}`, CHROME_DIR: path.join(BASE, 'chrome') }, stdio: 'inherit' });
 const code = await new Promise(r => shots.on('close', r));
 for (const p of servers) p.kill('SIGTERM');
 await mock.stop?.(); await comfy.stop?.();

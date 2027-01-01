@@ -468,13 +468,14 @@ const steps = {
     const configure = body => fetch(CLEAN + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const settings = await fetch(CLEAN + '/api/settings').then(r => r.json());
     try {
-      if (process.env.SHOT_COMFY_DIR) await configure({ comfyDir: process.env.SHOT_COMFY_DIR, lmStudioUrl: process.env.SHOT_LM_URL });
+      if (process.env.SHOT_COMFY_DIR) await configure({ comfyDir: process.env.SHOT_COMFY_DIR, comfyUrl: process.env.SHOT_COMFY_URL, lmStudioUrl: process.env.SHOT_LM_URL });
       await open(`${CLEAN}/#settings`);
       await js("document.querySelector('[data-settings-tab=services]').click(); document.querySelector('#svcComfyHow').hidden = true; document.querySelector('#sDataDir').hidden = true; 1");
       if (!await js("document.querySelector('[data-act=comfy-update]').offsetWidth > 0")) throw new Error('Expected the managed ComfyUI update control.');
+      if (process.env.SHOT_COMFY_URL && !await js("document.querySelector('[data-svc=second] .svc-state').textContent.startsWith('Cable connected. Waiting')")) throw new Error('Expected a cable awaiting the second computer.');
       await shot('desktop-shortcut');
     } finally {
-      if (process.env.SHOT_COMFY_DIR) await configure({ comfyDir: settings.comfyDir, lmStudioUrl: settings.lmStudioUrl });
+      if (process.env.SHOT_COMFY_DIR) await configure({ comfyDir: settings.comfyDir, comfyUrl: settings.comfyUrl, lmStudioUrl: settings.lmStudioUrl });
     }
   },
   async ['system-prompt']() {

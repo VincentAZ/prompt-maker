@@ -425,6 +425,8 @@ esac
   const xdgData = path.join(tmp, 'xdg-data');
   const desktopDir = path.join(tmp, 'Desktop');
   const systemctlLog = path.join(tmp, 'systemctl.log');
+  const fakeNmcli = path.join(tmp, 'fake-nmcli');
+  await fs.writeFile(fakeNmcli, "#!/bin/sh\necho 'GENERAL.CONNECTION:GPU4090 Direct'\necho 'WIRED-PROPERTIES.CARRIER:on'\n", { mode: 0o755 });
   const fakeSystemctl = path.join(tmp, 'fake-systemctl');
   await fs.writeFile(fakeSystemctl, `#!/bin/sh
 echo "$@" >> ${JSON.stringify(systemctlLog)}
@@ -590,7 +592,7 @@ esac
   // The studio under test gets a home folder of its own: 📁 Save to… and the folder choosers start there, never in yours.
   const testHome = path.join(tmp, 'studio-home');
   await fs.mkdir(testHome, { recursive: true });
-  const appEnv = { ...process.env, HOME: testHome, USERPROFILE: testHome, PORT: String(APP_PORT), PROMPT_MAKER_ELEVENLABS: `http://127.0.0.1:${EL_PORT}`, PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
+  const appEnv = { ...process.env, HOME: testHome, USERPROFILE: testHome, PORT: String(APP_PORT), PROMPT_MAKER_ELEVENLABS: `http://127.0.0.1:${EL_PORT}`, PROMPT_MAKER_DATA: dataDir, LMS_BIN: fakeLms, XDG_CONFIG_HOME: xdgConfig, XDG_DATA_HOME: xdgData, PM_DESKTOP_DIR: desktopDir, GIO_BIN: '/bin/true', SYSTEMCTL_BIN: fakeSystemctl, SYSTEMD_RUN_BIN: fakeSystemdRun, XDG_MIME_BIN: '/bin/true', PM_MODEL_HOSTS: '127.0.0.1', PROMPT_MAKER_VOICE_PYTHON: path.join(ROOT, 'tests', 'mock-voice-python.sh'), PROMPT_MAKER_VOICE_WORKER: path.join(ROOT, 'tests', 'mock-voice-worker.mjs'), LMSTUDIO_HOME: lmsHome, XDG_CACHE_HOME: path.join(tmp, 'xdg-cache'), PM_PKEXEC_BIN: fakePkexec, PM_GIT_BIN: fakeGit, PM_PYTHON_BIN: fakePython, PM_NMCLI_BIN: fakeNmcli, PM_GPU_WORKER_PORT: '0', PM_NVIDIA_SMI_BIN: fakeNvidiaSmi, PM_LSPCI_BIN: '/bin/true', PM_UV_BIN: 'none', PM_LMS_INSTALL_SH: `http://127.0.0.1:${INSTALL_PORT}/install.sh`, PM_FIRST_BRAIN: 'qwen/qwen3-vl-8b', PM_FFMPEG_URL: `http://127.0.0.1:${INSTALL_PORT}/ffmpeg.tar.xz`, PM_HF_API: `http://127.0.0.1:${COMFY_PORT}`, PM_CIVITAI_API: `http://127.0.0.1:${COMFY_PORT}` };
   let app = null;
   let appLog = '';
   // The app server (started again by the test of a restart mid-render; its log is kept across starts).
@@ -1966,13 +1968,18 @@ esac
     assert((await text('.svc[data-svc="second"] .svc-state')).startsWith('Not connected'), 'said plainly');
     assert(await js('document.querySelector("#sSecondAutostart").checked'), 'connects along with Prompt Maker');
     await click('[data-act="second-start"]');
-    await waitFor('document.querySelector(\'.svc[data-svc="second"] .svc-state\').textContent.includes("isn’t answering")', 'on its way');
+    await waitFor('document.querySelector(\'.svc[data-svc="second"] .svc-state\').textContent.startsWith("Cable connected. Waiting")', 'live cable, still waiting for the card');
     await click('#sSecondAutostart');
     await toastText("won't connect on its own");
     eq((await (await fetch(APP + '/api/settings')).json()).secondCardAutostart, false, 'kept');
     await click('#sSecondAutostart');
+    await toastText('connects along with Prompt Maker');
+    comfy.setSecondGpu('NVIDIA GeForce RTX 4090');
+    await waitFor('document.querySelector(\'.svc[data-svc="second"] .svc-state\').textContent === "Ready to render · NVIDIA GeForce RTX 4090"', 'the card appears without a manual refresh');
+    assert(await js('document.querySelector("#sSecondAutostart").checked'), 'keeps the saved choice on refresh');
     await click('[data-act="second-stop"]');
     await toastText('second graphics card is disconnected');
+    comfy.setSecondGpu('');
     await fs.rm(path.join(tmp, 'second-link'));
 
     // LM Studio: unload everything, server off.

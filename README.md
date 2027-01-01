@@ -75,6 +75,8 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.128.2 — Check your second graphics card.** [Settings → Services](docs/screenshots/desktop-shortcut.png) now distinguishes a connected cable, a reply from the second computer and **Ready to render**. The row updates as the link recovers. Changing whether it connects at startup keeps your choice even during a refresh.
+
 **1.128.1 — More space for 3D scenes.** Keep up to 200 scenes, enough for all 103 ready scenes and your own versions. Opening a ready scene always makes a separate copy.
 
 **1.128.0 — 100 new places to set a scene.** In [3D scene](docs/guide.md#3d-scene), choose **Browse scenes** to explore 50 new interiors and 50 new exteriors. Preview a fireside reading room, a marina, a jazz café or a castle gate. Search by place or by an object you want in the shot. Each choice opens a new copy with people, props, lighting and a camera you can change. The three original shortcuts are still there. Kneeling figures now keep their feet above the floor. At night, street lamps and campfires cast warm light on nearby people and objects.

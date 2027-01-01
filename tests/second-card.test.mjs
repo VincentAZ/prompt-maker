@@ -17,11 +17,20 @@ case "$*" in
 esac
 `, { mode: 0o755 });
 process.env.SYSTEMCTL_BIN = bin;
+const nmcli = path.join(sandbox, 'nmcli'), cable = path.join(sandbox, 'cable');
+await fs.writeFile(nmcli, `#!/bin/sh
+echo GENERAL.CONNECTION:Office
+echo WIRED-PROPERTIES.CARRIER:on
+echo GENERAL.CONNECTION:GPU4090 Direct
+if [ -f ${JSON.stringify(cable)} ]; then echo WIRED-PROPERTIES.CARRIER:on; else echo WIRED-PROPERTIES.CARRIER:off; fi
+`, { mode: 0o755 });
+process.env.PM_NMCLI_BIN = nmcli;
+process.env.PM_GPU_WORKER_PORT = '0';
 const { status, connect, disconnect, connectAtStart } = await import('../lib/second-card.js');
 
 test('the second graphics card: shown where its link is set up, connected, and brought up at the start', { skip: process.platform !== 'linux' }, async t => {
-  let remote = {};
-  const comfy = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/duo/status' ? { remote } : {})));
+  let remote = {}, mode = 'auto';
+  const comfy = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/duo/status' ? { remote, mode } : {})));
   await new Promise(r => comfy.listen(0, '127.0.0.1', r));
   t.after(() => comfy.close());
   const settings = { comfyUrl: `http://127.0.0.1:${comfy.address().port}` };
@@ -36,8 +45,27 @@ test('the second graphics card: shown where its link is set up, connected, and b
   assert.equal((await status(settings)).on, false);
   assert.equal(await connectAtStart(settings), true);
   assert.deepEqual(await status(settings), { on: true, card: '', autostart: true }, 'on, the other computer not seen yet');
+  await fs.writeFile(cable, '');
+  const waiting = { on: true, card: '', autostart: true, cable: true };
+  assert.deepEqual(await status(settings), waiting, 'a live cable alone cannot render');
+  let devices = [{ name: 'cpu', type: 'cpu' }, { name: 'cuda:0 NVIDIA RTX 6000 : cudaMallocAsync' }];
+  const worker = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/system_stats' ? { devices } : {})));
+  await new Promise(r => worker.listen(0, '127.0.0.1', r));
+  t.after(() => worker.close());
+  process.env.PM_GPU_WORKER_PORT = String(worker.address().port);
+  assert.deepEqual(await status(settings), waiting, 'a different card on the same port does not count');
+  devices = [{ name: 'cuda:0 NVIDIA GeForce RTX 4090 : cudaMallocAsync' }];
+  assert.deepEqual(await status({ comfyUrl: `http://127.0.0.1:${worker.address().port}` }), waiting, 'the primary cannot double as the worker');
+  assert.deepEqual(await status(settings), { ...waiting, worker: 'NVIDIA GeForce RTX 4090' }, 'worker is up, still waiting for GPU Routing');
   remote = { name: 'NVIDIA GeForce RTX 4090' };
-  assert.equal((await status(settings)).card, 'NVIDIA GeForce RTX 4090');
+  assert.deepEqual(await status(settings), { on: true, card: remote.name, autostart: true }, 'ready only when the router sees it');
+  mode = 'local';
+  assert.deepEqual(await status(settings), { on: true, card: '', autostart: true, worker: remote.name, paused: true }, 'local-only routing cannot use the connected worker');
+  mode = 'auto';
+  remote.other = null;
+  assert.deepEqual(await status(settings), { on: true, card: '', autostart: true, worker: remote.name, checkingMemory: true }, 'worker memory still unknown');
+  remote.other = 0;
+  assert.equal((await status(settings)).card, remote.name, 'zero memory in use is a valid reading');
   assert.equal((await status({ comfyUrl: 'http://127.0.0.1:9' })).card, '', 'ComfyUI off');
   await disconnect();
   assert.equal((await status(settings)).on, false);

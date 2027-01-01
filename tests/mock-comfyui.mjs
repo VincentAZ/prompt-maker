@@ -211,7 +211,7 @@ function withJob(png) {
 // text_encoders and vae), so ⬇ Model files can show a model whose files are here (the guide's screenshots).
 export function startMockComfy(port, { png: plain, root = null, mp4 = null, previews = [], parts = false }) {
   const png = withJob(plain);
-  let healthFailed = false;
+  let healthFailed = false, secondGpu = '';
   let memoryExtension = true; // false: a ComfyUI that started without Prompt Maker's memory extension
   let outputDir = null; // where it saves instead of root/output (as if started with --output-directory)
   const prompts = [];
@@ -345,6 +345,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       return json(200, { ok: true });
     }
     if (p === '/free' && req.method === 'POST') return json(200, {});
+    if (p === '/duo/status' && secondGpu) return json(200, { remote: { name: secondGpu } });
     if (p === '/system_stats' && healthFailed) return json(500, 'Internal Server Error');
     if (p === '/system_stats') return json(200, { system: { comfyui_version: '0.38.0-mock' }, devices: [{ name: 'cuda:0 Mock GPU : cudaMallocAsync', vram_total: 8 * 2 ** 30, vram_free: 6 * 2 ** 30 }] });
     if (p === '/object_info/LoadImage') return json(200, { LoadImage: { input: { required: { image: ['COMBO', { options: root ? filesIn(path.join(root, 'input')) : [] }] } } } });
@@ -516,6 +517,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     pictures,
     finishing,
     history,
+    setSecondGpu(name) { secondGpu = name; },
     setHealthFailed(value) { healthFailed = value; },
     setMemoryExtension(value) { memoryExtension = value; },
     // What it holds in memory; given a list, it holds that instead.
