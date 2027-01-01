@@ -1,0 +1,107 @@
+/* Story: the script, then the player, what is picked, the strip of scenes and the one button under them. (Its screen is the Video editor's.) */
+@media (min-width: 981px) { main:has(#view-story.active) { padding: 18px 24px; } }
+.st-field { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 650; color: var(--text-2); }
+.st-field :is(input, textarea, select) { width: 100%; font-weight: 400; font-size: 14px; color: var(--text); }
+.st-field small { font-weight: 400; color: var(--muted); }
+.st-field textarea, .st-place textarea, .st-who textarea { line-height: 1.45; resize: vertical; }
+#view-story .seg button[aria-pressed="true"] { background: var(--text); color: var(--ink); font-weight: 800; }
+#view-story .seg button { padding-inline: 10px; }
+.st-start { display: grid; gap: 14px; max-width: 980px; margin: 0 auto; padding: 22px; }
+.st-start[hidden] { display: none; }
+.st-start h2 { margin: 0; font-size: 22px; }
+.st-start > textarea { width: 100%; font-size: 16px; line-height: 1.55; resize: vertical; }
+.st-start-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+.st-wide { flex: 1 1 260px; }
+.st-start .row { align-items: center; gap: 14px; }
+.st-start .row p { margin: 0; }
+
+.st-board { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(300px, 1fr) auto auto; gap: 14px; height: calc(100dvh - var(--st-above, 160px)); min-height: 640px; }
+.st-board[hidden] { display: none; }
+.st-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px; }
+.st-play { display: flex; align-items: center; gap: 12px; }
+.st-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#stHead { flex: 1; min-width: 60px; }
+#stSide > .btn { justify-self: start; }
+.st-play .hint { margin: 0; }
+.st-play .off { color: var(--warn); }
+.ve-screen .st-said { position: absolute; inset: auto 8% 6%; z-index: 4; margin: 0; padding: 0; text-align: center; font-size: clamp(14px, 3.2cqw, 26px); font-weight: 600; line-height: 1.25; color: #fff; text-shadow: 0 0 3px #000, 0 1px 6px #000; pointer-events: none; }
+.st-beside { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 14px; }
+.st-beside > .seg { flex: none; }
+#stTabs button { flex: auto; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+.st-side { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding-right: 4px; }
+.st-side h2 { margin: 0; font-size: 16px; }
+.st-side p { margin: 0; }
+.st-head { display: flex; align-items: center; gap: 2px; }
+.st-head h2 { margin-right: auto; }
+.st-two { display: flex; align-items: center; gap: 8px; }
+.st-two > :is(select, input) { flex: 1; min-width: 0; }
+.st-two .check { font-size: 13px; }
+.st-made, .st-place { display: grid; gap: 8px; justify-items: start; }
+.st-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-thumbs:empty { display: none; }
+.st-thumb { width: 74px; height: 56px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 8px; background: var(--media-bg); cursor: pointer; }
+.st-thumb :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.st-thumb[aria-pressed="true"] { border-color: var(--hot); }
+.st-thumb:hover { border-color: color-mix(in srgb, var(--hot) 60%, transparent); }
+.st-bad { color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+.st-fold { display: grid; gap: 10px; }
+.st-fold summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.st-fold > .st-field { margin-top: 10px; }
+.st-who { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.st-who > :is(img, i) { width: 56px; height: 70px; border-radius: 10px; object-fit: cover; object-position: 50% 20%; background: var(--media-bg); }
+.st-who > i { display: grid; place-items: center; font-style: normal; font-size: 20px; color: #c9d6cf; }
+.st-who > div { display: grid; gap: 6px; min-width: 0; }
+.st-place { justify-items: stretch; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.st-place > .btn { justify-self: start; }
+
+.st-strip { grid-column: 1 / -1; display: flex; gap: 8px; margin: 0; padding: 2px 2px 8px; overflow-x: auto; list-style: none; }
+.st-strip li { flex: calc(var(--long, 3)) 0 calc(56px + var(--long, 3) * 22px); min-width: 104px; max-width: 320px; }
+.st-strip .st-more { flex: none; min-width: 64px; }
+.st-strip button { display: grid; gap: 3px; width: 100%; padding: 4px; border: 2px solid transparent; border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
+.st-strip button[aria-pressed="true"] { border-color: var(--hot); }
+.st-strip button.before { box-shadow: -4px 0 0 var(--hot); }
+.st-strip button.after { box-shadow: 4px 0 0 var(--hot); }
+.st-face { position: relative; display: block; height: 78px; overflow: hidden; border-radius: 7px; background: var(--media-bg); }
+.st-face :is(img, video) { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.st-face em { display: block; padding: 6px 8px; font-size: 12px; font-style: normal; line-height: 1.3; color: #c9d6cf; }
+.st-has { position: absolute; right: 5px; bottom: 5px; padding: 0 6px; border-radius: 5px; background: #000a; color: #fff; font-size: 11px; font-style: normal; }
+.st-row { display: flex; justify-content: space-between; font-size: 13px; }
+.st-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-mark { min-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+.st-mark.on { color: var(--hot); }
+.st-mark.bad { color: var(--danger); }
+.st-more button { height: 100%; place-content: center; text-align: center; border: 1px dashed var(--line-2); background: none; }
+.st-more small { display: block; }
+
+.st-go { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; }
+.st-go p { flex: 1 1 260px; margin: 0; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
+.st-go progress { flex: 0 1 300px; height: 10px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: color-mix(in srgb, var(--hot) 18%, transparent); }
+.st-go progress::-webkit-progress-bar { background: transparent; }
+.st-go progress::-webkit-progress-value { border-radius: 5px; background: var(--hot); transition: width 0.4s; }
+.st-go progress::-moz-progress-bar { border-radius: 5px; background: var(--hot); }
+body:has(#view-story.active) .toast { bottom: 104px; } /* (not over the next step) */
+.st-go .primary { min-height: 42px; }
+
+.st-paper { display: none; }
+@media print {
+  body.st-printing > :not(:has(#stPaper)), body.st-printing main > :not(#view-story), body.st-printing #view-story > :not(#stPaper) { display: none !important; }
+  body.st-printing :has(#stPaper) { display: block !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body.st-printing :has(> main) > :not(main) { display: none !important; }
+  body.st-printing .st-paper { display: block; color: #000; font-size: 11px; }
+  .st-paper h1 { margin: 0; font-size: 20px; }
+  .st-paper ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
+  .st-paper li { break-inside: avoid; }
+  .st-paper-face { max-height: 220px; margin-bottom: 4px; border: 1px solid #999; background: #eee; }
+  .st-paper-face img { width: 100%; height: 100%; object-fit: cover; }
+  .st-paper p { margin: 3px 0 0; }
+}
+@media (max-width: 980px) {
+  .st-board { display: flex; flex-direction: column; height: auto; min-height: 0; }
+  .st-stage .ve-screen { flex: none; height: 52vw; max-height: 60vh; min-height: 200px; }
+  .st-side { overflow: visible; }
+  .st-stage { order: -2; }
+  .st-strip { order: -1; } /* (the scenes stay beside the picture, not under everything about one of them) */
+  .st-go { position: sticky; bottom: 0; z-index: 5; }
+  .st-go p { flex: 1 1 130px; font-size: 13px; }
+  .st-play { flex-wrap: wrap; }
+}

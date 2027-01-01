@@ -24,15 +24,18 @@ const menu = (inside, of) => `<details class="snd-menu"><summary class="btn smal
 const several = (n, one) => `${number(n)} ${one}${n === 1 ? '' : 's'}`;
 const when = at => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return today ? `today ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : d.toLocaleDateString([], { day: 'numeric', month: 'short' }); };
 
+// About how many credits saying this takes. (What this voice really cost before, this way, beats any price list.)
+function creditsFor(voice, length, model, made) {
+  const before = made.find(s => s.kind === 'speech' && s.cost > 0 && s.text && s.voice?.id === voice.id && s.model === model?.id);
+  return Math.ceil(length * (before ? before.cost / before.text.length : (model?.rate || 1) * (voice.rate || 1)));
+}
 // What an order costs, in the words under the button. made: your earlier sounds (what they cost tells the next one).
 export function costWords({ kind, voice, length, takes, seconds, model, made = [] }) {
   if (kind === 'speech') {
     if (!voice) return 'Pick a voice to see what it costs.';
     if (voice.source !== 'elevenlabs') return 'Free: made on this computer.';
     if (!length) return 'Costs ElevenLabs credits: about one a character.';
-    // (What this voice really cost before, this way, beats any price list.)
-    const before = made.find(s => s.kind === 'speech' && s.cost > 0 && s.text && s.voice?.id === voice.id && s.model === model?.id);
-    const one = Math.ceil(length * (before ? before.cost / before.text.length : (model?.rate || 1) * (voice.rate || 1)));
+    const one = creditsFor(voice, length, model, made);
     return `About ${several(one, 'ElevenLabs credit')}${takes > 1 ? ` a take, ${number(one * takes)} in all` : ''}.${voice.dollars ? ` This voice has its own price: $${voice.dollars.toFixed(2)} for 1,000 credits.` : ''}`;
   }
   const paid = made.filter(s => s.kind === kind && s.cost > 0 && s.seconds > 0), last = paid.slice(0, 5);
@@ -633,6 +636,7 @@ export function createSound({ api, toast, friendly, saved, esc, voices, saveTo, 
       if (sounds.some(s => s.kind === 'speech' && s.voice?.id === voice.id && (s.text || '').replace(/\s+/g, ' ').trim() === words)) return 'You have it already, so it costs nothing.';
       return costWords({ kind: 'speech', voice, length: text.length, takes: 1, model: account?.models?.[0], made: sounds });
     },
+    credits: (voice, length) => creditsFor(voice, length, account?.models?.[0], sounds),
     // The account and your sounds, for lineCost on another page.
     async known() { if (!account) await refresh(); await load(); },
     // This one, in the list (it came back from Recently deleted).

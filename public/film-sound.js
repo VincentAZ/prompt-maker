@@ -13,7 +13,7 @@ export const FPS = 24, RATES = [24, 25, 30, 60];
 // The one that goes with a video filmed at so many: each of its pictures is shown equally long.
 export const rateOf = filmed => (filmed > 49 && filmed < 51 || filmed > 24.5 && filmed < 26 ? 25 : filmed >= 26 && !(filmed > 47 && filmed <= 49) ? 30 : FPS);
 export const KINDS = ['speech', 'effect', 'music'];
-export const MOST_SOUNDS = 60, LOUDEST = 1.5, LONGEST_FADE = 10, SHORTEST = 0.1;
+export const MOST_SOUNDS = 80, LOUDEST = 1.5, LONGEST_FADE = 10, SHORTEST = 0.1;
 export const STARTS_AT = { speech: { gain: 1, fadeIn: 0, fadeOut: 0 }, effect: { gain: 0.8, fadeIn: 0, fadeOut: 0 }, music: { gain: 0.4, fadeIn: 0, fadeOut: 2 } };
 // The music under a voice: how loud it stays, and how long it takes to go down before the voice and come back after it.
 export const DIP = { to: 0.35, before: 0.25, after: 0.6 };

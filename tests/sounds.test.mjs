@@ -187,6 +187,27 @@ test('a line for a video that was lost halfway is only paid for again when you a
   assert.equal(asked('/v1/text-to-speech/').length, before + 1);
 });
 
+test('a line of a story: said once for all its scenes, again only when you ask, never twice under one number, and not after Stop', async () => {
+  const n = () => asked('/v1/text-to-speech/').length, before = n(), line = { voice: rachel.id, text: 'The tide  is turning.' };
+  const [one, two] = await Promise.all([sounds.lineFor({}, line), sounds.lineFor({}, { ...line, text: 'The tide is turning.' })]);
+  assert.equal(one.id, two.id); assert.equal(n(), before + 1);
+  await sounds.change(one.id, { star: true });
+  // Say it again: a new take, and that is the one that is used. After a restart the same order finds what it made.
+  const order = crypto.randomUUID(), other = await sounds.lineFor({}, line, { again: true, order });
+  assert.notEqual(other.id, one.id); assert.equal(n(), before + 2);
+  assert.equal((await sounds.lineFor({}, line)).id, other.id);
+  assert.equal((await sounds.lineFor({}, line, { again: true, order })).id, other.id); assert.equal(n(), before + 2);
+  // Stopped before it was ordered: nothing goes out. Somebody else who waits for the same line still gets it.
+  const stop = new AbortController(), fresh = { voice: rachel.id, text: 'Nobody hears this one.' };
+  stop.abort();
+  await assert.rejects(sounds.lineFor({}, fresh, { signal: stop.signal }), { name: 'AbortError' });
+  await assert.rejects(sounds.lineFor({}, line, { again: true, signal: stop.signal }), { name: 'AbortError' });
+  assert.equal(n(), before + 2);
+  const [gone, here] = await Promise.allSettled([sounds.lineFor({}, fresh, { signal: stop.signal }), sounds.lineFor({}, fresh)]);
+  assert.deepEqual([gone.reason?.name, here.value?.text], ['AbortError', 'Nobody hears this one.']); assert.equal(n(), before + 3);
+  for (const s of [one, other, here.value]) await sounds.remove(s.id, { aside: false });
+});
+
 test('voices from a description stay to choose from', async () => {
   await assert.rejects(async () => sounds.designVoices({ description: 'a man' }), { status: 400 });
   const words = { description: 'A tired old sailor, slow and warm' };

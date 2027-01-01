@@ -18,6 +18,9 @@ import * as eleven from './lib/elevenlabs.js';
 import * as people from './lib/people.js';
 import * as sounds from './lib/sounds.js';
 import { validClip, validSounds, validWords } from './lib/films.js';
+import { buildStoryMessages, storyRef } from './lib/stories.js';
+import { storyWork } from './lib/story-work.js';
+import { jsonIn, partsOf, plainScenes, scenesFrom } from './public/story-plan.js';
 import { PAGE_ID } from './lib/page-versions.js';
 import { loadedModels, releaseModel, releaseFile, acquireGpu, withGpu, memoryError, isOutOfMemory } from './lib/gpu.js';
 import * as cloud from './lib/cloud.js';
@@ -400,7 +403,7 @@ function pickParams(body, model, looks = []) {
     length: store.LENGTHS.includes(body.length) ? body.length : model.defaults.length,
     ...lookParams(body, looks), // the camera-and-light look picked in step 2; nothing: the Brain picks
     ...(model.characterSheet && (body.characterSheet === '' || cleanSheet(body.characterSheet)) ? { characterSheet: cleanSheet(body.characterSheet) || '' } : {}), // the person's traits (step 3); '': left out on purpose, so none is written
-    ...(model.kind === 'video' && body.line?.voice && String(body.line.text || '').trim() ? { line: { voice: String(body.line.voice).slice(0, 80), text: String(body.line.text).replace(/\s+/g, ' ').trim().slice(0, 600) } } : {}), // what they say, in which voice (step 3)
+    ...(model.kind === 'video' && body.line?.voice && String(body.line.text || '').trim() ? { line: { voice: String(body.line.voice).slice(0, 80), text: String(body.line.text).replace(/\s+/g, ' ').trim().slice(0, 600), ...(/^[\w-]{1,60}$/.test(body.line.sound || '') ? { sound: body.line.sound, hold: Math.min(60, Math.max(0, Number(body.line.hold) || 0)) } : {}) } } : {}), // what they say, in which voice (step 3)
   };
 }
 
@@ -423,7 +426,13 @@ async function personOf(src) {
 }
 
 // 🎙 The line said in the voice, as a clip the video model follows: { voice: { id, name }, text, file, seconds }.
+// sound: it was said already, and is one of your sounds: that one, with silence after it until the scene is over (hold).
 async function spokenLine(settings, line) {
+  if (line.sound) {
+    // (Only the recording of these words in this voice.)
+    const kept = (await sounds.list()).find(s => s.id === line.sound), who = await voice.findVoice(line.voice);
+    if (kept && who && (oneLine(kept.text) !== oneLine(line.text) || (kept.voice && kept.voice.id !== who.id))) return spokenLine(settings, { ...line, sound: (await sounds.lineFor(settings, line)).id });
+    const r = await sounds.clipOf(line.sound, line.hold); return { voice: r.voice || { id: line.voice, name: '' }, text: line.text, file: r.file, seconds: r.seconds, sound: line.sound, ...(line.hold ? { hold: line.hold } : {}) }; }
   const r = await sounds.sayLine(settings, { voice: line.voice, text: line.text });
   return { voice: r.voice, text: line.text, file: r.file, seconds: r.seconds };
 }
@@ -545,13 +554,14 @@ async function generate(req, res) {
   if (person) params.person = person;
   const chain = chainRef(body.chain);
   const batch = typeof body.batch === 'string' ? body.batch.trim().slice(0, 60) : ''; // the saved batch this run belongs to
+  const story = storyRef(body.story); // the scene of a story it is for
   // The line is said last, when nothing else can be missing any more: in an ElevenLabs voice it costs credits.
   const sayLine = async () => { if (params.line) params.line = set?.line?.file ? set.line : await spokenLine(settings, params.line); }; // (the set's clip is kept)
   // One prompt for every model in a test: what a Brain wrote for the first one, word for word (no Brain is asked again).
   const written = model.fixedPrompt ? null : writtenBefore(body);
   // A Brain that can't see may write from the words alone (a model test asks for it): the picture goes to the workflow only.
   if (body.unseen === true && imageDataUrl) params.unseen = true;
-  if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { since, model, params, imageFile, images, video, source, chain, batch, written }); }
+  if (body.manual === true || model.fixedPrompt || written) { await sayLine(); return saveManual(res, { since, model, params, imageFile, images, video, source, chain, batch, story, written }); }
 
   const llm = keepThinking(await prepareLlm(settings, body.llmModel, Boolean(imageDataUrl) && !params.unseen), body.kept);
   if (llm.vision !== false) delete params.unseen; // (this one sees it)
@@ -635,6 +645,7 @@ async function generate(req, res) {
         ...(source ? { source } : {}),
         ...(chain ? { chain } : {}),
         ...(batch ? { batch } : {}),
+        ...(story ? { story } : {}),
         variations: texts.map((text, i) => ({ versions: [{ text, instruction: null, createdAt: now, llmModel, llmName: llm.name, ...(thoughts[i] ? { reasoning: thoughts[i] } : {}), ...(keeps[i] ? { kept: keeps[i] } : {}) }] })),
       });
       stream.send({ type: 'saved', entry });
@@ -652,7 +663,7 @@ async function generate(req, res) {
 // ✍️ Your own prompt: the theme is the take, word for word, and no Brain is asked. It streams like a written take,
 // so the page shows and renders it the same way. A model with a fixed prompt (fixed) takes that one instead.
 // written: takes a Brain wrote for another model (writtenBefore), kept as that Brain's.
-async function saveManual(res, { since, model, params, imageFile, images = [], video, source, chain, batch, written = null }) {
+async function saveManual(res, { since, model, params, imageFile, images = [], video, source, chain, batch, story, written = null }) {
   const texts = written ? written.texts : [model.fixedPrompt || params.theme];
   if (!texts[0]) throw store.httpError(400, 'Type or paste your prompt in step 2.');
   const by = written ? { llmModel: written.llmModel, llmName: written.llmName } : {};
@@ -676,6 +687,7 @@ async function saveManual(res, { since, model, params, imageFile, images = [], v
       ...(source ? { source } : {}),
       ...(chain ? { chain } : {}),
       ...(batch ? { batch } : {}),
+      ...(story ? { story } : {}),
       variations: texts.map(text => ({ versions: [{ text, instruction: null, createdAt: now, ...by }] })),
     });
     stream.send({ type: 'saved', entry });
@@ -855,6 +867,126 @@ async function surprise(req, res) {
   }
   stream.end();
 }
+
+// 📖 A script, or an idea, made into scenes (public/story-plan.js). A long script goes in parts, each answer is checked, and one
+// that can't be used is asked for once more; then its part comes straight from the script, for you to go on with.
+const freshId = () => crypto.randomBytes(6).toString('hex');
+async function storyScenes(req, res) {
+  const body = await readBody(req), settings = await store.getSettings();
+  const parts = partsOf(String(body.script || '').slice(0, 40000));
+  if (!parts.length) throw store.httpError(400, 'Paste your script, or write what it is about.');
+  const names = (list, keys) => (Array.isArray(list) ? list : []).slice(0, 30).filter(x => x && typeof x.id === 'string').map(x => Object.fromEntries(keys.map(k => [k, k === 'id' ? x.id.slice(0, 20) : x[k] ?? (['person', 'voice', 'still'].includes(k) ? null : '')])));
+  let known = { title: '', look: String(body.look || '').slice(0, 300), cast: names(body.cast, ['id', 'name', 'looks', 'wears', 'person', 'voice']), places: names(body.places, ['id', 'name', 'looks', 'still']) };
+  const llm = await prepareLlm(settings, body.llmModel, false), long = Math.min(3600, Math.max(0, Number(body.long) || 0));
+  const stream = await startStream(res, settings, llm, parts.length, false), plain = [];
+  try {
+    for (const [i, part] of parts.entries()) {
+      stream.send({ type: 'status', text: parts.length > 1 ? `Reading your script, part ${i + 1} of ${parts.length}…` : 'Making the scenes…' });
+      let made = null, wrong = '';
+      for (let turn = 0; turn < 2 && !made; turn++) {
+        const raw = await writeText(settings, llm, { model: llm.id, messages: buildStoryMessages({ part, n: i + 1, total: parts.length, known, long, wrong }), ...sampling(settings, turn ? 0.2 : 0.5, llm), max_tokens: Math.max(settings.maxTokens, 6000) }, { signal: stream.signal, onStatus: text => stream.send({ type: 'status', text }) });
+        llm.loaded = true;
+        try { made = scenesFrom(jsonIn(raw), part.lines, known, freshId); } catch (err) { wrong = err.message; }
+      }
+      if (!made) { made = plainScenes(part, known, freshId); plain.push(i + 1); }
+      known = { title: known.title || made.title, look: known.look || made.look, cast: made.cast, places: made.places };
+      stream.send({ type: 'scenes', part: i + 1, parts: parts.length, ...known, scenes: made.scenes });
+    }
+    stream.send({ type: 'done', index: 0, text: '', plain });
+  } catch (err) {
+    if (err.name !== 'AbortError') stream.send({ type: 'error', message: err.message });
+  }
+  stream.end();
+}
+
+// What a story is having made (lib/story-work.js) goes through the same doors as what the pages ask for.
+const inHouse = `http://${!HOST || HOST === '0.0.0.0' ? '127.0.0.1' : HOST === '::' ? '[::1]' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
+// (Not with fetch: that gives up on an answer that is silent for five minutes, and a render can wait longer for its turn.)
+const ask = (where, body, signal) => new Promise((done, fail) => {
+  const req = http.request(inHouse + where, { method: body ? 'POST' : 'GET', headers: { Origin: inHouse, 'Content-Type': 'application/json' }, signal }, res => {
+    if (res.statusCode < 400) return done(res);
+    let text = '';
+    res.setEncoding('utf8').on('data', d => { text += d; }).on('error', fail).on('end', () => {
+      let says = '';
+      try { says = JSON.parse(text).error; } catch { /* not ours */ }
+      fail(store.httpError(res.statusCode, says || `That didn't work (${res.statusCode}).`));
+    });
+  });
+  req.on('error', fail);
+  req.end(body ? JSON.stringify(body) : undefined);
+});
+async function events(res, each) {
+  let rest = '';
+  const text = new TextDecoder();
+  for await (const bytes of res) {
+    rest += text.decode(bytes, { stream: true });
+    for (let at; (at = rest.indexOf('\n')) >= 0; rest = rest.slice(at + 1)) if (rest.slice(0, at).trim()) each(JSON.parse(rest.slice(0, at)));
+  }
+}
+const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
+const callOff = id => () => { const run = runs.get(id); if (run) run.abort(); else calledOff.add(id); }; // (not on its way yet: it never starts)
+const making = storyWork({
+  file: store.STORY_WORK_FILE,
+  say: async (line, signal, order) => sounds.lineFor(await store.getSettings(), line, { again: line.again === true, order, signal }),
+  async write(order, signal, stage) {
+    // What someone looks like is written once: the sheet they have by now, also when it was written for the scene before.
+    const who = order.person?.id && order.characterSheet === undefined ? await people.get(order.person.id) : null;
+    let entry = null, failed = '';
+    await events(await ask('/api/generate', { ...order, ...(who?.sheet ? { characterSheet: who.sheet } : {}) }, signal), ev => {
+      if (ev.type === 'status') stage(ev.text); else if (ev.type === 'error') failed = ev.message; else if (ev.type === 'saved') ({ entry } = ev);
+    });
+    if (!entry) throw new Error(failed || 'The Brain wrote nothing.');
+    return entry;
+  },
+  // The story still has that scene, and it still says that line.
+  async wanted({ story, scene, what, order }) {
+    const s = (await store.getStories()).pages.find(p => p.id === story);
+    if (!s || what === 'place') return Boolean(s?.places.some(p => p.id === scene));
+    const x = s.scenes.find(one => one.id === scene), line = what === 'line' ? order.text : order.line?.text;
+    return Boolean(x) && (!line || oneLine(line) === oneLine(x.says?.text));
+  },
+  async draw({ entry, what, flow, count, size, folder, runId }, signal, now) {
+    let failed = '', other = 0; // other: pictures where a clip was asked for
+    const there = async () => {
+      const had = await store.getHistory(entry);
+      if (!had) throw store.httpError(404, 'Its prompt was deleted meanwhile.');
+      const all = had.variations.flatMap(v => v.renders || []), fit = what === 'clip' ? all.filter(r => r.files.some(f => f.kind === 'video')) : all;
+      other = all.length - fit.length;
+      return fit.length;
+    };
+    const follow = async id => {
+      const stop = callOff(id);
+      if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+      try {
+        await events(await ask(`/api/renders/${id}/watch`, null, signal), ev => {
+          if (ev.type === 'error') failed = ev.message;
+          const job = renderJobs.get(id);
+          if (job) now({ stage: job.now.stage, pct: job.now.pct });
+        });
+      } finally { signal.removeEventListener('abort', stop); }
+    };
+    // What ComfyUI was busy with when the app was closed is followed, not asked for a second time.
+    for (let waited = 0; ; waited++) {
+      const job = [...renderJobs.values()].find(j => j.historyId === entry && !j.done);
+      if (job) await follow(job.runId);
+      else if (!Object.values(await store.listRendering()).some(r => r.historyId === entry)) break;
+      else if (waited > 200) throw new Error('ComfyUI may still be busy with this one from before. Look at Your renders, and try again in a moment.');
+      else await new Promise(r => setTimeout(r, 300));
+      signal.throwIfAborted();
+    }
+    const had = await there();
+    if (had >= count) return had;
+    failed = '';
+    const off = callOff(runId);
+    signal.addEventListener('abort', off, { once: true });
+    try { (await ask('/api/render', { runId, historyId: entry, index: 0, workflowId: flow, count: count - had, folder, newSeed: true, ...(size ? { size } : {}) }, signal)).resume(); } finally { signal.removeEventListener('abort', off); }
+    await follow(runId);
+    const all = await there();
+    if (!all && other && !signal.aborted) throw new Error(`“${(await wf.getWorkflow(flow))?.name || 'This workflow'}” saves a picture, not a video. Choose another model for clips under “The whole film”, or another workflow for this one on the Models page.`);
+    if (failed && all < count && !signal.aborted) throw new Error(all ? `${all} of ${count} are ready. The next one: ${failed}` : failed);
+    return all;
+  },
+});
 
 // 🧾 A person's character sheet, written from their main photo by a Brain that sees pictures. It is sent back to be read
 // and kept (or not); nothing is written over here.
@@ -1535,6 +1667,7 @@ async function deleteEverything({ keep = null } = {}) {
   for (const job of renderJobs.values()) if (!job.done) runs.get(job.runId)?.abort();
   for (const job of joining.values()) job.stop.abort();
   sounds.stopAll();
+  making.forget();
   await finish.stopAll();
   const aside = (await store.listDeleted().catch(() => [])).flatMap(t => t.entry || []), before = [...await store.listHistory(), ...aside];
   const renders = before.flatMap(e => e.variations.flatMap(v => v.renders || []));
@@ -2222,7 +2355,7 @@ async function renderTake(req, res) {
         imageNames,
         videoName,
         audioName,
-        minSeconds: audioName && entry.line?.seconds ? Math.ceil((entry.line.seconds + 1) * 10) / 10 : 0,
+        minSeconds: audioName && entry.line?.seconds ? Math.max(Math.ceil((entry.line.seconds + 1) * 10) / 10, entry.line.hold || 0) : 0,
         aspectRatio: own.aspectRatio,
         resolution: own.resolution,
         duration: own.duration,
@@ -2243,7 +2376,7 @@ async function renderTake(req, res) {
       const onSecond = releaseGpu.second ? `Rendering on ${releaseGpu.second.name}…` : ''; // the second graphics card makes this one
       promptId = await comfy.queuePrompt(base, prompt, clientId, releaseGpu.second ? { gpu_route: 'worker' } : null);
       renderedAt.set(workflow.id, Date.now());
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, take: variation.id, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(folder ? { folder } : {}) }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, take: variation.id, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(audioName ? { lined: true } : {}), ...(folder ? { folder } : {}) }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -2330,7 +2463,7 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
       const clip = lined && entry.line?.seconds > 0 ? files.find(f => f.kind === 'video') : null;
       if (clip) {
         const full = path.join(store.RENDERS_DIR, clip.file);
-        const to = Math.round((entry.line.seconds + 0.35) * 100) / 100;
+        const to = Math.max(Math.round((entry.line.seconds + 0.35) * 100) / 100, entry.line.hold || 0); // (hold: a scene goes on after its line)
         const long = await videotools.probe(full).catch(() => null);
         if (long?.seconds > to + 0.25) {
           stream.send({ type: 'node', i, title: 'Cutting the clip to the line…' });
@@ -2459,7 +2592,7 @@ async function adoptRender(settings, promptId, rec) {
     stream.send({ type: 'queued', i: 0, applied: rec.applied || {} });
     const done = await comfy.watch(base, promptId, rec.clientId, graph, { signal: stream.signal, parts: rec.parts, onEvent: ev => { if (ev.type !== 'preview') stream.send({ ...ev, i: 0 }); } });
     stream.signal.removeEventListener('abort', onAbort);
-    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, ...(rec.person === false ? { person: false } : {}), seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], folder: rec.folder || null, asked: rec.asked || null });
+    const render = await keepRender({ settings, base, entry, index: at, take: variation.id ?? null, versionIndex, fromRender: rec.fromRender || null, text: rec.text ?? variation.versions[versionIndex].text, workflow: { id: rec.workflowId, name: rec.workflowName, modelId: rec.modelId, modelName: rec.modelName, ...(rec.person === false ? { person: false } : {}), seedMode: rec.seedMode || 'random', overrides: rec.overrides || {} }, applied: { ...(rec.applied || {}) }, parts: rec.parts, done, promptId, count: rec.count || 1, t0: rec.queuedAt || Date.now(), stream, i: 0, inputs: rec.inputs || [], lined: rec.lined === true, folder: rec.folder || null, asked: rec.asked || null });
     stream.send({ type: 'render', i: 0, render, folder: rec.folder || null });
   } catch (err) {
     stream.signal.removeEventListener('abort', onAbort);
@@ -2627,12 +2760,14 @@ function watchAllRenders(res) {
 }
 
 // runId: the page's own id for the job (so it can listen for it before asking), unless it's taken.
+const calledOff = new Set(); // renders stopped while they were still being prepared
 function openRenderJob(meta, wantedId = null) {
   const controller = new AbortController();
   const runId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(wantedId || '') && !renderJobs.has(wantedId) && !runs.has(wantedId) ? wantedId : crypto.randomUUID();
   const job = { ...meta, runId, events: [], previews: new Map(), watchers: new Set(), seq: 0, done: false, startedAt: Date.now(), now: { i: 0, finished: 0, pct: null, stage: 'Waiting for ComfyUI…' } };
   runs.set(runId, controller);
   renderJobs.set(runId, job);
+  if (calledOff.delete(runId)) controller.abort();
   // What the Rendering panel shows: which render of the job, how far, doing what.
   const track = ev => {
     const now = job.now;
@@ -3179,6 +3314,15 @@ async function route(req, res) {
   }
   if (p === '/api/films' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getFilms()), versions: true, soundtrack: true, own: true }); // own: this server takes in your own files, and keeps a logo and a film's rate
   if (p === '/api/films' && m === 'PUT') return sendJson(res, 200, await store.saveFilms(await readBody(req)));
+  if (p === '/api/stories' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getStories()), versions: true });
+  if (p === '/api/stories' && m === 'PUT') return sendJson(res, 200, await store.saveStories(await readBody(req)));
+  if (p === '/api/stories/scenes' && m === 'POST') return storyScenes(req, res);
+  if (p === '/api/stories/work' && m === 'GET') return sendJson(res, 200, { items: await making.list() });
+  if (p === '/api/stories/work' && m === 'POST') { const body = await readBody(req); return sendJson(res, 200, await making.add(String(body.story || ''), body.items)); }
+  if ((match = p.match(/^\/api\/stories\/work\/(stop|again|seen)$/)) && m === 'POST') {
+    const body = await readBody(req);
+    return sendJson(res, 200, { items: match[1] === 'seen' ? await making.seen(body.ids) : await making[match[1]]({ story: String(body.story || ''), item: body.item ? String(body.item) : undefined }) });
+  }
   if (p === '/api/scenes' && m === 'GET') return sendJson(res, 200, { ...store.withNames(await store.getScenes()), versions: true, views: true, hierarchy: true, photoSize: true, pins: true, models: true }); // views, hierarchy: this server keeps a scene's zoom, and its groups
   if (p === '/api/scenes' && m === 'PUT') return sendJson(res, 200, await store.saveScenes(await readBody(req)));
   if (p === '/api/images' && m === 'POST') {
@@ -3749,6 +3893,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { voice.stopWorke
 // A sound that is being made was ordered already, and may be paid for: nothing stops this program meanwhile unasked.
 function notWhileMaking({ force = false } = {}) {
   if (!force && sounds.busy()) throw store.httpError(409, 'Something is still being made on the Voices & sound page, and may be lost, with what it costs, if Prompt Maker stops now. Give it a minute.');
+  if (!force && making.busy()) throw store.httpError(409, 'Your story is still having pictures or clips made. Wait for them, or press Stop on the Story page. What is left can go on after the restart.');
   if (!force && joining.size) throw store.httpError(409, 'A video is still being put together or brought in, and is lost if Prompt Maker stops now. Give it a minute.');
 }
 function restartApp() {

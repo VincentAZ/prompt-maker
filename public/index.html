@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="video-editor.css">
   <link rel="stylesheet" href="finish.css">
   <link rel="stylesheet" href="people.css">
+  <link rel="stylesheet" href="story.css">
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="sketch.css">
   <link rel="stylesheet" href="inspector.css">
@@ -49,7 +50,7 @@
 <button type="button" id="navClose" class="icon-btn nav-close" aria-label="Close navigation">×</button>
 <a class="brand" href="#create" aria-label="Prompt Maker home"><img src="icon.svg?v=1.72.4" alt="" width="30" height="30"><span><span class="wordmark">prompt maker</span><small>Your local creative studio</small></span></a>
 <nav class="tabs" aria-label="Sections">
-<div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="finish" aria-label="Finish a picture" title="Finish a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l9.5-9.5M13 8l3 3M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"/></svg><span>Finish a picture</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
+<div class="nav-group"><p>Workspace</p><button type="button" data-view="create" aria-label="Create" title="Create"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Create</span></button><button type="button" data-view="gallery" aria-label="Library" title="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>Library</span></button><button type="button" data-view="sketch" aria-label="Sketch" title="Sketch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M8 16l1-4 10-10 3 3-10 10zM16 5l3 3"/></svg><span>Sketch</span></button><button type="button" data-view="pose" aria-label="Pose" title="Pose"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 7v7M5 6l7 3 7-3M12 14l-4 7M12 14l4 7"/></svg><span>Pose</span></button><button type="button" data-view="studio3d" aria-label="3D scene" title="3D scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg><span>3D scene</span></button><button type="button" data-view="finish" aria-label="Finish a picture" title="Finish a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l9.5-9.5M13 8l3 3M18 3v4M16 5h4M7 4v3M5.5 5.5h3M19 14v3M17.5 15.5h3"/></svg><span>Finish a picture</span></button><button type="button" data-view="story" aria-label="Story" title="Story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 9h10"/><rect x="3" y="13" width="5.4" height="7" rx="1"/><rect x="9.3" y="13" width="5.4" height="7" rx="1"/><rect x="15.6" y="13" width="5.4" height="7" rx="1"/></svg><span>Story</span></button><button type="button" data-view="video-editor" aria-label="Video editor" title="Video editor"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M8 4v16M16 4v16"/></svg><span>Video editor</span></button><button type="button" data-view="history" aria-label="Saved prompts" title="Saved prompts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved prompts</span><em id="historyBadge" class="badge" hidden></em></button></div>
 <div class="nav-group"><p>Your studio</p><button type="button" data-view="people" aria-label="People" title="People"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-4 3-6 6.5-6s5.9 2 6.5 6"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.2 2.6 3.5 5.5"/></svg><span>People</span></button><button type="button" data-view="models" aria-label="Models & workflows" title="Models & workflows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Models & workflows</span></button><button type="button" data-view="brains" aria-label="Brains" title="Brains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 3 3 0 0 0 6 4V4m6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 3 3 0 0 1-6 4V4M9 9h6M9 15h6"/></svg><span>Brains</span></button><button type="button" data-view="voices" aria-label="Voices & sound" title="Voices & sound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Voices &amp; sound</span></button></div>
 <div class="nav-group"><p>Automation</p><button type="button" data-view="chains" aria-label="Chains" title="Chains"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H6a4 4 0 0 0 0 8h3m6-8h3a4 4 0 0 1 0 8h-3M8 12h8"/></svg><span>Chains</span></button><button type="button" data-view="batches" aria-label="Batches" title="Batches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Batches</span></button><button type="button" data-view="jobs" aria-label="Jobs" title="Jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V3h6v3M3 6h18v15H3zM3 11h18M10 11v3h4v-3"/></svg><span>Jobs</span></button></div>
 <div class="nav-bottom"><button type="button" data-view="help" aria-label="Help" title="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8"/><path d="M12 17h.01"/></svg><span>Help</span></button><button type="button" data-view="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button></div></nav>
@@ -209,6 +210,43 @@
         </div>
         <section class="pe-works"><div class="pe-works-head"><h2 id="peMadeHead"></h2><button id="peInLibrary" type="button" class="btn small">See them in the Library</button></div><p id="peMadeNone" class="hint">What you make with them shows up here.</p><div id="peMade" class="pe-made-grid"></div></section>
       </div>
+    </section>
+    <section id="view-story" class="view" aria-label="Story">
+      <header class="ve-top st-top">
+        <h1>Story</h1>
+        <div class="ve-films">
+          <select id="stPick" aria-label="Which story"></select>
+          <button id="stNew" type="button" class="btn small">＋ New story</button>
+          <button id="stEarlier" type="button" class="btn small">🕘 Earlier versions</button>
+          <button id="stDelete" type="button" class="btn small danger">Delete story</button>
+        </div>
+        <span class="ve-kept"><span id="stKept" class="hint" role="status" title="Your stories are kept while you work"></span><button id="stRetry" type="button" class="btn small" hidden>Try again</button></span>
+        <span class="ve-steps"><button id="stUndo" type="button" class="btn small" title="Undo (Ctrl or ⌘ Z)">↶ Undo</button><button id="stRedo" type="button" class="btn small" title="Redo (Ctrl or ⌘ Shift Z)">↷ Redo</button></span>
+      </header>
+      <div id="stStart" class="card st-start">
+        <h2><label for="stScript">What is your film about?</label></h2>
+        <p class="hint">Paste a script, or write an idea in a few sentences. You get scenes to look through, then pictures, clips and a film.</p>
+        <textarea id="stScript" rows="12" maxlength="40000" spellcheck="true" placeholder="A baker opens the shop before sunrise. The first customer is a child who wants one roll, and has no money.&#10;&#10;BAKER: Then you pay me tomorrow."></textarea>
+        <div class="st-start-row">
+          <div class="st-field"><span id="stStartShape">Shape</span><div id="stShape" class="seg" role="group" aria-labelledby="stStartShape"></div></div>
+          <label class="st-field"><span>How long you want it</span><select id="stLong"></select></label>
+          <label class="st-field st-wide"><span>The look of it all <small>if you have one in mind</small></span><input id="stLook" maxlength="300" placeholder="Warm morning light, soft colours"></label>
+        </div>
+        <div class="row"><button id="stMake" type="button" class="btn primary">Make the scenes</button><p id="stMakeSay" class="hint" role="status"></p></div>
+      </div>
+      <div id="stBoard" class="st-board" hidden>
+        <section class="card st-stage" aria-label="Watch your story">
+          <div id="stScreen" class="ve-screen"><div id="stFrame" class="ve-frame"><video class="front" preload="auto" playsinline></video><img alt=""><video preload="auto" playsinline></video><img alt=""><div id="stVeil" class="ve-veil"></div><p id="stSaid" class="st-said"></p></div></div>
+          <div class="st-play"><button id="stPlay" type="button" class="ve-play" title="Play or pause (Space)" aria-label="Play your story">▶</button><span id="stTime" class="st-time"></span><input id="stHead" type="range" min="0" max="1" step="0.01" value="0" aria-label="Where you are in your story"><span id="stTotal" class="hint"></span></div>
+        </section>
+        <aside class="card st-beside" aria-label="What is in it">
+          <div id="stTabs" class="seg" role="group" aria-label="What to change"><button type="button" data-tab="scene" aria-pressed="true">This scene</button><button type="button" data-tab="cast" aria-pressed="false">Who and where</button><button type="button" data-tab="film" aria-pressed="false">The whole film</button></div>
+          <div id="stSide" class="st-side"></div>
+        </aside>
+        <ol id="stStrip" class="st-strip" aria-label="Scenes"></ol>
+        <footer class="card st-go"><p id="stSays" role="status"></p><progress id="stShare" max="1" value="0" aria-label="How far it is" hidden></progress><button id="stFresh" type="button" class="btn" hidden></button><button id="stOn" type="button" class="btn small" hidden></button><button id="stOff" type="button" class="icon-btn" title="Leave it" aria-label="Leave it" hidden>✕</button><button id="stStop" type="button" class="btn small" hidden>Stop</button><button id="stGo" type="button" class="btn primary"></button></footer>
+      </div>
+      <div id="stPaper" class="st-paper"></div>
     </section>
     <section id="view-video-editor" class="view" aria-label="Video editor">
       <header class="ve-top">
@@ -1699,6 +1737,13 @@
         <button value="no" class="btn">Keep it</button>
         <button value="ok" class="btn danger">Delete it</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="stAsk" class="modal cloud-dialog" aria-labelledby="stAskTitle" data-not-assistant>
+    <form method="dialog" class="modal-body">
+      <h2 id="stAskTitle"></h2>
+      <p id="stAskText"></p>
+      <div class="modal-foot"><button value="" class="btn">Not now</button><button id="stAskYes" value="yes" class="btn primary"></button></div>
     </form>
   </dialog>
   <dialog id="wipeDlg" class="modal cloud-dialog" aria-labelledby="wipeDlgTitle" data-not-assistant>

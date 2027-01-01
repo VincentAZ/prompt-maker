@@ -143,7 +143,7 @@ async function forgetOld(epoch) {
 // get(): { pages, current } as they are now. set(book): shows these instead ({ pages, current, revision }).
 // settled(): the pages as they are sent (without half a drag). read(): the book on the server. inPlace: the editor changes its pages as they are.
 // busy(): something is being dragged. unsaved(pages), take(files): files that belong to pages and aren't on the server yet.
-// renamed(was, id): this window's work went on as a copy, under another name.
+// renamed(was, id, pages): this window's work went on as a copy, under another name.
 // bytes: how big a book may be (0: any size). arrived(book): what the server has now, before this window's work is put with it.
 export function pageKeeper({ kind, api, bytes = 0, most = 200, inPlace = false, get, set, read, toast, what, settled = () => get().pages, busy = () => false, unsaved = () => [], take = null, arrived = () => {}, renamed = () => {} }) {
   const copy = inPlace ? page => structuredClone(page) : page => page;
@@ -275,7 +275,6 @@ export function pageKeeper({ kind, api, bytes = 0, most = 200, inPlace = false, 
         const next = putTogether(theirs.pages, allowed(changesOf(base, now.pages)), most, inPlace, bytes);
         if (next.full) { remember(); throw new Error(`Another window has work here too, and there is no room for both. Delete a few there first.`); }
         for (const [was, id] of next.renamed) { // (the steps go with the copy they belong to)
-          renamed(was, id);
           if (steps.has(was)) { steps.set(id, steps.get(was)); waiting.add(id); }
           steps.delete(was);
           waiting.delete(was);
@@ -287,6 +286,7 @@ export function pageKeeper({ kind, api, bytes = 0, most = 200, inPlace = false, 
         let current = next.pages.findIndex(p => p === open);
         if (current < 0) current = next.pages.findIndex(p => next.both.includes(p) && same(withoutId(p), withoutId(open)));
         if (current < 0) current = next.pages.findIndex(p => p.id === open.id);
+        for (const [was, id] of next.renamed) renamed(was, id, next.pages);
         set({ pages: next.pages, current: Math.max(0, current), revision: theirs.revision });
         if (next.both.length) toast(`Another window changed the same ${one}. Both are kept, side by side.`);
       }
@@ -304,7 +304,7 @@ export function pageKeeper({ kind, api, bytes = 0, most = 200, inPlace = false, 
     clearTimeout(later);
     later = setTimeout(writeSteps, 500);
   }
-  const whole = list => list.slice(list.findLastIndex(one => !(one.page || one.items || one.clips)) + 1); // (a step that is about the book, not the page, can't wait)
+  const whole = list => list.slice(list.findLastIndex(one => !(one.page || one.items || one.clips || one.scenes)) + 1); // (a step that is about the book, not the page, can't wait)
   async function writeSteps() {
     clearTimeout(later);
     const ids = [...waiting], now = round;

@@ -4,7 +4,7 @@
 //         Start it with PORT=5320 PROMPT_MAKER_DATA=<folder> SYSTEMCTL_BIN=/bin/false PROMPT_MAKER_ELEVENLABS=<address of tests/mock-elevenlabs.mjs> node server.js
 //   CLEAN (port 5321): an empty data folder, isolated XDG_CONFIG_HOME/XDG_DATA_HOME, and service commands disabled.
 //   Override DEMO, CLEAN and CDP_PORT for other local ports, CHROME_DIR for the browser profile. No conversation is generated for the Ask screenshot.
-// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
+// Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
 // usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
@@ -365,6 +365,37 @@ const steps = {
     await sleep(1500);
     if (await js(`document.querySelector('#peSheet').value !== '' || document.querySelectorAll('#peMade .pe-made').length !== 2`)) throw new Error('Expected a person with two pictures, and no words.');
     await shot('people');
+  },
+  // A story of five of the sample pictures (docs/renders), told by one voice, with the clips still to make.
+  async story() {
+    const { ask, voice, made, clean } = await sampleSounds(), pictures = [], lines = ['Forty years he has known this sea.', null, 'He has seen it at its worst.', null, 'And still he goes back.'];
+    const put = async pages => { const { revision } = await ask('/api/stories', 'GET'); const r = await ask('/api/stories', 'PUT', { pages, current: 0, revision }); if (r.error) throw new Error(r.error); };
+    const id = n => String(n).padStart(12, '0'), none = (await ask('/api/stories', 'GET')).pages[0];
+    try {
+      for (const name of ['fisherman-dock', 'same-person-harbor-bar', 'same-person-storm', 'lighthouse-storm', 'old-man-dog']) {
+        const data = (await fs.readFile(new URL(`../docs/renders/${name}.webp`, import.meta.url))).toString('base64');
+        pictures.push(await js(`(async () => {
+          const body = new Blob([Uint8Array.from(atob('${data}'), c => c.charCodeAt(0))], { type: 'image/webp' }), pic = await createImageBitmap(body);
+          const c = Object.assign(document.createElement('canvas'), { width: pic.width, height: pic.height }); c.getContext('2d').drawImage(pic, 0, 0);
+          return (await fetch('/api/own/picture?' + new URLSearchParams({ name: '${name}.png', width: pic.width, height: pic.height }), { method: 'POST', body: await new Promise(done => c.toBlob(done, 'image/png')) })).json();
+        })()`));
+      }
+      for (const text of lines.filter(Boolean)) {
+        const { id: group } = await ask('/api/sounds', 'POST', { kind: 'speech', text, voice: voice.id, takes: 1 });
+        let one = null;
+        for (let i = 0; i < 80 && !one; i++) { await sleep(250); one = (await ask('/api/sounds', 'GET')).sounds.find(x => x.group === group); }
+        made.push(one.id);
+      }
+      const still = i => { const r = pictures[i].entry.variations[0].renders[0]; return { render: r.id, file: r.files[0].file }; };
+      await put([{ ...none, title: 'The old fisherman', look: 'Cold dawn light, soft greys', teller: { id: voice.id, name: 'Narrator' }, music: made[0],
+        scenes: lines.map((text, i) => ({ id: id(i + 1), see: '', shot: '', moves: '', place: null, who: null, says: text && { text, by: null, over: true }, seconds: 4, still: still(i), clip: null })) }]);
+      await open(`${DEMO}/#story`);
+      await sleep(2500);
+      await js(`document.querySelector('#stTabs [data-tab="film"]').click(); const bar = document.querySelector('#stHead'); bar.value = 1.5; bar.dispatchEvent(new Event('input', { bubbles: true })); 1`);
+      await sleep(1500);
+      if (await js(`document.querySelectorAll('#stStrip img').length !== 5 || document.querySelector('[data-s="script"]').value !== ''`)) throw new Error('Expected five pictures, and no script.');
+      await shot('story');
+    } finally { await put([none]); for (const p of pictures) await ask(`/api/history/${p.entry.id}`, 'DELETE'); await clean(); }
   },
   // A film of the sample videos (Ramen cook, Fisherman, Pier), with a logo over it and a voice, an effect and music under it.
   async ['video-editor']() {

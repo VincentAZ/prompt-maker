@@ -34,6 +34,7 @@ The full manual for [Prompt Maker](../README.md): every page, setting and trick.
 - **✍️ Your own prompt (off by default).** Already have the prompt? Switch on **Use my own prompt, word for word** under **Your idea → Prompt options**: what you type or paste is sent to the model exactly as it is, with your image and your workflow. No Brain is asked, so LM Studio can even be off.
 - **📜 Make it again from a file.** Drop in a picture or video made with ComfyUI, A1111, Forge or Civitai and, when it keeps how it was made, **📜 Recipe inside** puts it all back in one click: its prompt word for word, the model and workflow, its LoRAs at their strengths, the seed, size and length ([more](#make-it-again-from-a-picture-or-video)).
 - **🧾 Same person, every render (Krea 2 Character, MiniMax H3 Reference).** Drop in a picture of someone and they stay themselves in brand-new pictures and clips: the Brain writes their **character sheet** once (face, eyes, hair, skin, build, marks), you can fix any line, and every take carries all of it. **🪪 Turnaround** renders them from every side and makes that the picture to follow. No denoise: the picture is the person, not a picture to repaint ([more](#same-person-every-render)).
+- **🎬 Story: a script becomes a film.** Paste a script or an idea and get scenes you can play right away, then lines in your voices, a picture for every scene, clips, and a film to cut. Every step waits for your yes, and changing one scene leaves the rest alone ([how](#story)).
 - **✨ Finish a picture.** Paint over a hand, a face or anything else and have just that spot drawn again, taken out or replaced; then make the picture 2 or 4 times larger. Your original stays as it is ([how](#finish-a-picture)).
 - **🎙 Voices, sound effects and music.** Describe a voice once ("a woman in her late twenties, warm light alto, soft Midwestern lilt"), hear it, and keep it by name: every line you write can then be said in it, on this computer, for free. Connect your own ElevenLabs account and you also get its studio voices, any sound effect you can describe, and music. Make a few takes, listen, and star the best. In a video on MiniMax H3 the person in your picture says the line, lips in time. See [Voices](#voices).
 - **🕺 Character animation (Wan Animate 2).** Give it a character image and a motion video: your character performs the video's moves, in a setting and from a camera angle you describe. The Brain watches the video (a sheet of its frames) to name the motion, and ComfyUI's own Wan Animate 2 templates are one click away, set up for you. A model file your ComfyUI lacks is one **⬇ Download** away, and a video's black bars one **✂️ Crop** away.
@@ -185,7 +186,7 @@ On **Windows**, the installer does all of this as it installs (see [Installation
 
 ## Using Prompt Maker
 
-The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **3D scene**, **Finish a picture**, **Video editor**, **Saved prompts**), Your studio (**Models & workflows**, **Brains**, **Voices & sound**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
+The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **3D scene**, **Finish a picture**, **Story**, **Video editor**, **Saved prompts**), Your studio (**People**, **Models & workflows**, **Brains**, **Voices & sound**), Automation (**Chains**, **Batches**, **Jobs**), and **Settings**. On a phone, open the navigation button in the top bar. Existing `#gallery`, `#history`, and `#models/brains` links still work.
 
 ### Create
 
@@ -365,7 +366,7 @@ Open **Workspace → Sketch** to draw a picture that shows what goes where, or t
 
 One **Undo** takes it all away again. This needs no download and works without ComfyUI.
 
-Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Each sketch keeps its own **Undo**, also after you open another one or reload. A sketch holds up to 5,000 marks, and you can keep 100 sketches. **Delete sketch** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Pictures already sent to Create stay separate.
+Prompt Maker saves edits automatically. Under **Your sketches**, click a small picture to reopen it, **Make a copy** to try a different layout, or **New** for fresh paper. Wait for **Saved** before closing. Each sketch keeps its own **Undo**, also after you open another one or reload. A sketch holds up to 5,000 marks, and you can keep 100 sketches. **Delete sketch** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-story-or-film). Pictures already sent to Create stay separate.
 
 <img src="screenshots/sketch.png" alt="Sketch: two people, labelled boxes and an arrow on a sheet of paper, the drawing tools on the left, and color, layers and paper on the right" width="900">
 
@@ -420,7 +421,7 @@ To arrange posed people with objects in a room or street and choose your view, t
 
 **Download PNG** saves the stick figure, for use in other tools.
 
-Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. If a save fails, the line under the title says so, with **Try again**. Each pose keeps its own **Undo**, also after you open another one or reload. **Delete pose** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Pictures already sent to Create stay separate.
+Prompt Maker saves poses automatically. Under **Your poses**, click a small picture to reopen it, **Make a copy** to try a change, or **New** for a standing figure. If a save fails, the line under the title says so, with **Try again**. Each pose keeps its own **Undo**, also after you open another one or reload. **Delete pose** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-story-or-film). Pictures already sent to Create stay separate.
 
 **Keyboard.** With the picture focused, use `[` and `]` to pick a body part and the arrow keys to move it (Shift for bigger steps). Escape lets go of it. + and − zoom and 0 fits everyone. With no part picked, the arrow keys slide the picture. Ctrl+Z undoes the last change and Ctrl+Shift+Z redoes it. On a Mac use ⌘ in place of Ctrl.
 
@@ -456,7 +457,7 @@ Open **Workspace → 3D scene** to arrange people and objects in a room or a str
 
 **Bring in your own 3D model.** Choose **Import a 3D model** or drop a **GLB** file (up to 60 MB, with its textures inside). It stands on the floor and moves, turns and changes size like everything else. Animations are not played. The file is kept with your scenes and removed when no scene uses it any more.
 
-Scenes are saved automatically: choose one from **Scene**, change its name in the box, or use **New** to start another. **Delete scene** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-or-film). Wait for **Saved** before closing; if saving fails, use **Try again**. Each scene keeps its own **Undo**, also after you open another one or reload.
+Scenes are saved automatically: choose one from **Scene**, change its name in the box, or use **New** to start another. **Delete scene** asks first, and for 30 days you can bring it back: [Bring back a sketch, pose, scene or film](#bring-back-a-sketch-pose-scene-story-or-film). Wait for **Saved** before closing; if saving fails, use **Try again**. Each scene keeps its own **Undo**, also after you open another one or reload.
 
 **Your view is exactly what is sent.** What is in the picture, and from where you look at it, is what Create gets, close-ups too; handles and posing dots are left out. Choose the kind of picture beside **Use on Create**:
 
@@ -470,11 +471,11 @@ Scenes are saved automatically: choose one from **Scene**, change its name in th
 **What to expect.** The 3D scene picture is a rough guide, like a sketch. In test renders of **Café table**, MOSS Image Pose on **MOSS SFT 8-bit** kept both people, the table and the room, and made them real; **MOSS Base** with a low **CFG** left one of them with a mannequin's head. The same two people sent with **Only the poses** came out sharper on MOSS SFT, MOSS Base and Dirty-Moss V2, and the mannequin's head was gone. The room is then not copied, so describe it in **Your idea**.
 
 
-### Bring back a sketch, pose, scene or film
+### Bring back a sketch, pose, scene, story or film
 
 <img src="screenshots/earlier-versions.png" alt="Earlier versions in 3D scene: a small picture of how the scene was before, and the deleted scenes, each with Bring back" width="900">
 
-Choose **🕘 Earlier versions** in **Sketch**, **Pose**, **3D scene** or the **Video editor**. It shows how the open page (or film) was before, with the time, and the ones you deleted.
+Choose **🕘 Earlier versions** in **Sketch**, **Pose**, **3D scene**, **Story** or the **Video editor**. It shows how the open page (or story, or film) was before, with the time, and the ones you deleted.
 
 - **Bring back** puts one back. How the page is now isn't lost: **Undo** takes you back to it. A deleted page comes back at the end of the row, with the photos and 3D models in it.
 - **A version is kept every few minutes** while you work, and always just before a lot disappears at once (**Clear**, for one). After an hour one an hour stays, and after a day one a day. **Undo** has the steps between.
@@ -588,6 +589,54 @@ You can leave the page while something is being made. **■ Stop** makes no more
 - **An ElevenLabs voice on Create** says the line when you create, and that uses credits: under the line you see about how many. Have you made the same words with the same voice before? Then your starred take is used (or else the newest), and it costs nothing.
 - **Where it lives:** `voice/` in your data folder: the packages (`site/`), the models (`hf/`), your voices (`voices.json`) and their clips (`clips/`). Delete the folder to start over. The sounds you made are in `sounds/`.
 
+### Story
+
+<img src="screenshots/story.png" alt="Story: the film so far at the left, one scene with its picture, words and clip at the right, every scene in a row below, and one button for the next step" width="900">
+
+Paste a script, or write an idea in a few sentences, and make a whole film of it: scenes, voices, pictures, clips, and at the end a film in the [Video editor](#the-video-editor) to cut and export. You can look and change your mind at every step, and a change only touches what it changes.
+
+**From a script to a film**
+
+1. **Paste your script** and press **Make the scenes**. The Brain in the top bar reads it and splits it into scenes: what you see, how close we are, what happens, who is in it and where. What is said stays in your words, letter for letter, and a line the Brain forgets is put back where it belongs. A name with a colon says who speaks (*BAKER: Good morning.*); *VO:* or *Narrator:* is the voice that tells the story.
+2. **Press ▶** to see how it runs before anything is drawn: every scene stays as long as its line takes. Too slow? Take a scene out now, while it costs nothing.
+3. **Follow the big button** at the bottom. It always shows the next step, and for how much:
+   - **Pick the voices** for who speaks, from your own on [Voices & sound](#voices). **Go on without** skips that.
+   - **Say the lines**, so each scene is as long as its line really is.
+   - **Draw the places**. A place you come back to gets one picture, and the scenes there go by it, so it stays the same place.
+   - **Draw the pictures**, one for every scene.
+   - **Make the clips**. Look through your pictures first: a clip starts from its picture. Somebody who is seen speaking says their line in the voice you picked.
+   - **Open it as a film**: your clips, the voice that tells it and the music are in the Video editor, in order.
+
+You can leave the page, or close the window: it goes on while Prompt Maker runs. **Stop** keeps what is ready, and **Go on** makes the rest. Nothing starts again by itself after a restart. Something that costs ElevenLabs credits, or takes long, is asked first.
+
+**Change one scene**
+
+Click a scene in the row below the picture. At the right you change what you see, **how close** it is, what happens and what is said.
+
+- **Not the right picture?** **Draw 3 more** and click the best, or take **One from your Library**. The same goes for the clip.
+- **Changed since** under a scene means you changed its words after its picture or clip was made. **Draw it again** there makes a new one, and the button at the bottom does it for all of them at once. What you had stays in the Library.
+- **✂** makes two scenes of one and cuts its line where it reads best; useful when a line is longer than a clip can be. **⧉** adds another shot of the same moment.
+- Drag a scene to another place in the row, or use **←** and **→**. **＋ Scene** adds one after the scene you picked.
+- **▶ Hear it** plays the line, and **Say it again** makes another take of it. Tick **Heard, not seen saying it** when the speaker is out of the picture.
+
+**Who and where** holds the people and places of your story. Choose somebody you keep on [People](#people) and they look the same in every scene; otherwise what you write there about their looks and clothes goes with every picture. Change a place there and its scenes say **Changed since**.
+
+**The whole film** has the name, the shape, the look of it all, the voice that tells it, the music, and the script.
+
+- **Changed the script?** Press **Read it again**. Only what changed in the script changes in your scenes; everything you wrote, moved, added or took out yourself stays as you made it.
+- **Storyboard on paper** prints every scene with its picture and words, or saves it as a PDF for your client.
+- **See all pictures large** opens them one after another, to see whether they belong together.
+- **Which models make it** is there if you want to choose. **Automatic** takes what is ready to go on your computer.
+
+**When it is a film already**, you can still make a scene again. **Put the new scene in your film** changes only that clip and its line; what you cut, moved and added in the Video editor stays.
+
+**Good to know**
+
+- Everything your story makes goes in a Library folder with its name.
+- Everything is kept while you work, with **Undo**. **🕘 Earlier versions** has how a story was before, and the ones you deleted ([how](#bring-back-a-sketch-pose-scene-story-or-film)).
+- Up to 60 scenes and 20 people in a story, and 100 stories.
+- It needs a Brain, a model that makes pictures and one that makes clips from a picture. For a clip that says a line in your voice, use MiniMax H3.
+
 ### The Video editor
 
 <img src="screenshots/video-editor.png" alt="The Video editor: your videos on the left, the film with a logo, a title and a subtitle in the middle, what you can change on the right, and under them the timeline with clips, titles, voices, effects and music" width="900">
@@ -635,13 +684,13 @@ Put your videos and pictures in order, keep the best moments, let them flow into
 
 **Good to know**
 
-- **Everything is kept while you work**, also after a reload: the clips, the words, the sounds, the name and **Undo**. Pick a film at the top, or **＋ New film** for another beside it. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-or-film)).
+- **Everything is kept while you work**, also after a reload: the clips, the words, the sounds, the name and **Undo**. Pick a film at the top, or **＋ New film** for another beside it. **Delete film** can be taken back for 30 days ([how](#bring-back-a-sketch-pose-scene-story-or-film)).
 - **To change a film you already made,** open it in the Library and choose **✂ Edit this film**. Its clips, words and sounds come back as they were, and exporting makes a new video beside the first.
 - **Keys:** `Space` plays and pauses. `←` and `→` go one picture back or on, with `Shift` one second. `S` splits, `Delete` takes out what you picked, `Ctrl+Z` undoes. With `Tab` you walk through the clips and sounds: `Enter` picks one, `Enter` again goes to its settings and `Esc` comes back; the arrow keys move it.
 - **⟲ Repeat** plays the picked clip or sound over and over. **Fit** shows the whole film; `Ctrl` and the mouse wheel zoom.
 - If a video or a sound in a film was deleted, it says so. **Take it out** under the timeline removes it, or bring it back from **Recently deleted**.
 - The film carries nothing hidden: no prompt, no settings, no place where a phone was.
-- Up to 60 clips, 60 sounds and 40 titles. Exporting needs ffmpeg (**Settings → Services**).
+- Up to 60 clips, 80 sounds and 40 titles. Exporting needs ffmpeg (**Settings → Services**).
 
 ### People
 
@@ -1498,9 +1547,11 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 ├── sketches.json   # editable sketches, their labels and the last sketch you opened
 ├── sketch-pictures/  # pictures you brought into a sketch (removed 30 days after the last sketch or picture that used them is gone)
 ├── scene-models/  # 3D models you brought into a 3D scene (removed 30 days after the last scene or picture that used them is gone)
+├── stories.json    # your stories: the script, the scenes, and which picture and clip you picked for each
+├── story-work.json # what your stories are still having made, so Stop and a restart lose nothing
 ├── films.json      # the films in the Video editor: which part of which video, in which order, and the sounds under them
 ├── finish/         # your repairs in Finish a picture: your paint, each try and the larger picture (goes with its picture; unfinished work after 30 days)
-├── page-versions/ # earlier versions of your sketches, poses, 3D scenes and films, and the deleted ones (30 days)
+├── page-versions/ # earlier versions of your sketches, poses, 3D scenes, stories and films, and the deleted ones (30 days)
 ├── poses.json      # the poses you made in Pose and the last one you opened
 ├── images/         # images you've used (deduplicated), and the frames the Brain saw of each motion video
 ├── image-sources/  # the pose, sketch or 3D scene behind a picture you sent to Create (goes when the picture goes)
@@ -1547,7 +1598,7 @@ Set `PROMPT_MAKER_DATA` to use another folder. **Settings** shows the folder in 
 
 **What deleting for good does.** For a render, a take or a card it removes its files from the data folder and from ComfyUI's folders, takes its words out of the assistant chat and the jobs, and keeps no backup copy (`.bak`) with it still inside. Where your desktop keeps small previews of pictures by file (Linux), the preview goes too. A single delete doesn't touch LM Studio's log or what the window remembers: 🗑 Delete everything does.
 
-A **sketch, pose, 3D scene or film in the Video editor** you delete can be brought back for up to 30 days. To remove it at once, open **🕘 Earlier versions** there and choose **Delete for good**.
+A **sketch, pose, 3D scene, story or film in the Video editor** you delete can be brought back for up to 30 days. To remove it at once, open **🕘 Earlier versions** there and choose **Delete for good**.
 
 **An ordinary delete** removes the file's name. A recovery tool may still be able to find its contents.
 

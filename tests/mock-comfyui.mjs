@@ -295,7 +295,8 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     }
     send(clientId, { type: 'executing', data: { node: '9', prompt_id: id } });
     // MP4TEST (with an mp4 to give): the render is a little video, as a video workflow would make.
-    const video = mp4 && text.includes('MP4TEST');
+    // (finishing.mp4: so is everything a workflow saves as a video.)
+    const clip = finishing.mp4 && Object.values(prompt).some(n => /SaveVideo|VideoCombine/.test(n.class_type)), video = clip || (mp4 && text.includes('MP4TEST'));
     if (photo && text.includes('RTDETR_detect')) { // reading a photo: its answers are texts
       await sleep(photo.wait || 0);
       history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['4']], outputs: { 4: { text: [photo.things] }, 8: { text: ['40.5'] }, ...(prompt[12] && { 12: { text: [photo.people] } }) }, status: { status_str: 'success', completed: true, messages: [] } };
@@ -313,7 +314,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       return;
     }
     const made = `mock_${id.slice(0, 6)}.${video ? 'mp4' : 'png'}`;
-    if (outputDir || root) fs.writeFileSync(path.join(outputDir || path.join(root, 'output'), made), video ? mp4 : png);
+    if (outputDir || root) fs.writeFileSync(path.join(outputDir || path.join(root, 'output'), made), video ? (clip ? finishing.mp4 : mp4) : png);
     history[id] = { prompt: [0, id, prompt, { client_id: clientId }, ['9']], outputs: { 9: { [video ? 'videos' : 'images']: [{ filename: made, subfolder: '', type: 'output' }] } }, status: { status_str: 'success', completed: true, messages: [] } };
     send(clientId, { type: 'executing', data: { node: null, prompt_id: id } });
     send(clientId, { type: 'execution_success', data: { prompt_id: id } });
@@ -354,6 +355,7 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
       if (root && parts) for (const [type, input, folder] of [['UNETLoader', 'unet_name', 'diffusion_models'], ['CLIPLoader', 'clip_name', 'text_encoders'], ['VAELoader', 'vae_name', 'vae']]) {
         info[type] = { ...info[type], input: { required: { ...info[type]?.input?.required, [input]: [filesIn(path.join(root, 'models', folder))] } } };
       }
+      info.LoraLoaderModelOnly.input.required.lora_name[0].push(...finishing.loras || []); // (the LoRAs some workflows can't do without)
       if (finishing.enlarger) {
         for (const node of ['LoadImage', 'ImageScale', 'SeedVR2Preprocess', 'VAEEncode', 'SeedVR2Conditioning', 'KSampler', 'VAEDecode', 'SeedVR2PostProcessing', 'PreviewImage']) info[node] ||= {};
         for (const [node, input, file] of [['UNETLoader', 'unet_name', 'seedvr2_3b_int8_convrot.safetensors'], ['VAELoader', 'vae_name', 'seedvr2_ema_vae_fp16.safetensors']]) info[node] = { ...info[node], input: { required: { ...info[node]?.input?.required, [input]: [[...(info[node]?.input?.required?.[input]?.[0] || []), ...(finishing.also || []), ...(finishing.files === false ? [] : [file])]] } } };
@@ -483,9 +485,9 @@ export function startMockComfy(port, { png: plain, root = null, mp4 = null, prev
     }
     if (p === '/view' && pictures.has(url.searchParams.get('filename'))) { finishing.viewed = (finishing.viewed || 0) + 1; if (finishing.slowView) await new Promise(r => setTimeout(r, finishing.slowView)); res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(pictures.get(url.searchParams.get('filename'))); }
     if (p === '/view') {
-      const video = mp4 && /\.mp4$/.test(url.searchParams.get('filename') || '');
+      const video = /\.mp4$/.test(url.searchParams.get('filename') || '') && (finishing.mp4 || mp4);
       res.writeHead(200, { 'Content-Type': video ? 'video/mp4' : 'image/png' });
-      return res.end(video ? mp4 : png);
+      return res.end(video || png);
     }
     json(404, { error: 'not found' });
   };

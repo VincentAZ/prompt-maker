@@ -7,6 +7,7 @@ import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { createVideoEditor } from './video-editor.js';
 import { createFinish } from './finish.js';
+import { createStory } from './story.js';
 import { createPeople, whoOf } from './people.js';
 import { createLibraryFolders } from './library-folders.js';
 import { recentlyDeleted } from './recently-deleted.js';
@@ -917,8 +918,8 @@ const effectiveRole = () => {
 
 // ---------- navigation ----------
 
-const VIEWS = ['create', 'history', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'people', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
-const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', finish: 'Finish a picture', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', 'video-editor': 'Video editor', people: 'People', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
+const VIEWS = ['create', 'history', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'story', 'video-editor', 'people', 'models', 'brains', 'voices', 'chains', 'batches', 'jobs', 'settings', 'help'];
+const VIEW_LABELS = { create: 'Create', history: 'Saved prompts', gallery: 'Library', finish: 'Finish a picture', sketch: 'Sketch', pose: 'Pose', studio3d: '3D scene', story: 'Story', 'video-editor': 'Video editor', people: 'People', models: 'Models & workflows', brains: 'Brains', voices: 'Voices & sound', chains: 'Chains', batches: 'Batches', jobs: 'Jobs', settings: 'Settings', help: 'Help' };
 const isView = name => $(`#view-${name}`).classList.contains('active');
 
 // Textareas measured while hidden (or at another width) need re-measuring.
@@ -948,12 +949,13 @@ function showView(name, { push = true, byUser = false } = {}) {
   placeReel(name);
   const hash = ['help', 'finish', 'people'].includes(name) && sub ? `#${name}/${sub}` : `#${name}`; // (a help page has its own address, and so has the work on a picture)
   $('#studioPage').textContent = VIEW_LABELS[name];
-  $('#studioGroup').textContent = ['create', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
+  $('#studioGroup').textContent = ['create', 'gallery', 'finish', 'sketch', 'pose', 'studio3d', 'story', 'video-editor', 'history'].includes(name) ? 'Workspace' : ['chains', 'batches', 'jobs'].includes(name) ? 'Automation' : 'Your studio';
   document.title = `Prompt Maker · ${VIEW_LABELS[name]}`;
   setNavigation(false);
   if (push && location.hash !== hash) history.pushState(null, '', hash);
   if (name !== 'video-editor') videoEditor.pause();
   if (name === 'video-editor') videoEditor.load();
+  if (name === 'story') story.open(); else story.close();
   if (name === 'finish') finishing.open(/^[a-f0-9]{12}$/.test(sub || '') ? sub : ''); else finishing.close();
   if (name === 'people') people.open(/^[\w-]{1,60}$/.test(sub || '') ? sub : ''); else people.close();
   if (name === 'sketch') sketch.open();
@@ -1346,6 +1348,35 @@ async function placeWorkflow(m) {
   }
   return null;
 }
+// Story (public/story.js): from a script to scenes, pictures, clips and a film.
+const story = createStory({
+  api, stream: streamApi, esc, toast, friendly,
+  made: () => renderItems(state.history), refresh: async () => { state.history = await api('/api/history').catch(() => state.history); renderReel(); },
+  voices: async () => { if (!voices.status) await loadVoices(); return voices.list; },
+  hear: id => { const v = voiceById(id); if (v?.file) new Audio(`/voice/${encodeURIComponent(v.file)}`).play().catch(() => {}); },
+  people: async () => (await api('/api/people')).people, paid: v => !localVoice(v), credits: (v, length) => sound.credits(v, length), known: () => sound.known(),
+  library: (kind, onPick) => openImagePicker(kind, { onPick, whole: true }),
+  editor: { film: id => videoEditor.film(id), show: id => videoEditor.showFilm(id), add: made => videoEditor.add(made), change: (id, how) => videoEditor.change(id, how) },
+  brain: () => { const b = selectedLlm(); return b && { id: b.id, name: b.name, vision: b.vision, cloud: Boolean(b.cloud) }; },
+  words: seconds => spanWords(seconds), watch: (items, at) => openLightbox(items, at), openPage: page => showView(page, { byUser: true }),
+  async folder(name) {
+    const { folders } = await api('/api/library-folders'), taken = new Set(folders.map(f => f.name.toLowerCase())), short = name.trim().slice(0, 50);
+    let own = short;
+    for (let n = 2; taken.has(own.toLowerCase()); n++) own = `${short} ${n}`;
+    const { id } = await api('/api/library-folders', { method: 'POST', body: { name: own } });
+    libraryFolders.load().catch(() => {});
+    return id;
+  },
+  how: {
+    models: () => state.models, flows: id => workflowsFor(id), trouble: id => flowTrouble(id), task: m => modelTask(m), keeps: m => Boolean(keepsPerson(m)), usual: id => saved.get(`wf.${id}`), pace: id => renderPace(id),
+    size(m, aspect) {
+      const shape = m.aspectRatios?.includes(aspect) ? aspect : ownAspect(m, ratioOf(aspect)) || aspect;
+      return { aspectRatio: shape, resolution: resolutionFor({ ...m, resolutions: sizeChoices(m, shape) }, shape, m.defaults.resolution) || m.defaults.resolution || '' };
+    },
+    async bring(url) { return { file: (await api('/api/images', { method: 'POST', body: { image: (await readImage(await (await fetch(url)).blob())).dataUrl } })).file }; },
+    check: () => (state.health ? null : loadHealth({ quiet: true })), placeFlow: m => placeWorkflow(m), lineFlow: (m, fit) => lineWorkflow(m, fit),
+  },
+});
 // To the words they say, unfolded.
 function toLine() {
   const p = $('#lineBlock').closest('[data-panel]') || $('#lineBlock');
@@ -1665,16 +1696,21 @@ const lineOn = () => currentModel()?.kind === 'video' && Boolean(activeFlow()?.m
 const lineOptions = new Map();
 async function ensureLineWorkflow(m) {
   if (!m || m.kind !== 'video') return null;
-  const have = workflowsFor(m.id).find(f => f.maps?.audio);
-  if (have) { pickWorkflow(m.id, have.id); renderWorkflowPicker(); return have; }
+  const had = workflowsFor(m.id).some(f => f.maps?.audio), flow = await lineWorkflow(m);
+  if (flow) { pickWorkflow(m.id, flow.id); renderWorkflowPicker(); if (!had) toast(`🎙 Added “${flow.name}”: it takes the spoken line`); }
+  return flow;
+}
+// The workflow of a model that takes a spoken line: the one you have, or the one that comes with the app. fit: what else it must be.
+async function lineWorkflow(m, fit = null) {
+  const find = () => { const all = workflowsFor(m.id).filter(f => f.maps?.audio && (!fit || fit(f))); return (fit && all.find(f => !flowTrouble(f.id))) || all[0] || null; };
+  if (find()) return find();
   const starters = await api(`/api/workflows/starters?model=${encodeURIComponent(m.id)}`).catch(() => []);
   for (const t of starters) {
     const p = await api('/api/workflows/prepare', { method: 'POST', body: { starter: t.key } }).catch(() => null);
     if (!p?.mapping?.audio) continue;
     await api('/api/workflows', { method: 'POST', body: { modelId: m.id, name: p.name, source: p.source, prompt: p.prompt, mapping: p.mapping, options: p.options, models: p.models } });
     await loadWorkflows();
-    const flow = workflowsFor(m.id).find(f => f.maps?.audio);
-    if (flow) { pickWorkflow(m.id, flow.id); renderWorkflowPicker(); toast(`🎙 Added “${flow.name}”: it takes the spoken line`); return flow; }
+    if (find()) return find();
   }
   return null;
 }
@@ -2050,6 +2086,7 @@ function nextBrainSort(currentSort, currentDirection, chosenSort) {
 }
 
 function renderLlmPick() {
+  story.brainChanged();
   const current = state.settings?.llmModel || '';
   const m = llmById(current);
   const brain = selectedLlm();
@@ -4528,14 +4565,15 @@ $('#motionPreview').addEventListener('error', () => {
 // kind 'video' picks a motion video instead (any video you rendered).
 const picker = { model: '', items: [], kind: 'image', slot: 0 };
 
-async function openImagePicker(kind = 'image', { slot = 0, onPick = null } = {}) {
+async function openImagePicker(kind = 'image', { slot = 0, onPick = null, whole = false } = {}) {
   const all = await api('/api/history').catch(() => null);
   if (all) state.history = all;
   picker.kind = kind === 'video' ? 'video' : 'image';
   picker.slot = slot;
-  picker.onPick = onPick; // (another page asked, like Sketch: it gets the picture's file)
+  picker.onPick = onPick; // (another page asked, like Sketch: it gets the picture's file, or with whole what it is in the Library)
+  picker.whole = whole;
   picker.items = galleryItems().filter(it => it.file.kind === picker.kind);
-  $('#imgPickTitle').textContent = picker.kind === 'video' ? 'Pick a motion video from your Library' : 'Pick an image from your Library';
+  $('#imgPickTitle').textContent = picker.kind === 'video' ? `Pick a ${whole ? '' : 'motion '}video from your Library` : 'Pick an image from your Library';
   renderImagePicker();
   $('#imgPick').showModal();
   ($('#imgPickGrid .ip-tile') || $('#imgPickClose')).focus();
@@ -4566,8 +4604,9 @@ async function useRenderAsImage(it, slot = picker.slot) {
 }
 
 async function usePicked(it) {
-  const { onPick } = picker;
+  const { onPick, whole } = picker;
   if (!onPick) return useRenderAsImage(it);
+  if (whole) return onPick(it);
   try { onPick(await arrives(fetch(`/renders/${encodeURIComponent(it.file.file)}`).then(r => { if (!r.ok) throw new Error('it is gone'); return r.blob(); }))); }
   catch (err) { toast(`Couldn't use that image: ${err.message}`, true); }
 }
@@ -4606,7 +4645,7 @@ $('#imgPickGrid').addEventListener('click', e => {
   if (!b) return;
   $('#imgPick').close();
   const it = picker.items[Number(b.dataset.n)];
-  if (picker.kind === 'video') useRenderAsVideo(it); else usePicked(it);
+  if (picker.kind === 'video' && !picker.whole) useRenderAsVideo(it); else usePicked(it);
 });
 
 // Thumbnail size in the picker: drag the 🔍 slider; it's remembered.
@@ -8009,7 +8048,7 @@ $('#wipeBtn').addEventListener('click', async () => {
   $('#wipeWhat').textContent = entries.length
     ? `${entries.length} saved prompt${entries.length === 1 ? '' : 's'} and ${renders} picture${renders === 1 ? '' : 's'} and video${renders === 1 ? '' : 's'} made from them will be deleted.`
     : 'Your saved prompts are empty already; what may be left of earlier work will be deleted.';
-  $('#wipeWhat').textContent += ' All your sketches, poses, 3D scenes and unfinished films will be deleted too, and everyone you keep on People, with their photos.';
+  $('#wipeWhat').textContent += ' All your sketches, poses, 3D scenes, stories and unfinished films will be deleted too, and everyone you keep on People, with their photos.';
   const { others = [] } = await api('/api/wipe/others').catch(() => ({}));
   $('#wipeOthers').hidden = !others.length;
   $('#wipeOthers').textContent = others.length ? `Also in Prompt Maker's data folder, and deleted too: ${others.map(o => `${o.name} (${filesWord(o.files)})`).join(', ')}. Move out anything you want to keep first.` : '';

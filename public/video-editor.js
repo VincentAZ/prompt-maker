@@ -136,7 +136,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
     result = null;
     $('veResult').hidden = true;
     $('veTitle').value = film().title;
-    status('');
+    status(''); trouble('');
     say('');
     resume();
     player.forget();
@@ -453,7 +453,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       if (c.still) { const pic = Object.assign(new Image(), { src: source(it) }); pic.onload = () => { sizes.set(k, [pic.naturalWidth, pic.naturalHeight]); measuring.delete(k); refresh(); }; pic.onerror = () => trouble(`“${title(it)}” can’t be read. Take it out of your film.`); continue; }
       const video = Object.assign(document.createElement('video'), { muted: true, preload: 'metadata', src: source(it) }), end = () => { video.removeAttribute('src'); video.load(); };
       video.onloadedmetadata = () => { sizes.set(k, [video.videoWidth, video.videoHeight]); gotLength(k, video.duration); measuring.delete(k); end(); };
-      video.onerror = () => { trouble(`“${title(it)}” can’t be read. Take it out of your film.`); end(); };
+      video.onerror = () => { if (clips().some(c => ref(c) === k)) trouble(`“${title(it)}” can’t be read. Take it out of your film.`); end(); }; // (of another film by now: said when that one is open)
     }
   }
   function gotLength(k, long) {
@@ -538,7 +538,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   function addSound(s, t = null, like = null, here = hereOr0(), twin = '') { // (twin: the one it is a copy of, with the lines you wrote for it)
     if (busy || !pages) return;
     const all = film().sounds || [];
-    if (all.length >= MOST_SOUNDS) return toast('A film holds up to 60 sounds.', true);
+    if (all.length >= MOST_SOUNDS) return toast(`A film holds up to ${MOST_SOUNDS} sounds.`, true);
     const at = t ?? (s.kind === 'music' && !all.some(x => x.kind === 'music') ? 0 : here);
     const made = { id: freshPageId(), sound: s.id, kind: s.kind, ...anchor(plan(), s.kind, at), from: 0, long: null, ...STARTS_AT[s.kind], ...like };
     mine.set(s.id, s);
@@ -1049,6 +1049,34 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       const first = own && some.find(isOwnVideo), fps = first ? rateOf(first.render.fps) : FPS;
       if (!addFilm({ title: '', clips: some.map(clipOf), even: true, ...(fps === FPS ? {} : { fps }) })) return;
       if (chose.size > some.length) status(`A film holds up to 60 clips, so the first 60 of your ${chose.size} are in it.`);
+    },
+    // For a story (public/story.js): a film as it is now (or null), on the screen, a new one (gives its id), and one with
+    // better clips in it.
+    async film(id) { await openFilms(); return pages?.find(p => p.id === id) || null; },
+    async showFilm(id) { await openFilms(); const at = pages ? pages.findIndex(p => p.id === id) : -1; if (at >= 0 && at !== current && !busy) switchFilm(at); },
+    async add(made) {
+      if (busy) return toast('Your film is being saved. Try again in a moment.', true);
+      await Promise.all([openFilms(), load()]);
+      if (!pages) return toast('Couldn’t open your films. Try again.', true);
+      if (!addFilm(made)) return null;
+      keeper.name(pages);
+      keep();
+      return film().id;
+    },
+    async change(id, how) {
+      if (busy) throw new Error('Your film is being saved. Try again in a moment.');
+      await Promise.all([openFilms(), load()]);
+      const at = pages ? pages.findIndex(p => p.id === id) : -1;
+      if (at < 0) throw new Error('That film was deleted.');
+      if (at !== current) switchFilm(at);
+      const { clips: next, sounds, captions, titles } = how(film());
+      if (next.length > MOST_CLIPS) throw new Error(`Your film would have ${next.length} clips, and ${MOST_CLIPS} is the most. Take some out of it first.`);
+      if (sounds.length > MOST_SOUNDS) throw new Error(`Your film would have ${sounds.length} sounds, and ${MOST_SOUNDS} is the most. Take some out of it first.`);
+      edit({ clips: next, sounds, ...(titles ? { titles } : {}), ...(captions ? { captions } : {}) });
+      showFilm();
+      for (let i = 0; i < 400 && saving; i++) await new Promise(r => setTimeout(r, 50));
+      if (dirty || saving) throw new Error('Your film couldn’t be saved. Look at the top of the Video editor, and press Try again there.');
+      return film();
     },
     // A film that was made, to change it: its clips again, in their order and with their trims, and its sounds.
     async openMade(entry, render) {

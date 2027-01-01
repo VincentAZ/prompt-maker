@@ -49,6 +49,19 @@ function cannedPrompt(body) {
   const lead = revise ? `Revised to be ${revise.toLowerCase()}: ` : variation ? `Alternate take ${variation}: ` : '';
   const img = hasImage ? ' matching the palette and light of the reference image,' : '';
   const scene = `${lead}A candid 35mm film photograph of ${theme},${img} framed at eye level with soft natural light falling from the left. Fine grain, muted true-to-life colors, shallow depth of field, and small imperfect details that make it feel real.`;
+  // Story: every marked line gets a scene, and so does every paragraph without one. NOSCENES: no JSON at all. (Line 2 is left
+  // out on purpose: the app puts it back.)
+  if (system.startsWith('You are a film director')) {
+    if (first.includes('NOSCENES')) return 'I would rather talk about the weather.';
+    const script = first.split('"""')[1].trim(), scenes = [];
+    for (const row of script.split('\n').map(r => r.trim()).filter(Boolean)) {
+      const line = /^\[L(\d+): (?:(\w+) says )?/.exec(row);
+      if (line?.[1] === '2') continue;
+      scenes.push({ see: line ? `${line[2] || 'The street'} by the counter, talking` : row, shot: ['wide', 'medium', 'close'][scenes.length % 3], who: line?.[2] || null, place: scenes.length % 4 === 3 ? 'The street' : 'The bakery', moves: 'The camera comes closer slowly.', line: line ? `L${line[1]}` : null, seconds: 3 });
+    }
+    const all = { title: 'The first roll', look: 'warm light before sunrise', cast: [{ name: 'BAKER', looks: 'sixty, grey beard', wears: 'a white apron' }], places: [{ name: 'The bakery', looks: 'a small bakery with wooden shelves' }, { name: 'The street', looks: 'a narrow street, still dark' }], scenes };
+    return `Here it is:\n${JSON.stringify(all)}`;
+  }
   if (system.includes('casting sheet')) return 'Here is the sheet:\nAge: woman in her late twenties\nEyes: light green, almond-shaped\nHair: copper-red, shoulder-length, loose waves\nBuild: slim, narrow shoulders\nNose: not visible\nMarks: none';
   if (system.includes('Character appearance description')) {
     const frames = users.some(u => Array.isArray(u.content) && u.content.filter(p => p.type === 'image_url').length > 1);

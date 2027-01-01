@@ -14206,6 +14206,164 @@ esac
     await click('#poZoom [data-zoom-slide]');
   });
 
+  await test('Story page: a script becomes scenes, lines, a place, pictures, clips and a film, and a change only touches what changed', async () => {
+    const book = async () => { const b = await (await fetch(`${APP}/api/stories`)).json(); return b.pages[b.current]; };
+    const cards = async what => (await (await fetch(`${APP}/api/history`)).json()).filter(e => e.story?.what === what);
+    const send = (path, body, method = 'POST') => fetch(`${APP}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+    const kept = () => waitFor('document.querySelector("#stKept").textContent === "Saved"', 'the story is saved');
+    const ready = (says, timeout = 60_000) => waitFor(`!document.querySelector('#stGo').hidden && !document.querySelector('#stGo').disabled && document.querySelector('#stGo').textContent.startsWith(${JSON.stringify(says)})`, `the next step is “${says}…”`, timeout);
+    const go = async () => { await click('#stGo'); await sleep(400); if (await js('document.querySelector("#stAsk").open')) await click('#stAskYes'); };
+    const put = async (sel, v) => { await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.focus(); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); e.blur(); })()`); await sleep(150); };
+    const pickName = async (sel, name) => { await js(`(() => { const s = document.querySelector(${JSON.stringify(sel)}); s.value = [...s.options].find(o => o.textContent === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(200); };
+    const alike = (a, b, what) => eq(JSON.stringify(a), JSON.stringify(b), what);
+    if (await visible('#lightbox')) await press('Escape');
+    if (!clip) return; // (no ffmpeg here: no clips)
+    comfy.finishing.loras = ['krea2_identity_edit_v1_2.safetensors', 'Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors'];
+    comfy.finishing.mp4 = clip;
+    // A model for every kind of thing a story needs, with the workflow that comes with the app.
+    const flows = await (await fetch(`${APP}/api/workflows`)).json();
+    for (const [model, fits] of [['z-image-turbo', m => !m.image], ['krea-2-character', m => m.image], ['qwen-image-edit', m => m.image], ['minimax-h3', m => m.image && !m.audio], ['minimax-h3', m => m.image && m.audio]]) {
+      if (flows.some(f => f.modelId === model && fits(f.maps || {}))) continue;
+      for (const t of await (await fetch(`${APP}/api/workflows/starters?model=${model}`)).json()) { const p = await send('/api/workflows/prepare', { starter: t.key }); if (p.mapping && fits(p.mapping)) { await send('/api/workflows', { modelId: model, name: p.name, source: p.source, prompt: p.prompt, mapping: p.mapping, options: p.options, models: p.models }); break; } }
+    }
+    await fetch(`${APP}/api/comfy/health?fresh=1`);
+    await send('/api/voice/install', {});
+    for (let i = 0; i < 80 && !(await (await fetch(`${APP}/api/voice`)).json()).installed; i++) await sleep(250);
+    for (const name of ['Baker’s voice', 'Teller’s voice']) { const { file } = await send('/api/voice/design', { description: 'a warm voice', text: 'Good morning to you.' }); await send('/api/voice/voices', { name, description: 'a warm voice', text: 'Good morning to you.', file }); }
+    await reloadPage();
+    await click('.tabs button[data-view="story"]');
+    await waitFor('!document.querySelector("#stStart").hidden', 'it starts with a script');
+
+    // A script: what is said stays word for word, also the line the Brain left out.
+    await type('#stScript', 'A baker opens the shop before sunrise.\n\nBAKER: Good morning, you are early today.\n\nCHILD: I would like one roll, please.\n\nThe baker smiles.\n\nVO: Some mornings cost nothing at all.');
+    await click('#stMake');
+    await waitFor('document.querySelectorAll("#stStrip [data-scene]").length === 5', 'five scenes');
+    await kept();
+    let s = await book();
+    alike(s.scenes.map(x => x.says?.text || null), [null, 'Good morning, you are early today.', 'I would like one roll, please.', null, 'Some mornings cost nothing at all.'], 'every line is there, in order, word for word');
+    alike([s.title, s.cast.map(c => c.name), s.places.map(p => p.name)], ['The first roll', ['BAKER', 'CHILD'], ['The bakery', 'The street']], 'who and where');
+
+    eq(await text('#stGo'), 'Pick the voices', 'who speaks gets a voice before anything is drawn');
+    eq(await text('#stSays'), 'No voice yet for BAKER, CHILD and the voice that tells it. With one, they sound the same all through.', 'and it says who');
+    // Voices, and the lines said before anything is drawn: a scene is as long as its line.
+    await click('#stTabs [data-tab="cast"]');
+    await pickName('[data-c="voice"]', 'Baker’s voice');
+    await click('#stTabs [data-tab="film"]');
+    await pickName('[data-s="teller"]', 'Teller’s voice');
+    await ready('Pick the voices'); // (the child has none)
+    await click('#stFresh');
+    await ready('Say the 2 lines');
+    await go();
+    await ready('Draw the place');
+    eq((await (await fetch(`${APP}/api/sounds`)).json()).sounds.filter(x => ['Good morning, you are early today.', 'Some mornings cost nothing at all.'].includes(x.text)).length, 2, 'two recordings, kept with Your sounds');
+
+    // The place, then a picture for every scene, in a folder of its own.
+    await go();
+    await ready('Draw the 5 pictures');
+    alike((await cards('place')).map(e => e.story.scene), [s.places[0].id], 'only the place that is used more than once');
+    await go();
+    await ready('Make the 5 clips');
+    const stills = await cards('still');
+    alike(stills.map(e => e.story.scene).sort(), s.scenes.map(x => x.id).sort(), 'one picture for every scene');
+    s = await book();
+    const { folders, items } = await (await fetch(`${APP}/api/library-folders`)).json();
+    eq(folders.find(f => f.id === s.folder)?.name, 'The first roll', 'the story has a folder in the Library');
+    assert(stills.every(e => JSON.stringify(items).includes(e.variations[0].renders[0].id)), 'with its pictures in it');
+
+    // The scene in other words: its picture is marked, and drawn again it takes the place of the first.
+    await click('#stStrip li:nth-child(4) [data-scene]');
+    await put('#stSide [data-f="see"]', 'The baker laughs out loud.');
+    await waitFor('document.querySelector("#stStrip li:nth-child(4) .st-mark").textContent === "Changed since"', 'the picture is of other words');
+    eq(await js('[...document.querySelectorAll("#stStrip .st-mark")].filter(m => m.textContent === "Changed since").length'), 1, 'and only that one');
+    await click('#stFresh');
+    await waitFor('document.querySelectorAll("#stSide .st-thumb").length === 2', 'a second picture', 30_000);
+    eq(await js('document.querySelector("#stSide .st-thumb:last-child").getAttribute("aria-pressed")'), 'true', 'the new one is in the story');
+    eq(await js('[...document.querySelectorAll("#stStrip [data-scene]")].findIndex(b => b.getAttribute("aria-pressed") === "true")'), 3, 'and the strip shows which scene is open');
+    eq(await js('document.querySelector("#stStrip li:nth-child(4) .st-mark").textContent'), 'No clip yet', 'nothing is marked any more');
+    await click('#stSide .st-thumb:first-child');
+    eq((await book()).scenes[3].still?.render, (await cards('still')).find(e => e.story.scene === s.scenes[3].id && !e.theme.includes('laughs')).variations[0].renders[0].id, 'the one you pick is kept');
+    await click('#stUndo');
+    await kept();
+    eq((await book()).scenes[3].still, null, 'and Undo takes that back');
+
+    // The model for the clips, by your own choice. (One whose workflow saves a picture says so, and doesn't ask for the same again and again.)
+    const clips = async name => { await click('#stTabs [data-tab="film"]'); await js(`(() => { const s = document.querySelector('[data-m="clip"]'); s.value = ${JSON.stringify(name)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await kept(); await click('#stTabs [data-tab="scene"]'); };
+    await clips('minimax-h3');
+    comfy.finishing.mp4 = null;
+    await click('#stStrip li:nth-child(1) [data-scene]');
+    await click('#stSide [data-do="clip"]');
+    await waitFor('document.querySelector("#stSays").textContent.includes("saves a picture, not a video")', 'it says what is wrong', 30_000);
+    await click('#stOff');
+    for (const e of await cards('clip')) await fetch(`${APP}/api/history/${e.id}`, { method: 'DELETE' });
+    comfy.finishing.mp4 = clip;
+
+    // Stopping what runs, and going on with it. (A clip says its line itself when somebody is seen saying it.)
+    await go();
+    await waitFor('!document.querySelector("#stStop").hidden', 'clips are being made');
+    await click('#stStop');
+    await waitFor('!document.querySelector("#stOn").hidden', 'stopped, and it can go on');
+    await reloadPage();
+    await waitFor('document.querySelector("#view-story.active") && !document.querySelector("#stOn").hidden', 'also after a reload, and nothing started by itself');
+    eq(await js('document.querySelector("#stUndo").disabled'), false, 'with the steps of Undo');
+    await click('#stOn');
+    await ready('Open it as a film', 90_000);
+    const made = await cards('clip');
+    alike(made.map(e => e.story.scene).sort(), s.scenes.map(x => x.id).sort(), 'one clip for every scene, none twice');
+    eq(made.find(e => e.story.scene === s.scenes[1].id).line?.text, 'Good morning, you are early today.', 'the baker says it');
+    assert(!made.find(e => e.story.scene === s.scenes[4].id).line, 'the teller isn’t seen, so their line is a sound');
+    await shot('story');
+
+    // The film, and a better clip in it later: what was cut stays.
+    await click('#stGo');
+    await waitFor('document.querySelector("#view-video-editor.active") && document.querySelectorAll(".ve-clip").length === 5', 'a film in the Video editor', 15_000);
+    const film = async () => { const b = await (await fetch(`${APP}/api/films`)).json(); return b.pages.find(p => p.title === 'The first roll'); };
+    await waitFor('document.querySelector("#veKept").textContent === "Edits saved"', 'film kept');
+    const cut = await film();
+    alike(cut.clips.map(c => c.id), s.scenes.map(x => x.id), 'its clips are the scenes');
+    eq(cut.sounds.length, 1, 'with the line that is told');
+    await click('.tabs button[data-view="story"]');
+    await click('#stStrip li:nth-child(1) [data-scene]');
+    await click('#stSide [data-do="clip"]');
+    await waitFor('document.querySelectorAll("#stSide .st-thumb[data-what=clip]").length === 2', 'another clip', 30_000);
+    await click('#stSide .st-thumb[data-what="clip"]:last-child');
+    await ready('Put the new scene in your film');
+    await click('#stGo');
+    await waitFor('document.querySelector("#view-video-editor.active")', 'the film again');
+    await sleep(600);
+    const after = await film();
+    assert(after.clips[0].render !== cut.clips[0].render, 'the new clip is in');
+    alike(after.clips.slice(1), cut.clips.slice(1), 'and the rest is as it was');
+
+    // The script again, with one line changed: the rest keeps its pictures.
+    await click('.tabs button[data-view="story"]');
+    await click('#stTabs [data-tab="film"]');
+    await js(`(() => { const e = document.querySelector('[data-s="script"]'); e.value = e.value.replace('one roll, please', 'two rolls, please'); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await click('#stAgain');
+    await toastText('1 scene changed');
+    await kept();
+    const again = await book();
+    alike(again.scenes.map(x => x.id), s.scenes.map(x => x.id), 'the same scenes');
+    alike([again.scenes[2].says.text, again.scenes[3].see], ['I would like two rolls, please.', 'The baker laughs out loud.'], 'the line is new, what you wrote yourself stays');
+
+    // Deleted, and back.
+    await click('#stDelete');
+    await toastText('Story deleted');
+    await click('#stEarlier');
+    await waitFor('document.querySelector("#earlierVersions .earlier-card .btn.primary, dialog[open] .earlier-card .btn.primary")', 'it waits there');
+    await js('[...document.querySelectorAll("dialog[open] .earlier-card")].find(c => c.textContent.includes("The first roll")).querySelector(".btn.primary").click(); 1');
+    await waitFor('document.querySelectorAll("#stStrip [data-scene]").length === 5 && !document.querySelector("#stBoard").hidden', 'and comes back whole');
+    if (await js('Boolean(document.querySelector("dialog[open]"))')) await press('Escape');
+
+    await viewport(390, 844, true);
+    await sleep(500);
+    eq(await js('document.documentElement.scrollWidth <= innerWidth'), true, 'nothing sticks out on a phone');
+    await shot('story-phone');
+    await viewport(1440, 900);
+    comfy.finishing.loras = comfy.finishing.mp4 = null;
+    await fetch(`${APP}/api/comfy/health?fresh=1`);
+    await click('.tabs button[data-view="create"]');
+  });
+
   await test('no console errors', async () => {
     assert(!problems.length, `console problems:\n      ${problems.join('\n      ')}`);
   });
