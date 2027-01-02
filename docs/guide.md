@@ -202,6 +202,16 @@ The sidebar has Workspace (**Create**, **Library**, **Sketch**, **Pose**, **3D s
 
 <img src="screenshots/shape-menu.png" alt="The Shape tiles on Create: eight shapes, each drawn in its shape with the same sample picture cropped to it and the size it gets" width="900">
 
+**Use your webcam.** Choose **Camera** beside **Add an image**, in the **Library**, or in the **Video editor**. Allow camera access when your browser asks. If you have more than one camera, pick the one you want above the preview.
+
+1. Choose **Photo → Take photo**, or **Video → Record video**. For sound, tick **Record sound** before you start. The microphone starts off.
+2. Press **Stop recording** when you’re done. The camera turns off for review. Check the shot, play the clip, or choose **Retake**. Leaving the tab also stops the camera.
+3. **Download** keeps a file on your computer. **Save to Library** makes a card you can use again. Closing the preview without keeping the shot discards it.
+
+On Create, **Use photo** fills the image input. Extra picture slots have their own **Camera** button. **Use as motion video** lets a character copy your moves and tells you if Create will switch models. Using a shot directly leaves it out of the Library. Your preview stays in the browser until you decide to use or save it.
+
+<img src="screenshots/camera.png" alt="The webcam preview in Video mode with Record sound switched off" width="900">
+
 **The results have three tabs**, beside the form: **Your renders** (every picture and video, in one grid that fills the rest of the window), **Prompt takes** (what the Brain wrote, with its buttons), and **Pipeline** (your chain’s steps and continuation controls). The tabs stay in place while the results below them scroll. One shows at a time, so switching between them keeps the workspace steady. Before you write anything, the takes tab explains the next step and offers ideas to try. Pressing the main button (or opening a saved prompt) shows the takes. A render landing never switches the tab by itself: the Your renders tab gets a dot instead, and you look when you're ready. On a wide window the renders grid fills the stage; on a narrow one the box has a bottom edge to drag. **Drag the divider** between the form and the results to give either side more room (double-click it to reset; arrow keys work on it too). In the render viewer, drag the prompt box's lower-left corner to change its width and height. Both sizes are remembered in your browser.
 
 **Review prompt first** beside the main action remembers your choice per model. The button states the outcome and total count, such as **Make 8 images** for four variations rendered twice. Progress shows **Writing prompt → Making image/video → Ready**. On narrow screens, including a laptop with Ask open, **Create / Results** switches directly between the form and current work. **Your renders**, **Prompt takes**, and **Pipeline** are separate result tabs. Queue status and errors stay visible across them. **Pipeline** shows the steps and choices for a chain and opens when the chain needs your next pick.
@@ -664,6 +674,7 @@ Put your videos and pictures in order, keep the best moments, let them flow into
 
 **Your own videos, photos and logo**
 
+- **Camera** lets you record a clip or take a photo. Choose **Save to Library** and the editor shows your new shot in **Videos** or **Pictures**. Press **＋** to add it to the film.
 - **＋ From your computer** takes in what you filmed or photographed: pick several at once and press **＋ Put all in your film**, or drop them where you want them on the timeline or on the picture. They go in by name, which is the order they were filmed in, and you can work on while they come in. Videos from an iPhone, a camera or another editor all work (up to 20 GB each), and so do an iPhone's HEIC photos. Some need a moment to get ready; a bar shows how far it is, and **Stop** ends it.
 - They go in your Library too, to use again in another film. The file you picked is never changed or moved, and where a phone filmed something is not kept.
 - **◩ Add logo** puts a logo, a watermark or any picture over the film. It starts in a corner, for **the whole film**; choose another corner, drag it where you like, make it larger or a little **see-through**, or show it for **a part**. A PNG or SVG with a see-through background looks best. In a copy for another shape it stays in its corner.
@@ -1284,6 +1295,10 @@ Drag a picture up to a folder, **No folder**, or **＋ New folder** (then name i
 - **In the Library, a hidden one is marked** (dimmed, with **👁 Show** on it), so you can tell it from the others and bring it back there too.
 - **Hide from Create** at a picture's top right tidies this grid (**↶ Undo** brings it back). Nothing is deleted; it stays in Saved prompts, Library and its take. **Hidden (n)** in the filters shows the ones you hid; **Show in Create** puts one back.
 - Hover a card for its prompt, model, take, seed and when it was made. Click it to see it full screen: **← →** browse what the filters show, and **Open original prompt** puts its take back on the stage (see below). To close it, click ✕, press **Esc**, or click anywhere in the dark around the picture.
+
+**See how you made it.** The **Render settings** panel below the prompt shows the Look even when folded. Open it to see the model, workflow, Brain, writing choices, seed, size and each pass’s settings. Click an input picture or a sheet of motion frames to see it larger. Press **Esc** to return to the render. For video, check the frame rate, length and motion or voice inputs. The panel stays open or folded as you browse. Older renders show the details they kept. Photos and videos you brought in have **File details** instead.
+
+<img src="screenshots/ratings.png" alt="The open Render settings panel showing the saved Documentary Look and the controls used for a picture" width="900">
 
 #### Recently deleted
 

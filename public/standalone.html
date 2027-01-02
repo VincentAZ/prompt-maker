@@ -97,8 +97,11 @@
   <dialog id="viewer" aria-labelledby="viewerTitle">
     <div class="row"><h2 id="viewerTitle">Saved picture</h2><button class="btn small" id="close">Close</button></div>
     <img id="large" alt="Saved picture">
-    <div id="details"></div>
     <p id="words"></p>
+    <details class="lb-settings">
+      <summary>Render settings<span id="details"></span></summary>
+      <div class="lb-facts"><dl id="recipeFacts"></dl></div>
+    </details>
     <div class="row">
       <button id="replay" class="btn primary">Render again</button>
       <button id="change" class="btn">Edit recipe</button>

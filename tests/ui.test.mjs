@@ -616,7 +616,7 @@ esac
   await startApp();
 
   const chrome = spawn('google-chrome', [
-    '--headless=new', '--enable-unsafe-swiftshader', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${path.join(tmp, 'chrome')}`,
+    '--headless=new', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${path.join(tmp, 'chrome')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*',
     '--window-size=1440,900', '--hide-scrollbars', 'about:blank',
   ], { stdio: 'ignore' });
@@ -14671,6 +14671,350 @@ esac
       await request('/api/settings', { tests: previous || {} }, 'PUT');
       await viewport(1440, 900);
     }
+  });
+
+  const post = async (url, body, method = 'POST') => {
+    const r = await fetch(APP + url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    assert(r.ok, text.slice(0, 160));
+    return text.trim().split('\n').map(line => JSON.parse(line.replace(/^data: /, '')));
+  };
+  await test('render settings: values belong to the render and its exact prompt version, panel survives rating and browsing', async () => {
+    const [prep] = await post('/api/workflows/prepare', { json: SAVED_WORKFLOW, name: 'Details test' });
+    const [flow] = await post('/api/workflows', { ...prep, modelId: 'krea2-raw', name: 'Details test' });
+    const made = [];
+    for (const look of ['cozy', 'none']) {
+      const request = { modelId: 'krea2-raw', theme: 'Details test', length: 'short', look, temperature: 0.9, llmModel: 'mock/vision-8b' };
+      if (look === 'cozy') request.image = 'data:image/png;base64,' + makePng(65, 50).toString('base64');
+      const entry = (await post('/api/generate', request)).find(e => e.type === 'saved').entry;
+      if (look === 'cozy') await post('/api/refine', { historyId: entry.id, index: 0, temperature: 0, instruction: 'Change <em>nothing</em>', llmModel: request.llmModel });
+      const events = await post('/api/render', { historyId: entry.id, index: 0, workflowId: flow.id, seed: { mode: 'fixed', value: 0 }, setup: { overrides: { '3|steps': 13, '3|cfg': 0 } }, size: { aspectRatio: '4:3', resolution: '768×576' } });
+      const r = events.find(e => e.type === 'render')?.render;
+      assert(r, JSON.stringify(events.at(-1)).slice(0, 160));
+      made.push(r.files[0].file);
+    }
+    await js('localStorage.clear(); sessionStorage.clear()');
+    await goto(APP + '/#gallery');
+    await type('#reelFind', 'Details test');
+    await waitFor('document.querySelectorAll("#reelGrid .rtile").length === 2', 'the two different Looks');
+    await click('.reel-cell[data-file="' + made[0] + '"] .rtile');
+    const facts = () => js('Object.fromEntries([...document.querySelectorAll("#lbSettings dt")].map(dt=>[dt.textContent,dt.nextElementSibling.textContent]))');
+    assert(!await visible('#lbSettings[open] .lb-facts'), 'folded by default');
+    assert((await text('#lbSettings summary')).includes('Cozy'), 'Look at a glance');
+    await click('#lbSettings summary');
+    await shot('render-settings');
+    const rows = await facts();
+    assert(rows.Look.includes('Cozy'), 'saved Look');
+    eq(rows['Takes requested'], '1', 'original take count after refinement');
+    for (const [key, value] of Object.entries({ 'Writing creativity': '0', 'Prompt length': 'Short', Version: '2', Seed: '0', 'Seed mode': 'Fixed', Sampler: 'euler', Scheduler: 'normal', Steps: '13', CFG: '0', Denoise: '1', 'Requested size': '768×576', Shape: '4:3', Change: 'Change <em>nothing</em>' })) eq(rows[key], value, key);
+    eq(await count('#lbSettings em'), 0, 'user text stays text');
+    await click('#lbSettings .lb-input');
+    await waitFor('document.querySelector("#imgView").open && document.querySelector("#ivImg").naturalWidth === 65', 'saved picture opens at full size');
+    await press('Escape');
+    assert(await visible('#lightbox') && !await visible('#imgView'), 'back to this render');
+    await click('[data-lb-rate="3"]');
+    await waitFor('document.querySelector(\'[data-lb-rate="3"]\').getAttribute("aria-pressed") === "true"', 'rated');
+    assert(await visible('#lbSettings[open] .lb-facts'), 'kept open on redraw');
+    await press('ArrowRight');
+    assert((await facts()).Look.includes('No look') && await visible('#lbSettings[open] .lb-facts'), 'next render, fresh facts, still open');
+    await viewport(375, 760, true);
+    assert(await js('document.querySelector("#lbInfo").scrollWidth <= document.querySelector("#lbInfo").clientWidth'), 'no sideways scrolling');
+    await click('#lbSettings summary');
+    await press('ArrowLeft');
+    assert(!await visible('#lbSettings[open] .lb-facts'), 'stays folded too');
+    await press('Escape');
+    await viewport(1440, 900);
+
+    // A custom Look can change between writing and refining. Neither render should
+    // depend on today's list of looks, or on the other version of the same take.
+    const looks = await (await fetch(APP + '/api/looks')).json();
+    const custom = { id: 'u-rendercheck', name: 'Lamp', still: 'Gentle light' };
+    const both = [];
+    try {
+      await post('/api/looks', [...looks, custom], 'PUT');
+      const e = (await post('/api/generate', { modelId: 'krea2-raw', theme: 'Look snapshot', look: custom.id, llmModel: 'mock/vision-8b' })).find(e => e.type === 'saved').entry;
+      await post('/api/looks', [...looks, { ...custom, name: 'Window', still: 'Daylight' }], 'PUT');
+      await post('/api/refine', { historyId: e.id, index: 0, instruction: 'Change the lighting', llmModel: e.llmModel });
+      for (const versionIndex of [0, 1]) {
+        const events = await post('/api/render', { historyId: e.id, index: 0, versionIndex, workflowId: flow.id, seed: { mode: 'fixed', value: 0 } });
+        both.push(events.find(e => e.type === 'render').render.files[0].file);
+      }
+    } finally {
+      await post('/api/looks', looks, 'PUT');
+    }
+    await goto(APP + '/#gallery');
+    await type('#reelFind', 'Look snapshot');
+    await waitFor('document.querySelectorAll("#reelGrid .rtile").length === 2', 'both versions of one take');
+    await click('.reel-cell[data-file="' + both[0] + '"] .rtile');
+    await click('#lbSettings summary');
+    eq((await facts()).Look, 'Lamp', 'first name after deletion');
+    eq((await facts())['Camera and light'], 'Gentle light', 'first settings');
+    await press('ArrowRight');
+    eq((await facts()).Look, 'Window', 'second name after deletion');
+    eq((await facts())['Camera and light'], 'Daylight', 'second settings');
+    await press('Escape');
+  });
+
+  // Chrome supplies synthetic camera and microphone tracks. Exercise the native recorder,
+  // browser decoding and the real server, without asking for a physical device.
+  const cameraReady = () => waitFor('document.querySelector("#cameraLive")?.videoWidth && !document.querySelector("#cameraCapture").disabled', 'live camera');
+  const cameraGone = () => waitFor('!document.querySelector("#cameraDialog")', 'camera closes', 20000);
+  const cameraReview = () => waitFor('document.querySelector("#cameraDownload")?.href.startsWith("blob:")', 'review before keeping');
+  const permitCamera = () => cdp.send('Browser.grantPermissions', { origin: APP, permissions: ['videoCapture', 'audioCapture', 'clipboardReadWrite', 'clipboardSanitizedWrite'] });
+  const cameraDownload = async () => {
+    const downloadPath = path.join(tmp, 'captures');
+    await fs.mkdir(downloadPath, { recursive: true });
+    const name = await js('document.querySelector("#cameraDownload").download');
+    assert(/^Camera (photo|video) [\d -]+\.(png|mp4|webm)$/.test(name), 'download name and format');
+    const target = path.join(downloadPath, name);
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath });
+    try {
+      await click('#cameraDownload');
+      for (let i = 0; i < 80 && !await fileExists(target); i++) await sleep(50);
+      assert(await fileExists(target), 'the file was downloaded');
+      return target;
+    } finally {
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
+    }
+  };
+  const trackKinds = file => execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim().split('\n').sort().join(',');
+  await test('camera: photos, retakes, recording with and without sound, Create, Library and Video editor', async () => {
+    await permitCamera();
+    await js('localStorage.clear(); sessionStorage.clear()');
+    await goto(APP + '/#create');
+    await click('.model-card[data-id="krea2-raw"]');
+    const history = async () => (await (await fetch(APP + '/api/history')).json()).filter(e => e.brought && e.theme.startsWith('Camera '));
+    const countBefore = (await history()).length;
+    await js(`window.__tracks = []; window.__media = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async opts => { const s = await __media(opts); __tracks.push(...s.getTracks()); return s; }; true`);
+    await click('#createCamera');
+    await cameraReady();
+    assert(await js('__tracks.length === 1 && __tracks[0].kind === "video"'), 'only the webcam');
+    await shot('camera-live');
+    await click('#cameraCapture');
+    await cameraReview();
+    await waitFor('document.querySelector("#cameraStill").naturalWidth > 0', 'actual photo');
+    assert(await js('__tracks.every(t => t.readyState === "ended")'), 'camera off while reviewing');
+    const png = await fs.readFile(await cameraDownload());
+    eq(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'the photo is a PNG');
+    eq(png.readUInt32BE(16), await js('document.querySelector("#cameraStill").naturalWidth'), 'original resolution');
+    await click('#cameraRetake');
+    await cameraReady();
+    await click('#cameraCapture');
+    await cameraReview();
+    await click('#cameraUse');
+    await cameraGone();
+    await waitFor('document.querySelector("#imagePreview").naturalWidth && JSON.parse(localStorage.getItem("pm.image"))', 'image in the input');
+    await click('#createCamera');
+    await cameraReady();
+    await click('#cameraVideo');
+    assert(!await js('document.querySelector("#cameraMic").checked'), 'sound is opt-in');
+    await click('#cameraCapture');
+    await waitFor('document.querySelector("#cameraCapture").textContent === "Stop recording"', 'a real recording');
+    await sleep(1250);
+    await click('#cameraCapture');
+    await cameraReview();
+    await waitFor('document.querySelector("#cameraPlayback").videoWidth', 'video plays');
+    assert(await js('__tracks.every(t => t.kind === "video" && t.readyState === "ended")'), 'no microphone, all stopped');
+    await shot('camera-review');
+    eq(trackKinds(await cameraDownload()), 'video', 'silent recording, no audio track');
+    await click('#cameraUse');
+    await cameraGone();
+    await waitFor('JSON.parse(localStorage.getItem("pm.video"))?.sheet && document.querySelector("#motionPreview").videoWidth', 'motion video and contact sheet', 15000);
+    assert(await js('JSON.parse(localStorage.getItem("pm.video")).seconds > 0.3'), 'usable length');
+    await click('#motionCamera');
+    await cameraReady();
+    eq(await text('#cameraCapture'), 'Record video', 'motion starts in video mode');
+    await press('Escape');
+    await cameraGone();
+    assert(await js('__tracks.every(t => t.readyState === "ended")'), 'Escape turned the webcam off');
+    eq((await history()).length, countBefore, 'no unwanted Library copies');
+    // Run the two captured inputs through a motion workflow together.
+    const inputs = await js('({imageFile: JSON.parse(localStorage.getItem("pm.image")), video: JSON.parse(localStorage.getItem("pm.video"))})');
+    const [prep] = await post('/api/workflows/prepare', { template: 'video_wan_animate2' });
+    const modelId = 'wan-animate-2';
+    const [flow] = await post('/api/workflows', { ...prep, modelId, name: 'Camera motion' });
+    const { entry } = (await post('/api/generate', { ...inputs, modelId, theme: 'Camera test', llmModel: 'mock/vision-8b', look: 'action' })).find(e => e.type === 'saved');
+    const rendered = await post('/api/render', { historyId: entry.id, index: 0, workflowId: flow.id });
+    const details = rendered.find(e => e.type === 'render')?.render.settings;
+    eq(details?.pictures.length, 1, 'the photo went to the workflow');
+    assert(details.motion && details.videoFps > 0, 'motion video sent with its frame rate');
+    assert(details.videoFrames > entry.video.frames, 'actual video frames, even without a duration in the WebM header');
+    assert(entry.variations[0].versions[0].writing.sawMotion && entry.look === 'action', 'Brain saw the recording and received the Look');
+    await click('.tabs [data-view="gallery"]');
+    await click('[data-new-folder]');
+    await type('.folder-editor input', 'Camera shots');
+    await click('.folder-editor [type=submit]');
+    await toastText('Camera shots is ready');
+    await click('#toast .toast-act');
+    const folder = await js('document.querySelector("#reelFolders .folder-chip.active").dataset.folder');
+    assert(folder && !['all', 'none'].includes(folder), 'camera folder open');
+    const locationOf = async render => (await (await fetch(APP + '/api/library-folders')).json()).items[render.id];
+    await click('#libraryCamera');
+    await cameraReady();
+    await click('#cameraCapture');
+    await cameraReview();
+    await click('#cameraSave');
+    await cameraGone();
+    const saved = await history();
+    eq(saved.length, countBefore + 1, 'one photo in the Library');
+    eq(await locationOf(saved[0].variations[0].renders[0]), folder, 'photo saved in the open folder');
+    const picture = saved[0].variations[0].renders[0].files[0];
+    eq(picture.kind, 'image', 'a photo');
+    await click('.reel-cell[data-file="' + picture.file + '"] .rtile');
+    assert((await text('#lbSettings summary')).includes('File details'), 'own media has file details');
+    await press('Escape');
+    await click('.tabs [data-view="video-editor"]');
+    await waitFor('!document.querySelector("#view-video-editor").inert', 'film is here');
+    await click('#veCamera');
+    await cameraReady();
+    await click('#cameraVideo');
+    await click('#cameraMic');
+    await click('#cameraCapture');
+    await waitFor('__tracks.some(t => t.kind === "audio" && t.readyState === "live") && document.querySelector("#cameraCapture").textContent === "Stop recording"', 'recording sound too');
+    await sleep(1250);
+    await click('#cameraCapture');
+    await cameraReview();
+    assert(await js('__tracks.every(t => t.readyState === "ended")'), 'both devices off');
+    await click('#cameraSave');
+    await cameraGone();
+    const kept = await history();
+    eq(kept.length, countBefore + 2, 'a single clip added');
+    const clip = kept[0].variations[0].renders[0];
+    eq(clip.files[0].kind, 'video', 'a video');
+    eq(await locationOf(clip), folder, 'editor recording saved in the same folder');
+    assert((await text('#veLibrary')).includes('Camera video'), 'available in the editor');
+    eq(trackKinds(path.join(dataDir, 'renders', clip.files[0].file)), 'audio,video', 'saved with picture and sound');
+  });
+
+  await test('camera: changing devices, refusing the microphone and leaving the tab during a recording', async () => {
+    await permitCamera();
+    await goto(APP + '/#gallery');
+    await js(`window.__cams = [];
+      const devices = navigator.mediaDevices, open = devices.getUserMedia.bind(devices);
+      devices.enumerateDevices = async () => ['one', 'two'].map(deviceId => ({ kind: 'videoinput', label: 'Device ' + deviceId, deviceId }));
+      devices.getUserMedia = async ({ video, audio }) => {
+        if (audio) throw new DOMException('Denied', 'NotAllowedError');
+        const deviceId = video.deviceId?.exact || 'one';
+        const s = await open({ video: true }), track = s.getVideoTracks()[0];
+        track.getSettings = () => ({ deviceId });
+        __cams.push(track);
+        return s;
+      }; true`);
+    await click('#libraryCamera');
+    await cameraReady();
+    await waitFor('document.querySelector("#cameraSource").value === "one"', 'first device selected');
+    await choose('#cameraSource', 'two');
+    await cameraReady();
+    eq(await value('#cameraSource'), 'two', 'the requested camera');
+    assert(await js('__cams.length === 2 && __cams[0].readyState === "ended" && __cams[1].readyState === "live"'), 'one device at a time');
+    await click('#cameraVideo');
+    await click('#cameraMic');
+    await click('#cameraCapture');
+    await waitFor('document.querySelector("#cameraNote").textContent.includes("Allow microphone")', 'sound help');
+    assert(!await js('document.querySelector("#cameraMic").checked'), 'ready to record without a mic');
+    await click('#cameraCapture');
+    await sleep(750);
+    await js(`Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; true`);
+    await cameraReview();
+    assert(await js('__cams.every(t => t.readyState === "ended")'), 'nothing running in the background');
+    assert((await text('#cameraNote')).includes('stopped'), 'explains the stop');
+    await click('#cameraCancel');
+    await cameraGone();
+  });
+
+  await test('camera: a failed or stopped upload keeps the shot for review and leaves the original input alone', async () => {
+    await permitCamera();
+    await js('localStorage.clear(); sessionStorage.clear()');
+    await goto(APP + '/#create');
+    await click('.model-card[data-id="krea2-raw"]');
+    await viewport(375, 760, true);
+    try {
+      await click('#createCamera');
+      await cameraReady();
+      await click('#cameraCapture');
+      await cameraReview();
+      await click('#cameraUse');
+      await cameraGone();
+      const original = await js('localStorage.getItem("pm.image")');
+      assert(original, 'a previous input');
+      await click('#createCamera');
+      await cameraReady();
+      await click('#cameraCapture');
+      await cameraReview();
+      assert(await js('document.querySelector("#cameraDialog").scrollWidth <= document.querySelector("#cameraDialog").clientWidth'), 'review fits a phone');
+      await shot('camera-small');
+      await js(`window.__before = fetch;
+        window.fetch = (path, opts) => path !== '/api/images' ? __before(path, opts) : Promise.resolve(Response.json({ error: 'No room' }, { status: 413 })); true`);
+      await click('#cameraUse');
+      await waitFor('document.querySelector("#cameraNote").textContent.includes("No room")', 'a helpful error');
+      await js(`window.fetch = (path, opts) => path !== '/api/images' ? __before(path, opts) :
+        new Promise((resolve, reject) => { window.__holding = true; opts.signal.addEventListener('abort', () => reject(opts.signal.reason)); }); true`);
+      await click('#cameraUse');
+      await waitFor('window.__holding', 'upload waiting');
+      await click('#cameraCancel');
+      await waitFor('document.querySelector("#cameraNote")?.textContent.includes("Stopped")', 'upload stopped');
+      assert(await visible('#cameraDownload') && await visible('#cameraStill'), 'photo still available');
+      eq(await js('localStorage.getItem("pm.image")'), original, 'input unchanged');
+      await click('#cameraClose');
+      await cameraGone();
+    } finally {
+      await js('if (window.__before) window.fetch = __before; true');
+      await viewport(1440, 900);
+    }
+  });
+
+  await test('camera: a photo can fill just the second input and a photo-only browser can still take pictures', async () => {
+    await permitCamera();
+    const starter = 'krea-2-character/into-your-picture.json';
+    const [prep] = await post('/api/workflows/prepare', { starter });
+    const [flow] = await post('/api/workflows', { ...prep, name: 'Camera inputs', modelId: 'krea-2-character' });
+    assert(flow.id, 'workflow with two inputs');
+    await js(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem("pm.wf.krea-2-character", ${q(JSON.stringify(flow.id))})`);
+    await goto(APP + '/#create');
+    await click('.model-card[data-id="krea-2-character"]');
+    await waitFor('document.querySelector("#extraSlots .camera-button")', 'extra input');
+    await click('#extraSlots .camera-button');
+    await cameraReady();
+    assert(!await visible('#cameraModes'), 'only a photo belongs here');
+    await click('#cameraCapture');
+    await cameraReview();
+    assert((await text('#cameraUse')).includes('Person'), 'says which input');
+    await click('#cameraUse');
+    await cameraGone();
+    await waitFor('document.querySelector("#extraSlots img")?.naturalWidth && JSON.parse(localStorage.getItem("pm.extras"))?.[0]', 'second picture added');
+    assert(!await js('document.querySelector("#imagePreview").hasAttribute("src")'), 'first input untouched');
+    await js('window.MediaRecorder = undefined; true');
+    await click('#createCamera');
+    await cameraReady();
+    assert(await js('document.querySelector("#cameraVideo").disabled') && (await text('#cameraNote')).includes('photos only'), 'explains the missing recorder');
+    await click('#cameraCapture');
+    await cameraReview();
+    await click('#cameraCancel');
+    await cameraGone();
+  });
+
+  await test('camera: permission failures and a late grant after closing do not keep the camera on', async () => {
+    await goto(APP + '/#gallery');
+    await viewport(390, 844, true);
+    await js('navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); }; true');
+    await click('#libraryCamera');
+    await waitFor('document.querySelector("#cameraMessage")?.textContent.includes("Allow camera")', 'permission help');
+    assert(await visible('#cameraRetry') && !await visible('#cameraCapture'), 'offers retry, no capture');
+    assert(await js('document.querySelector("#cameraDialog").scrollWidth <= document.querySelector("#cameraDialog").clientWidth'), 'fits the phone');
+    await js('navigator.mediaDevices.getUserMedia = () => new Promise(r => { window.__grant = r; }); true');
+    await click('#cameraRetry');
+    await press('Escape');
+    await cameraGone();
+    await js('window.__stopped = false; __grant({getTracks: () => [{stop: () => { window.__stopped = true; }}]}); true');
+    await waitFor('window.__stopped', 'late camera released');
+    await js('Object.defineProperty(navigator, "mediaDevices", { value: undefined }); true');
+    await click('#libraryCamera');
+    assert((await text('#cameraMessage')).includes('browser') && !await visible('#cameraRetry'), 'explains a missing camera API');
+    await click('#cameraCancel');
+    await cameraGone();
+    await viewport(1440, 900);
   });
 
   await test('no console errors', async () => {

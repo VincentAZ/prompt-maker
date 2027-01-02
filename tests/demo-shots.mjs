@@ -130,6 +130,10 @@ await sleep(1500);
     if (e.modelId !== 'krea2-raw') continue;
     for (const r of e.variations[0].renders) {
       if (flow) Object.assign(r, { versionIndex: 0, workflowId: flow.id, workflowName: flow.name });
+      if (e.theme === 'Fisherman on the dock') {
+        Object.assign(e, { look: 'documentary', length: 'medium', temperature: 0.8 });
+        Object.assign(r, { size: '1536×1024', aspect: '3:2', sampler: 'euler', steps: 24, cfg: 3.5, scheduler: 'normal', denoise: 1 });
+      }
       (/lake|lighthouse/i.test(e.theme) ? places : people).push(r.id);
     }
   }

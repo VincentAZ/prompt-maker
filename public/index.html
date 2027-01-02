@@ -13,6 +13,7 @@
   <link rel="icon" href="icons/prompt-maker-16.png?v=1.72.4" sizes="16x16" type="image/png">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="camera.css">
   <link rel="stylesheet" href="library-folders.css">
   <link rel="stylesheet" href="save-to.css">
 <link rel="stylesheet" href="sound.css">
@@ -266,7 +267,11 @@
       <div class="ve-layout">
         <aside class="ve-library card" aria-label="Choose videos">
           <div class="ve-section-head"><div id="veShelf" class="seg" role="group" aria-label="What to choose from"><button type="button" data-shelf="video" aria-pressed="true">Videos</button><button type="button" data-shelf="image" aria-pressed="false">Pictures</button></div><button id="veRefresh" type="button" class="btn small" title="Look for new videos" aria-label="Look for new videos">↻</button></div>
-          <button id="veOwn" type="button" class="btn small" title="Videos, photos and logos of your own. They go in your Library too">＋ From your computer</button><input id="veLogoFile" type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg,.svg,.heic,.heif" hidden><input id="veOwnFile" type="file" accept="video/*,image/*,.heic,.heif,.mov,.mkv,.avi,.mxf,.mts,.m2ts" multiple hidden>
+          <div class="ve-sources">
+            <button id="veOwn" type="button" class="btn small" title="Videos, photos and logos of your own. They go in your Library too">＋ From your computer</button>
+            <button id="veCamera" type="button" class="btn small camera-button" data-not-assistant aria-haspopup="dialog" title="Take a photo or record a video with your webcam">Camera</button>
+          </div>
+          <input id="veLogoFile" type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg,.svg,.heic,.heif" hidden><input id="veOwnFile" type="file" accept="video/*,image/*,.heic,.heif,.mov,.mkv,.avi,.mxf,.mts,.m2ts" multiple hidden>
           <div id="veCame" class="ve-coming" hidden><span id="veCameSays" role="status"></span><button id="veCameAll" type="button" class="btn small primary"></button><button id="veCameNot" type="button" class="icon-btn" title="Close" aria-label="Close">✕</button></div>
           <div id="veComing" class="ve-coming" hidden><span id="veComingSays" role="status"></span><progress id="veComingShare" max="1" value="0" aria-label="How far it is"></progress><button id="veComingStop" type="button" class="btn small">Stop</button></div>
           <input id="veSearch" type="search" placeholder="Search your videos…" aria-label="Search your videos">
@@ -459,7 +464,9 @@
               <p id="whoCloud" class="hint" hidden></p>
           </section>
           <section class="step" data-panel="create-image" data-default="collapsed">
-            <header class="step-head"><span class="num">3</span><h2 id="imageStepTitle">Add an image</h2><span class="opt" id="imageStepOpt">optional</span></header>
+            <header class="step-head"><span class="num">3</span><h2 id="imageStepTitle">Add an image</h2><span class="opt" id="imageStepOpt">optional</span>
+              <span class="head-actions"><button type="button" class="camera-button" id="createCamera" data-not-assistant aria-haspopup="dialog" title="Take a photo or record a video with your webcam">Camera</button></span>
+            </header>
             <p id="charLabel" class="zone-label" hidden><b>Character</b> <span class="muted">who performs: a clear, full shot of one character works best</span></p>
             <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Add an image: drop, paste or browse">
               <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-m4v,.mp4,.webm,.mov,.mkv,.m4v" hidden>
@@ -504,7 +511,7 @@
               <div id="wfpDenoise" class="wfp-denoise" hidden></div>
             </details>
             <div id="motionBlock" hidden>
-              <p class="zone-label"><b>Motion video</b> <span class="muted">the moves your character copies</span></p>
+              <p class="zone-label"><b>Motion video</b> <span class="muted">the moves your character copies</span> <button type="button" class="camera-button" id="motionCamera" data-not-assistant aria-haspopup="dialog" title="Record a motion video with your webcam">Record</button></p>
               <div id="motionZone" class="dropzone" tabindex="0" role="button" aria-label="Add a motion video: drop or browse">
                 <input type="file" id="videoInput" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-m4v,.mp4,.webm,.mov,.mkv,.m4v" hidden>
                 <div class="dz-empty mz-empty">
@@ -900,6 +907,7 @@
           <button type="button" id="galleryIdea" title="Edit on Create"></button>
         </div>
         <div class="gallery-create">
+          <button type="button" id="libraryCamera" class="btn camera-button" data-not-assistant aria-haspopup="dialog" title="Take a photo or record a video with your webcam">Camera</button>
           <label class="gallery-model">Model <select id="galleryModel" aria-label="Model for Create"></select></label>
           <button type="button" id="galleryCreate" class="btn primary" aria-describedby="galleryIdea">✦ Create</button>
           <label class="gallery-return"><input type="checkbox" id="galleryReturn"> Take me back to Create</label>

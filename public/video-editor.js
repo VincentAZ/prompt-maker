@@ -9,12 +9,13 @@ import { NAMES, clock, filmTimeline } from './film-timeline.js';
 import { filmSize, titlesOf, tidied, placed } from './film-words.js';
 import { earlierVersions, freshPageId, pageKeeper } from './page-keeper.js';
 import { bringFile, isPicture, isSound } from './own-files.js';
+import { openCamera } from './camera.js';
 import { artNow, logoPicker, lookAgain } from './film-logo.js';
 
 const MOST_FILMS = 100, MOST_CLIPS = 60, STILL_FOR = 4, STILL_MOST = 600, SHELF = 60; // (a picture: how many seconds at first, and at most; and how many you see at once to choose from)
 // makeSound(kind): opens the page where sounds are made.
 // create(): the page where videos are made. brought(entry): a file of yours came into the Library.
-export function createVideoEditor({ api, items, esc, save, watch, library, toast, makeSound, create, brought }) {
+export function createVideoEditor({ api, items, esc, save, watch, library, toast, makeSound, create, brought, saveCapture }) {
   const $ = id => document.getElementById(id);
   const root = $('view-video-editor');
   // A film is { id, title, clips, sounds, dip, shape, titles, captions, even, fps } (see film-sound.js and film-words.js) and never changed as it is: every edit makes a new one,
@@ -96,7 +97,7 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
       const book = await api('/api/films');
       if (pages && (book.revision === revision || dirty || saving || busy)) return;
       soundtrack = book.soundtrack === true; own = book.own === true;
-      $('veOwn').hidden = $('veAddLogo').hidden = !own;
+      $('veOwn').hidden = $('veCamera').hidden = $('veAddLogo').hidden = !own;
       root.inert = true; // (another window changed your films: nothing to edit until they are here)
       const kept = await keeper.opened(book);
       ({ pages, current, revision } = kept);
@@ -805,6 +806,17 @@ export function createVideoEditor({ api, items, esc, save, watch, library, toast
   $('veCameAll').addEventListener('click', () => { if (busy || !pages) return; const its = waiting; arrived([]); insert(its); });
   $('veCameNot').addEventListener('click', () => arrived([]));
   $('veOwn').addEventListener('click', () => $('veOwnFile').click());
+  $('veCamera').addEventListener('click', () => {
+    stop();
+    openCamera({ mode: shelf === 'image' ? 'photo' : 'video', async save(file, signal, said) {
+      await saveCapture(file, signal, said);
+      shelf = isPicture(file) ? 'image' : 'video';
+      onShelf = SHELF;
+      $('veSearch').value = '';
+      $('veLibrary').scrollTop = 0;
+      await load();
+    } });
+  });
   $('veOwnFile').addEventListener('change', () => { const files = [...$('veOwnFile').files]; $('veOwnFile').value = ''; bringOwn(files); upload(files.filter(isSound), ''); });
   $('veComingStop').addEventListener('click', () => { $('veComingStop').disabled = true; coming?.stop.abort(); });
   // Dropped on the timeline: on a lane of sounds it is the sound you want; anywhere else, what is seen.

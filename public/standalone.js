@@ -97,7 +97,19 @@ async function loadLibrary() {
 
 function view(id, render) {
   $('large').src = $('png').href = fileUrl(render);
-  $('details').textContent = 'Z-Image Turbo · ' + render.size + ' · Seed ' + render.seed + ' · ' + Math.round(render.secs) + ' s';
+  const recipe = render.recipe;
+  $('details').textContent = render.size + ' · Seed ' + recipe.seed;
+  const facts = [
+    ['Model', render.modelName || 'Z-Image Turbo'], ['Brain', render.brain || 'No Brain'],
+    ['Look', render.brain ? 'Automatic' : 'Not used'], ['Size', render.size], ['Shape', render.aspect], ['Seed', recipe.seed],
+    ['Steps', recipe.steps], ['Sampler', recipe.sampler], ['Scheduler', recipe.scheduler], ['CFG', recipe.cfg],
+    ['Shift', recipe.shift], ['Model version', recipe.model], ['Engine', recipe.engine], ['Recipe version', recipe.version],
+    ['Took', render.secs != null && render.secs + 's'], ['Made', render.createdAt && new Date(render.createdAt).toLocaleString()],
+  ];
+  $('recipeFacts').replaceChildren(...facts.flatMap(([label, value]) => value == null || value === false || value === '' ? [] : [
+    Object.assign(document.createElement('dt'), { textContent: label }),
+    Object.assign(document.createElement('dd'), { textContent: value }),
+  ]));
   $('words').textContent = render.text;
   downloadUrl = URL.createObjectURL(new Blob([JSON.stringify(render.recipe, null, 2)], { type: 'application/json' }));
   $('export').href = downloadUrl;
@@ -119,6 +131,7 @@ function view(id, render) {
     } catch (err) { $('viewer').close(); warn(err.message); }
   };
   $('viewer').showModal();
+  $('viewer').scrollTop = 0;
 }
 
 function mode() {

@@ -36,7 +36,7 @@ import { encode as encodePng, pngInfo } from './lib/png.js';
 import * as videotools from './lib/videotools.js';
 import { brainRecords, looksRefused, countWords, wordRange, limitPrompt, thinksByLine, withThinkingLine, CHECK_THEMES, testImageDataUrl } from './lib/brains.js';
 import { usesPlaceAndPerson } from './public/picture-roles.js';
-import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
+import { buildGenerateMessages, buildRefineMessages, buildDraftGuideMessages, cleanPrompt, masterFor, modelFor, enabledSets, setsStatus, fitToRoom, estimateTokens, tooBigMessage, ANSWER_ROOM, OVERFLOW, DEFAULT_MASTER_PROMPT, LOOKS, NO_LOOK, CUSTOM_LOOK_ID, buildCheckMessages, parseDrift, putBackInstruction, buildSheetMessages, cleanSheet, withSheet, buildSurpriseMessages, cleanSurprise, lookOf } from './lib/prompt.js';
 import * as comfy from './lib/comfy.js';
 import * as wf from './lib/workflows.js';
 import { modelFile, upload as uploadScene } from './lib/scene-models.js';
@@ -141,6 +141,21 @@ function sampling(settings, temperature, llm) {
   // Reasoning models think for thousands of tokens by default; prompt writing rarely needs it.
   if (llm.thinking !== 'default') opts.reasoning_effort = llm.thinking === 'off' ? 'none' : llm.thinking;
   return opts;
+}
+
+// A refinement or an added take can have a different Brain, creativity or edited custom Look.
+// Keep the choices with that version, without copying example prompts or the Brain's instructions.
+function writingFor(opts, llm, settings, params, original, brainVideo) {
+  const writing = {
+    ...opts, thinking: llm.thinking, checkTheme: settings.checkTheme,
+    sets: enabledSets(settings).map(s => s.name),
+    ...(original?.unseen ? { unseen: Boolean(params.unseen) } : {}),
+    ...(brainVideo ? { sawMotion: Boolean(brainVideo.sheetDataUrl) } : {}),
+  };
+  if (original && (params.lookName !== original.lookName || params.lookText !== original.lookText || params.lookMove !== original.lookMove)) {
+    writing.customLook = { name: params.lookName, text: params.lookText, move: params.lookMove };
+  }
+  return writing;
 }
 
 // Brains that LM Studio couldn't load with a bigger room (not enough memory): id → the room that didn't fit. They
@@ -624,12 +639,13 @@ async function generate(req, res) {
   }
 
   try {
+    const writing = { ...writingFor(opts, llm, settings, params, set, brainVideo), takes: count };
+    const now = new Date().toISOString();
+    const variations = texts.map((text, i) => ({ versions: [{ text, instruction: null, createdAt: now, llmModel, llmName: llm.name, writing, ...(thoughts[i] ? { reasoning: thoughts[i] } : {}), ...(keeps[i] ? { kept: keeps[i] } : {}) }] }));
     if (texts.length && set) {
-      const now = new Date().toISOString();
-      const entry = await store.updateHistory(set.id, e => { e.variations.push(...texts.map((text, i) => ({ versions: [{ text, instruction: null, createdAt: now, llmModel, llmName: llm.name, ...(thoughts[i] ? { reasoning: thoughts[i] } : {}), ...(keeps[i] ? { kept: keeps[i] } : {}) }] }))); });
+      const entry = await store.updateHistory(set.id, e => { e.variations.push(...variations); });
       stream.send({ type: 'saved', entry });
     } else if (texts.length) {
-      const now = new Date().toISOString();
       const entry = await store.addHistory({
         since,
         modelId: model.id,
@@ -646,7 +662,7 @@ async function generate(req, res) {
         ...(chain ? { chain } : {}),
         ...(batch ? { batch } : {}),
         ...(story ? { story } : {}),
-        variations: texts.map((text, i) => ({ versions: [{ text, instruction: null, createdAt: now, llmModel, llmName: llm.name, ...(thoughts[i] ? { reasoning: thoughts[i] } : {}), ...(keeps[i] ? { kept: keeps[i] } : {}) }] })),
+        variations,
       });
       stream.send({ type: 'saved', entry });
     }
@@ -747,7 +763,7 @@ async function changedTake({ historyId, renderId, slot, image, page, text, posed
       changedFrom: { entryId: id, renderId },
       // What the old picture was made with, for Saved prompts to go by until this one has a render of its own.
       asMade: { workflowId: render.workflowId, loras: render.loras || [], ...(render.overrides ? { overrides: render.overrides } : {}), seed: render.seed ?? null, seedMode: 'fixed', count: 1, versionIndex: 0 },
-      variations: [{ versions: [{ text: written, instruction: null, createdAt: new Date().toISOString(), ...(made?.llmModel ? { llmModel: made.llmModel, llmName: made.llmName } : {}) }] }],
+      variations: [{ versions: [{ text: written, instruction: null, createdAt: new Date().toISOString(), ...(made?.llmModel ? { llmModel: made.llmModel, llmName: made.llmName, writing: made.writing } : {}) }] }],
     };
   });
 }
@@ -801,8 +817,8 @@ async function refine(req, res) {
     const now = new Date().toISOString();
     const saved = await store.updateHistory(entry.id, e => {
       const v = e.variations[store.takeAt(e, { take: variation.id ?? null, index: body.index })];
-      if (current !== base.text) v.versions.push({ text: current, instruction: '(manual edit)', createdAt: now, llmModel: base.llmModel, llmName: base.llmName });
-      v.versions.push({ text: final, instruction, createdAt: now, llmModel, llmName: llm.name, ...(reasoning ? { reasoning } : {}), ...(kept ? { kept: kept.kept } : {}) });
+      if (current !== base.text) v.versions.push({ text: current, instruction: '(manual edit)', createdAt: now, llmModel: base.llmModel, llmName: base.llmName, writing: base.writing });
+      v.versions.push({ text: final, instruction, createdAt: now, llmModel, llmName: llm.name, writing: writingFor(opts, llm, settings, params, entry, brainVideo), ...(reasoning ? { reasoning } : {}), ...(kept ? { kept: kept.kept } : {}) });
     });
     stream.send({ type: 'done', index: body.index, text: final, ...(kept ? { kept: kept.kept } : {}) });
     stream.send({ type: 'saved', entry: await store.withPresentFiles(saved) });
@@ -2286,12 +2302,12 @@ async function renderTake(req, res) {
   let videoName = null;
   // How many frames the motion video has: a workflow made of pieces gets as many as it needs, and one that loops over
   // the whole video says how many pieces it's on.
-  let videoFrames = null;
+  let videoFrames = null, videoFps = null;
   if (workflow.mapping.video && entry.video?.file) {
     const file = store.videoPath(entry.video.file);
     await fs.access(file).catch(() => { throw store.httpError(404, 'This take\'s motion video is missing from the data folder.'); });
     // Asked of the file itself: a take saved before `uneven` was known doesn't have it.
-    let info = (await videotools.probe(file)) || (entry.video.seconds && entry.video.fps ? entry.video : null);
+    let info = await videotools.probe(file) || { seconds: entry.video.seconds, fps: entry.video.fps };
     // Wan Animate 2 takes the video's frames one for one: from a 60 fps phone video its 81 frames are 1.4 s, and the
     // moves play fast. From one whose frame rate changes as it plays, the clip (at the average rate) speeds up and
     // slows down. Over 30 fps or uneven, ComfyUI gets a steady copy (made for this render, then removed): at 24 fps,
@@ -2301,7 +2317,7 @@ async function renderTake(req, res) {
     let copy = null;
     if (((info?.fps > 30 && fps < info.fps) || info?.uneven) && (await videotools.hasFfmpeg())) {
       copy = await videotools.retime(file, fps).catch(err => { console.warn(`Couldn't make a ${fps} fps copy of the motion video: ${err.message}`); return null; });
-      if (copy) info = (await videotools.probe(copy)) || { ...info, fps };
+      if (copy) info = (await videotools.probe(copy)) || { seconds: info.seconds, fps };
     }
     try {
       const buf = await fs.readFile(copy || file);
@@ -2309,7 +2325,11 @@ async function renderTake(req, res) {
     } finally {
       if (copy) await store.removeFile(copy);
     }
-    if (info?.seconds && info?.fps) videoFrames = Math.round(info.seconds * info.fps);
+    // Webcam WebMs often have timestamps but no duration in the header. Count frames in the
+    // file sent, or use the browser's duration. entry.video.frames counts contact sheet pictures.
+    const seconds = info?.seconds || entry.video.seconds;
+    videoFps = info?.fps || entry.video.fps;
+    videoFrames = info?.frames || (seconds && videoFps ? Math.round(seconds * videoFps) : null);
   }
   // 🎙 The spoken line goes in as the soundtrack; without one, the workflow's sound nodes are left out.
   let audioName = null;
@@ -2326,7 +2346,9 @@ async function renderTake(req, res) {
   // ⚙ This take's own settings: a size and seed of its own (else the set's size and the workflow's seed).
   const own = takeSize(body.size, entry, workflow);
   const fixedSeed = body.seed && typeof body.seed === 'object' && body.seed.mode === 'fixed' && Number.isSafeInteger(Number(body.seed.value)) && Number(body.seed.value) >= 0 ? Number(body.seed.value) : null;
-  const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh: body.newSeed === true || body.seed?.mode === 'random' }); // 🎲 New each render (a take's own choice, or Render again) is new whatever the workflow's own seed is set to
+  const fresh = body.newSeed === true || body.seed?.mode === 'random';
+  const seedMode = fixedSeed != null ? 'fixed' : fresh ? 'random' : workflow.options?.seedMode || 'random';
+  const seeds = fixedSeed != null ? Array.from({ length: count }, (_, i) => fixedSeed + i) : await wf.takeSeeds(workflow.id, count, { fresh }); // 🎲 New each render (a take's own choice, or Render again) is new whatever the workflow's own seed is set to
   if (fixedSeed != null) await wf.noteLastSeed(workflow.id, seeds.at(-1));
   // 🎨 Render again (Library): the new render joins the folder of the one it was made again from.
   // So does one made by changing the pose, sketch or scene behind a picture (that asks for no folder at all).
@@ -2353,6 +2375,7 @@ async function renderTake(req, res) {
         text,
         imageName,
         imageNames,
+        imageLabels: (alone ? [entry.imageSlots[1]] : entry.imageSlots)?.map(s => s?.label),
         videoName,
         audioName,
         minSeconds: audioName && entry.line?.seconds ? Math.max(Math.ceil((entry.line.seconds + 1) * 10) / 10, entry.line.hold || 0) : 0,
@@ -2361,6 +2384,7 @@ async function renderTake(req, res) {
         duration: own.duration,
         seed,
         videoFrames,
+        videoFps,
         joinInApp,
         gpuMemory,
       }, info);
@@ -2376,7 +2400,7 @@ async function renderTake(req, res) {
       const onSecond = releaseGpu.second ? `Rendering on ${releaseGpu.second.name}…` : ''; // the second graphics card makes this one
       promptId = await comfy.queuePrompt(base, prompt, clientId, releaseGpu.second ? { gpu_route: 'worker' } : null);
       renderedAt.set(workflow.id, Date.now());
-      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, take: variation.id, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(audioName ? { lined: true } : {}), ...(folder ? { folder } : {}) }).catch(() => {});
+      await store.noteRendering(promptId, { historyId: entry.id, index: body.index, take: variation.id, versionIndex, ...(fromRender ? { fromRender } : {}), ...(renderModel?.fixedPrompt ? { text } : {}), clientId, comfyUrl: base, ...renderIdentity, workflowId: workflow.id, workflowName: workflow.name, seedMode, overrides: workflow.overrides || {}, count, i, applied, parts: parts || null, inputs: [imageName, videoName, audioName].filter(Boolean), queuedAt: t0, asked: own, ...(audioName ? { lined: true } : {}), ...(folder ? { folder } : {}) }).catch(() => {});
       if (stream.signal.aborted) { // cancelled while ComfyUI was taking it
         await comfy.cancel(base, promptId);
         break;
@@ -2397,7 +2421,7 @@ async function renderTake(req, res) {
         },
       });
       stream.signal.removeEventListener('abort', onAbort);
-      const render = await keepRender({ settings, base, entry, index: body.index, take: variation.id, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode: workflow.options?.seedMode || 'random', overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
+      const render = await keepRender({ settings, base, entry, index: body.index, take: variation.id, versionIndex, text, fromRender, wrote: variation.versions[versionIndex].text, workflow: { id: workflow.id, name: workflow.name, ...renderIdentity, seedMode, overrides: workflow.overrides || {} }, applied, parts, done, promptId, count, t0, stream, i, inputs: [imageName, videoName, audioName].filter(Boolean), lined: Boolean(audioName), folder, asked: own });
       await store.doneRendering(promptId).catch(() => {});
       stream.send({ type: 'render', i, render, folder });
     } catch (err) {
@@ -2497,6 +2521,10 @@ async function keepRender({ settings, base, entry, index, versionIndex, text, wo
         sampler: applied.sampler,
         steps: applied.steps,
         cfg: applied.cfg,
+        ...(applied.settings ? { settings: applied.settings } : {}),
+        ...(applied.pieces ? { pieces: applied.pieces } : {}),
+        ...(files[0]?.kind === 'video' && made?.fps ? { fps: made.fps } : {}),
+        ...(files[0]?.kind === 'video' && made?.seconds ? { playSeconds: made.seconds } : {}),
         size: applied.size || null,
         // What was asked for (shape, size, duration): the size it came out at can differ (rounded, or enlarged).
         ...(asked ? { asked: { aspectRatio: asked.aspectRatio || null, resolution: asked.resolution || null, duration: asked.duration || null } } : {}),
@@ -3418,7 +3446,7 @@ async function route(req, res) {
           if (!v) throw store.httpError(404, 'This prompt was deleted meanwhile, in another window. Bring it back from Recently deleted first.');
           const text = body.text.trim();
           const source = v.versions[body.versionIndex] || v.versions.at(-1);
-          if (text && text !== v.versions.at(-1).text) v.versions.push({ text, instruction: '(manual edit)', createdAt: new Date().toISOString(), llmModel: source.llmModel, llmName: source.llmName });
+          if (text && text !== v.versions.at(-1).text) v.versions.push({ text, instruction: '(manual edit)', createdAt: new Date().toISOString(), llmModel: source.llmModel, llmName: source.llmName, writing: source.writing });
         }
       });
       return sendJson(res, 200, await store.withPresentFiles(entry));

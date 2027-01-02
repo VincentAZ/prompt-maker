@@ -1,12 +1,15 @@
 // Prompt Maker front end. Plain ES module, no dependencies, talks only to the local server.
-import { forgetPages } from './page-keeper.js';
+import { forgetPages, freshPageId } from './page-keeper.js';
 import { workflowGuide } from './workflow-help.js';
 import { usesPlaceAndPerson, picturesFor } from './picture-roles.js';
 import { readRecipe } from './recipe.js';
+import { paramLabel, renderFacts } from './render-settings.js';
 import { createSketch } from './sketch.js';
 import { createPose } from './pose.js';
 import { setupPoseCollections } from './pose-collections.js';
 import { createVideoEditor } from './video-editor.js';
+import { openCamera } from './camera.js';
+import { bringFile } from './own-files.js';
 import { createFinish } from './finish.js';
 import { createStory } from './story.js';
 import { createPeople, whoOf } from './people.js';
@@ -141,12 +144,14 @@ $('.stage-tabs').addEventListener('keydown', e => {
 
 const bookmarkIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
 const utilityIcon = name => `<svg class="utility-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${({
+  camera: 'M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   copy: 'M9 9h11v12H9zM15 9V3H3v12h6',
   delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7z',
   hide: 'M3 3l18 18M9 5.5A11 11 0 0 1 12 5c6 0 10 7 10 7a19 19 0 0 1-3 4M6 7C3.5 9 2 12 2 12s4 7 10 7c2 0 3.5-.5 5-1.5M10 10a3 3 0 0 0 4 4',
 })[name]}"/></svg>`;
+for (const button of $$('.camera-button')) button.insertAdjacentHTML('afterbegin', utilityIcon('camera'));
 
 // The assistant panel is as wide as you dragged it (420px to start with), up to the whole window.
 const AS_W = 420;
@@ -208,7 +213,7 @@ function friendly(err) {
 // 🛡 The DoD wipe's progress bar (see watchWipe): what it follows right now.
 const wipeWatch = { timer: null, hide: null, id: null, frac: 0, asked: 0, pending: 0, shownDone: null, watch: 0, batch: null, exact: false, modals: 0, old: false };
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, signal } = {}) {
   // Deleting your work with the DoD wipe on takes a while: its progress bar follows it.
   const wipes = method === 'DELETE' && state.dodWipe && /^\/api\/(history|deleted)\//.test(path);
   if (wipes) {
@@ -218,11 +223,12 @@ async function api(path, { method = 'GET', body } = {}) {
   let res;
   try {
     res = await fetch(path, {
-      method,
+      method, signal,
       headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
+    if (signal?.aborted) throw err;
     throw Object.assign(new Error(friendly(err)), { appDown: true }); // the Prompt Maker server itself didn't answer
   } finally {
     if (wipes) wipeWatch.pending--;
@@ -1298,7 +1304,7 @@ const sound = createSound({ api, toast, friendly, saved, esc, saveTo: () => save
   add(v) { if (!voices.list.some(x => x.id === v.id)) voices.list.push(v); renderVoices(); renderLine(); },
 } });
 const videoEditor = createVideoEditor({
-  api, esc, toast,
+  api, esc, toast, saveCapture,
   items: history => history.flatMap(entry => entry.variations.flatMap((v, index) => (v.renders || []).flatMap(render => render.files.map(file => ({ entry, index, render, file }))))),
   create: () => showView('create', { byUser: true }), makeSound: kind => { showView('voices', { byUser: true }); sound.make(kind || 'speech'); },
   save: async (clips, title, heard = {}) => {
@@ -1315,6 +1321,22 @@ const videoEditor = createVideoEditor({
 });
 // A picture or video of yours that came into the Library.
 function cameIn(entry) { if (!state.history.some(e => e.id === entry.id)) state.history.unshift(entry); noteSession(entry); renderReel(); }
+async function saveCapture(file, signal, said) {
+  const folder = libraryFolders.into();
+  const { entry } = await bringFile(file, { job: freshPageId(), signal, said });
+  const render = entry.variations[0].renders[0];
+  let notice = 'Saved to your Library';
+  if (folder) {
+    try {
+      await api('/api/library-folders/move', { method: 'POST', body: { renderIds: [render.id], folderId: folder } });
+      libraryFolders.placed(render.id, folder);
+      notice += ` · ${libraryFolders.name(folder)}`;
+    } catch { notice += ' outside the folder'; }
+  }
+  cameIn(entry);
+  toast(notice, false, { label: 'View', run: () => openLightbox([{ entry, index: 0, render, file: render.files[0] }], 0, { fromGallery: true }) });
+}
+$('#libraryCamera').addEventListener('click', () => openCamera({ save: saveCapture }));
 // Finish a picture (public/finish.js).
 const finishing = createFinish({
   api, esc, toast, friendly,
@@ -3209,7 +3231,7 @@ function renderRole() {
   // What to drop, said where you drop it: a person model wants a clear photo of the person.
   $('#dropzone .dz-title').innerHTML = m?.characterSheet && !state.manual && !noImage ? 'Drop a clear photo of the person, paste it, or <u>browse</u>' : 'Drop an image or a video you made, paste it, or <u>browse</u>';
   $('#imageStepTitle').textContent = motion ? 'Character & motion' : noImage ? 'No image' : 'Add an image';
-  $('#imageStepOpt').textContent = noImage ? (hasImage ? 'this model works from words: your picture is set aside' : 'this model works from words') : motion ? 'both needed to render' : activeFlow()?.maps?.image ? 'needed to render with this workflow' : 'optional';
+  $('#imageStepOpt').textContent = noImage ? (hasImage ? 'words only, picture set aside' : 'words only') : motion ? 'both needed' : activeFlow()?.maps?.image ? 'needed to render' : 'optional';
   const hasTheme = Boolean($('#theme').value.trim());
   $('#roleHint').textContent = editing ? 'Say what should change in Your idea. The Brain follows this model’s editing guide and keeps the rest of your picture.' : (m?.characterSheet ? SHEET_HINT[role] || SHEET_HINT.character : ROLE_HINTS[role])[hasTheme ? 0 : 1];
   if (pose) {
@@ -3646,8 +3668,12 @@ async function readImage(blob, max = 1536) {
 // A render as the next step's input image, stored like an upload (ComfyUI still gets the original).
 async function imageFromRender(file) {
   const blob = await (await fetch(`/renders/${encodeURIComponent(file.file)}`)).blob();
+  return storePicture(blob);
+}
+
+async function storePicture(blob, signal) {
   const { dataUrl, ratio } = await readImage(blob);
-  const { file: name } = await api('/api/images', { method: 'POST', body: { image: dataUrl } });
+  const { file: name } = await api('/api/images', { method: 'POST', body: { image: dataUrl }, signal });
   return { file: name, ratio };
 }
 
@@ -3770,6 +3796,41 @@ $('#imageInput').addEventListener('change', e => { const f = e.target.files[0]; 
 $('#imageReplace').addEventListener('click', () => $('#imageInput').click());
 $('#imageClear').addEventListener('click', () => { setImage(null); dz.focus(); });
 
+// Use only after review. A words-only model can still save a shot to the Library.
+function cameraForInput(mode = 'photo', slot = 0) {
+  const switchTo = !currentModel()?.motionVideo && !chainNeedsVideo() && characterTarget();
+  const label = slot ? pictureSlots()[slot]?.label || `Picture ${slot + 1}` : '';
+  openCamera({
+    mode, photoOnly: slot > 0, save: saveCapture,
+    photo: !imageOff() && {
+      label: slot ? `Use for ${label}` : 'Use photo',
+      hint: slot ? `Use this photo for ${label} on Create.` : 'Use this photo as your image on Create.',
+      async accept(file, signal) {
+        const img = await storePicture(file, signal);
+        signal.throwIfAborted();
+        if (slot) {
+          if (slot === 1 && usesPlaceAndPerson(currentModel(), pictureSlots())) setSheet('');
+          state.extras[slot - 1] = img;
+          saved.set('extras', state.extras.map(x => x?.file || null));
+          syncHolds();
+          renderRole();
+        } else {
+          setImage(img);
+          matchImageAspect();
+        }
+        toast(slot ? `Photo added to ${label}` : 'Photo added to Create');
+      },
+    },
+    video: (currentModel()?.motionVideo || chainNeedsVideo() || switchTo) && {
+      label: 'Use as motion video',
+      hint: switchTo ? `Using this video switches Create to ${switchTo.name} so a character can copy your moves.` : 'Your character will copy the moves in this video.',
+      accept: (file, signal) => loadVideoFile(file, { captureSignal: signal }),
+    },
+  });
+}
+$('#createCamera').addEventListener('click', () => cameraForInput());
+$('#motionCamera').addEventListener('click', () => cameraForInput('video'));
+
 // ---------- create: your inputs, the other picture slots ----------
 // A workflow with more than one Load Image node (a person and a place, more pictures to combine) gives your inputs a
 // slot per picture: the first is the big dropzone, the rest show here, each with its name from the workflow.
@@ -3792,7 +3853,10 @@ function renderExtraSlots() {
       <span class="xslot-label">🖼️ ${esc(name)}<small>${sl.optional ? 'optional' : 'needed'}${more}</small></span>
       ${hint ? `<span class="xslot-hint">${esc(hint)}</span>` : ''}
       ${img ? `<img src="${img.dataUrl || `/images/${esc(img.file)}`}" alt="${esc(name)}">` : ''}
-      <span class="xslot-acts">${img ? `${pageKind(img.file) ? `<button type="button" class="btn small" data-act="change">Change the ${pageKind(img.file)}</button>` : ''}<button type="button" class="btn small" data-act="replace">Replace</button><button type="button" class="btn small" data-act="gallery">Library</button><button type="button" class="btn small danger" data-act="clear">Remove</button>` : `<button type="button" class="btn small primary" data-act="replace">＋ Add</button><button type="button" class="btn small" data-act="gallery">🖼️ Library</button>`}</span>
+      <span class="xslot-acts">${img ? `${pageKind(img.file) ? `<button type="button" class="btn small" data-act="change">Change the ${pageKind(img.file)}</button>` : ''}<button type="button" class="btn small" data-act="replace">Replace</button>` : '<button type="button" class="btn small primary" data-act="replace">＋ Add</button>'}
+        <button type="button" class="btn small" data-act="gallery">Library</button>
+        <button type="button" class="btn small camera-button" data-act="camera" data-not-assistant aria-haspopup="dialog" title="Take a photo for ${esc(name)}">${utilityIcon('camera')} Camera</button>
+        ${img ? '<button type="button" class="btn small danger" data-act="clear">Remove</button>' : ''}</span>
       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"${img ? '' : ' multiple'} hidden>
     </div>`;
   }).join('');
@@ -3836,6 +3900,7 @@ $('#extraSlots').addEventListener('click', e => {
   if (!b || !slot) return;
   const i = Number(slot.dataset.slot);
   if (b.dataset.act === 'replace') $('input[type="file"]', slot).click();
+  else if (b.dataset.act === 'camera') cameraForInput('photo', i + 1);
   else if (b.dataset.act === 'change') openPage(state.extras[i].file, { slot: i + 1 }).catch(pageError);
   else if (b.dataset.act === 'gallery') openImagePicker('image', { slot: i + 1 });
   else if (b.dataset.act === 'clear') { removeExtra(i); renderWorkflowWarning(); }
@@ -4161,10 +4226,10 @@ async function contactSheet(v, seconds) {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
-async function uploadVideo(file, type) {
+async function uploadVideo(file, type, signal) {
   let res;
   try {
-    res = await fetch('/api/videos', { method: 'POST', headers: { 'Content-Type': type }, body: file });
+    res = await fetch('/api/videos', { method: 'POST', headers: { 'Content-Type': type }, body: file, signal });
   } catch (err) {
     throw new Error(friendly(err));
   }
@@ -4180,12 +4245,13 @@ async function uploadVideo(file, type) {
 const chainNeedsVideo = () => state.chain.steps.some(st => modelById(st.modelId)?.motionVideo);
 
 let videoToken = null;
-async function loadVideoFile(file, { quiet = false } = {}) {
-  if (!currentModel()?.motionVideo && !chainNeedsVideo()) {
-    const m = state.models.find(x => x.motionVideo);
-    if (!m) return toast('🤔 None of your models takes a motion video.', true);
-    selectModel(m.id);
-    toast(`Switched to ${m.name}, which takes a motion video.`);
+async function loadVideoFile(file, { quiet = false, captureSignal } = {}) {
+  const switchTo = !currentModel()?.motionVideo && !chainNeedsVideo();
+  const target = switchTo && state.models.find(x => x.motionVideo);
+  if (switchTo && !target) return toast('🤔 None of your models takes a motion video.', true);
+  if (target && !captureSignal) {
+    selectModel(target.id);
+    toast(`Switched to ${target.name}, which takes a motion video.`);
   }
   if (!isVideoFile(file)) return toast('🤔 That file isn\'t a video. Use MP4, WebM or MOV.', true);
   const type = (file.type && file.type !== 'application/octet-stream' ? file.type : VIDEO_EXT_MIME[(file.name.split('.').pop() || '').toLowerCase()]) || 'video/mp4';
@@ -4195,18 +4261,24 @@ async function loadVideoFile(file, { quiet = false } = {}) {
   const own = await openVideo(url).catch(() => null);
   const playable = Boolean(own?.videoWidth);
   if (!playable) URL.revokeObjectURL(url);
-  setVideo({ url: playable ? url : null });
+  // A capture is already on screen. Keep the previous input intact until its replacement is ready.
+  if (!captureSignal) setVideo({ url: playable ? url : null });
   try {
-    const name = await uploadVideo(file, type);
+    const name = await uploadVideo(file, type, captureSignal);
     if (videoToken !== token) return;
-    const prep = await api(`/api/videos/${encodeURIComponent(name)}/prepare`, { method: 'POST', body: { preview: !playable } });
+    const prep = await api(`/api/videos/${encodeURIComponent(name)}/prepare`, { method: 'POST', body: { preview: !playable }, signal: captureSignal });
     const view = playable ? own : prep.preview ? await openVideo(`/videos/${encodeURIComponent(prep.preview)}`).catch(() => null) : null;
     const seconds = view ? await videoDuration(view) : prep.info?.seconds || 0;
     const width = view?.videoWidth || prep.info?.width || null;
     const height = view?.videoHeight || prep.info?.height || null;
     const sheetUrl = view ? await contactSheet(view, seconds) : null;
-    const sheet = sheetUrl ? (await api('/api/images', { method: 'POST', body: { image: sheetUrl } })).file : null;
+    const sheet = sheetUrl ? (await api('/api/images', { method: 'POST', body: { image: sheetUrl }, signal: captureSignal })).file : null;
     if (videoToken !== token) return; // replaced meanwhile
+    if (captureSignal) {
+      captureSignal.throwIfAborted();
+      if (target) selectModel(target.id);
+      setPanel($('[data-panel="create-image"]'), false, false);
+    }
     setVideo({
       file: name, preview: prep.preview || null, sheet, seconds: Math.round(seconds * 100) / 100, frames: sheet ? SHEET_FRAMES : 0,
       width, height, ratio: width && height ? width / height : null, fps: prep.info?.fps || null, ffmpeg: prep.ffmpeg, url: playable ? url : null,
@@ -4217,8 +4289,11 @@ async function loadVideoFile(file, { quiet = false } = {}) {
     toast(`🕺 Motion video added${seconds ? ` · ${secsLabel(seconds)}` : ''}${aspect ? ` · aspect set to ${aspect} to match` : ''}${sheet ? '' : ' · no preview in this browser'}`, !sheet);
     announce(`Motion video added${seconds ? `, ${secsLabel(seconds)} long` : ''}.${aspect ? ` Aspect ratio set to ${aspect} to match it.` : ''}`);
   } catch (err) {
+    if (captureSignal) throw err;
     if (videoToken === token) setVideo(null);
     toast(`Motion video failed: ${err.message}`, true);
+  } finally {
+    if (playable && state.video?.url !== url) URL.revokeObjectURL(url);
   }
 }
 
@@ -7692,6 +7767,7 @@ document.addEventListener('keydown', e => {
     generate();
   }
   if (!$('#lightbox').hidden) {
+    if (e.target.closest?.('dialog[open]')) return; // a reference picture can be open above the render
     if (e.key === 'Escape') closeLightbox();
     else if (['ArrowLeft', 'ArrowRight'].includes(e.key) && !e.defaultPrevented && !e.target.closest?.('input, textarea, select, [role=separator], [contenteditable]')) { e.preventDefault(); stepLightbox(e.key === 'ArrowLeft' ? -1 : 1); }
     else if (/^[0-4]$/.test(e.key) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]')) rateInLightbox(Number(e.key));
@@ -15071,6 +15147,7 @@ function openLightbox(items, index, { fromGallery = false, fromReel = false, com
   lb.face = false;
   lb.returnFocus = document.activeElement;
   $('#lightbox').hidden = false;
+  $('#lbInfo').scrollTop = 0;
   document.body.style.overflow = 'hidden';
   lbRender();
   $('#lbClose').focus();
@@ -15246,6 +15323,31 @@ function openBrainFromLightbox(m) {
   });
 }
 
+function lbSettings(it, renderModel, brain) {
+  const { entry, render } = it;
+  const strength = n => Number(n.toFixed(2)) === n ? n.toFixed(2) : String(n);
+  const { look, sections } = renderFacts(it, {
+    model: renderModel.name, brain: brain.name, lookName,
+    person: whoOf(it) ? people.nameIn(entry) : '', source: entry.source ? takeLabel(entry.source) : '',
+    loras: render.loras?.map(l => `${loraShort(l.name)} ${strength(Number(l.strength))}${lb.changedLoras?.id === render.id && lb.changedLoras.names.includes(l.name) ? ' ⚠️ file changed since' : ''}`).join(', '),
+  });
+  const value = (key, text, pictures) => {
+    if (key === 'Brain') return brainFactHtml(brain, modelById(entry.modelId));
+    if (key === 'Workflow') return flowFactHtml(render);
+    if (!pictures?.length) return esc(text);
+    const thumbs = pictures.map(({ file, label }) =>
+      `<button type="button" class="lb-input" aria-label="View ${esc(label)}" title="View ${esc(label)}" aria-haspopup="dialog"><img src="/images/${encodeURIComponent(file)}" loading="lazy" alt=""></button>`);
+    return `${esc(text)}<span class="lb-inputs">${thumbs.join('')}</span>`;
+  };
+  const rows = sections.map(({ title, rows }) => `
+    ${title ? `<h3>${esc(title)}</h3>` : ''}
+    <dl>${rows.map(([k, v, pictures]) => `<dt>${esc(k)}</dt><dd>${value(k, v, pictures)}</dd>`).join('')}</dl>`).join('');
+  return `<details id="lbSettings" class="lb-settings"${saved.get('lbSettingsOpen', false) ? ' open' : ''}>
+    <summary>${entry.brought ? 'File details' : 'Render settings'}<span>${esc(look || render.size || '')}</span></summary>
+    <div class="lb-facts">${rows}</div>
+  </details>`;
+}
+
 function lbRender() {
   lbPrune();
   const it = lb.items[lb.index];
@@ -15253,6 +15355,7 @@ function lbRender() {
   const { entry, render, file } = it;
   const renderModel = renderModelOf(it);
   const brain = brainForRender(entry, render, it.index);
+  const promptText = render.text ?? entry.variations?.[it.index]?.versions?.[render.versionIndex]?.text ?? '';
   const rating = ratingOf(render);
   const onStage = !lb.fromGallery && state.entry?.id === entry.id && state.cards.some(c => c.index === it.index && c.rb);
   $('#lightbox').style.setProperty('--m', modelColor(renderModel));
@@ -15264,23 +15367,6 @@ function lbRender() {
     if (gid) $('#lbStage').append(goingOverlay(gid));
   }
   $('#lbPrev').disabled = $('#lbNext').disabled = lb.items.length < 2;
-  const facts = [
-    whoOf(it) ? ['Who', people.nameIn(entry)] : null,
-    ['Model', renderModel.name],
-    ['Brain', brainFactHtml(brain, modelById(entry.modelId)), true],
-    entry.source ? ['From', takeLabel(entry.source)] : null,
-    render.workflowName ? ['Workflow', flowFactHtml(render), true] : null,
-    entry.line?.text ? ['Says', `“${entry.line.text}”${entry.line.voice?.name ? ` · 🎙 ${entry.line.voice.name}` : ''}`] : null,
-    render.seed != null ? ['Seed', render.seed] : null,
-    render.sampler ? ['Sampler', `${render.sampler}${render.steps ? ` · ${render.steps} steps` : ''}${render.cfg != null ? ` · CFG ${render.cfg}` : ''}`] : null,
-    render.loras?.length ? ['LoRAs', render.loras.map(l => `${loraShort(l.name)} ${Number(l.strength).toFixed(2)}${lb.changedLoras?.id === render.id && lb.changedLoras.names.includes(l.name) ? ' ⚠️ file changed since' : ''}`).join(', ')] : null,
-    render.size || render.aspect ? ['Size', render.size || render.aspect] : null,
-    render.finished ? ['Finished', [render.finished.repairs ? `${render.finished.repairs} ${render.finished.repairs === 1 ? 'repair' : 'repairs'}` : '', render.finished.enlarged ? 'made larger' : ''].filter(Boolean).join(', ')] : null,
-    render.frames ? ['Frames', `${render.frames}${render.duration ? ` (${render.duration})` : ''}`] : render.duration ? ['Duration', render.duration] : null,
-    render.cut ? ['Cut to the line', `${render.cut.to} s (the model made ${render.cut.from} s and went on past the words)`] : null,
-    render.secs ? ['Took', `${render.secs}s`] : null,
-    ['Made', new Date(render.createdAt).toLocaleString()],
-  ].filter(Boolean);
   if (render.loras?.some(l => l.file) && lb.changedLoras?.id !== render.id) {
     lb.changedLoras = { id: render.id, names: [] };
     loraFilesChanged(render.loras).then(names => {
@@ -15293,7 +15379,8 @@ function lbRender() {
     <div class="lb-idea${saved.get('lbIdeaOpen', false) ? ' open' : ''}"><button type="button" class="lb-idea-btn" aria-expanded="${saved.get('lbIdeaOpen', false)}">${saved.get('lbIdeaOpen', false) ? '▾' : '▸'} Your idea</button><p class="lb-idea-text">${esc(entry.theme || 'From an image')}</p></div>
     <div class="lb-rate" role="group" aria-label="How good is it?"><span class="lb-rate-q">How good is it?</span>${RATINGS.map((name, n) => `<button type="button" class="chip-btn" data-lb-rate="${n}" aria-pressed="${rating === n}" title="${rating === n ? 'Click again to take the rating off' : `Rate it ${name} (key ${n})`}"><b>${starsOf(n)}</b> ${name}</button>`).join('')}</div>
     ${people.likeHtml(it, lb.face)}
-    <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(render.text)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
+    <div class="lb-prompt-box" id="lbPromptBox"><pre class="lb-prompt" tabindex="0" aria-label="Prompt text">${esc(promptText)}</pre><div class="lb-prompt-sizebar"><button type="button" id="lbPromptGrip" class="lb-prompt-grip" title="Drag to resize the prompt box (double-click to reset)"><span aria-hidden="true">⤡</span></button><span aria-hidden="true">Drag corner to resize</span></div></div>
+    ${lbSettings(it, renderModel, brain)}
     <div class="lb-actions">
       <a class="btn small primary" href="/renders/${encodeURIComponent(file.file)}" download="${esc(file.name || file.file)}" data-lb="download">${utilityIcon('download')} Download</a>
       ${saveTo.available() ? '<button type="button" class="btn small" data-lb="save" title="Saves it as a file in a folder you choose">📁 Save to…</button>' : ''}
@@ -15313,9 +15400,16 @@ function lbRender() {
       ${lb.items.length > 1 ? `<button type="button" class="btn small" data-lb="compare" aria-pressed="${Boolean(lb.pin)}" title="${lb.pin ? 'Back to one at a time' : 'Pin this on the left and browse the others beside it'}">${lb.pin ? '✕ Stop comparing' : `${utilityIcon('compare')} Compare`}</button>` : ''}
       ${going.has(render.id) ? '<button type="button" class="btn small primary" data-lb="undo">↶ Undo delete</button>' : `<button type="button" class="btn small danger" data-lb="delete" title="${deleteDoes('this render')}">${utilityIcon('delete')} Delete</button>`}
     </div>
-    <dl class="lb-facts">${facts.map(([k, v, html]) => `<dt>${esc(k)}</dt><dd>${html ? v : esc(v)}</dd>`).join('')}</dl>
     <p class="muted small">${lb.index + 1} of ${lb.items.length} · ← → to browse · 0–4 to rate · Esc to close</p>`;
   wireLightboxPromptResize();
+  $('#lbSettings').addEventListener('toggle', e => {
+    if (e.target.isConnected) saved.set('lbSettingsOpen', e.target.open);
+  });
+  for (const b of $$('#lbSettings .lb-input')) {
+    const img = $('img', b);
+    img.addEventListener('error', () => { b.hidden = true; });
+    b.addEventListener('click', () => openImageView(img.src));
+  }
   $('[data-lb="compare"]', $('#lbInfo'))?.addEventListener('click', () => {
     if (lb.pin) lb.pin = null;
     else {
@@ -15348,7 +15442,7 @@ function lbRender() {
       if (!$('#lightbox').hidden && lb.items[lb.index] === it) { lbRender(); $(`[data-lb-like="${b.dataset.lbLike}"]`, $('#lbInfo'))?.focus(); }
     } catch (err) { toast(friendly(err), true); }
   }));
-  $('[data-lb="copy"]', $('#lbInfo'))?.addEventListener('click', e => copyText(render.text, e.currentTarget));
+  $('[data-lb="copy"]', $('#lbInfo'))?.addEventListener('click', e => copyText(promptText, e.currentTarget));
   $('[data-lb="download"]', $('#lbInfo')).addEventListener('click', e => {
     if (!saveTo.downloads()) return; // the link itself: the browser downloads it
     e.preventDefault();
@@ -15810,7 +15904,6 @@ async function prepareWorkflow(payload) {
 
 const targetKey = t => (t ? `${t.node}|${t.input}` : '');
 
-const PARAM_LABEL = { seed: 'Seed', steps: 'Steps', cfg: 'CFG', sampler: 'Sampler', scheduler: 'Scheduler', denoise: 'Denoise', pose: 'Pose strength', poseStart: 'Pose start', poseEnd: 'Pose end', identity: 'Character strength' };
 // What the character-animation knobs do (Wan Animate 2), shown on hover.
 const PARAM_TIP = {
   pose: 'How strongly the motion video drives the moves. 1 is as trained; lower loosens it, higher follows it harder.',
@@ -15818,12 +15911,6 @@ const PARAM_TIP = {
   poseEnd: 'When, in the sampling steps (0–1), the motion video stops counting. Around 0.7 keeps the moves but loosens fine detail.',
   identity: 'How closely the character keeps the image\'s look. Below 1 lets the prompt restyle it; above 1 holds it tighter.',
 };
-const paramLabel = p => {
-  const stage = /^(stage\d+|first|second|pass\d+|hires|refiner|base)_/i.exec(p.input)?.[1];
-  const base = p.input.toLowerCase() === 'guidance' ? 'Guidance' : PARAM_LABEL[p.kind];
-  return stage ? `${base} (${stage.replace(/_/g, ' ')})` : base;
-};
-
 // The workflow's seed / steps / CFG / sampler / scheduler, shown as they are and editable.
 function renderSamplerControls(data) {
   const box = $('#samplerCtl');
@@ -19372,9 +19459,12 @@ function sizeLightboxPrompt(size = saved.get('lbPromptSize', null), remember = f
   const info = $('#lbInfo'), style = getComputedStyle(info);
   const inset = info.offsetWidth - info.clientWidth + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
   const width = Math.round(Math.min(Math.max(180, innerWidth - (innerWidth > 800 ? 100 : 0) - inset), Math.max(180, Number(size?.width) || 315)));
-  const height = Math.round(Math.min(Math.max(80, innerHeight - 120), Math.max(80, Number(size?.height) || innerHeight * .4)));
   $('#lightbox').style.setProperty('--lb-width', `${width + inset}px`);
   box.style.width = `${width}px`;
+  // A short prompt leaves room for its settings. Respect a size the creator dragged to.
+  if (!size?.height) box.style.height = '80px';
+  const wanted = Number(size?.height) || Math.min(innerHeight * .4, $('.lb-prompt', box).scrollHeight + 28);
+  const height = Math.round(Math.min(Math.max(80, innerHeight - 120), Math.max(80, wanted)));
   box.style.height = `${height}px`;
   $('#lbPromptGrip').setAttribute('aria-label', `Resize prompt box, ${width} by ${height} pixels. Drag or use arrow keys; double-click to reset.`);
   if (remember) saved.set('lbPromptSize', { width, height });

@@ -75,6 +75,10 @@ You don't write the long, technical prompts these models want. You type a few wo
 
 ## What's new
 
+**1.129.0 — See how a render was made.** Open a picture or video in **Your renders** or the **Library**. Its Look appears beside [**Render settings**](docs/screenshots/ratings.png). Expand the panel below the prompt to see the model, Brain, workflow, inputs, writing choices, size, seed, and the settings used for each pass. It stays open as you browse. Older renders show the details they saved.
+
+**Take a photo or record a video.** Choose [**Camera**](docs/screenshots/camera.png) on **Create**, in the **Library**, or in the **Video editor**. Sound starts off. Review the shot, retake it, download it, or save it to your Library. On Create you can also use a photo as an input or a recording as your character’s motion video.
+
 **1.128.2 — Check your second graphics card.** [Settings → Services](docs/screenshots/desktop-shortcut.png) now distinguishes a connected cable, a reply from the second computer and **Ready to render**. The row updates as the link recovers. Changing whether it connects at startup keeps your choice even during a refresh.
 
 **1.128.1 — More space for 3D scenes.** Keep up to 200 scenes, enough for all 103 ready scenes and your own versions. Opening a ready scene always makes a separate copy.
@@ -369,7 +373,7 @@ In the source folder, open **standalone.sh** on Linux or **standalone.bat** on W
 
 1. Choose **Download and set up**. Allow about 24 GB of free disk space for CPU setup or 30 GB for the experimental NVIDIA build. You can stop and resume. Linux needs `tar` and `unzip`. The preview needs no Python installation.
 2. On **Create**, type an idea or select **Use my words exactly**. Click **Make picture** and leave the tab open while it works. CPU rendering can take several minutes. **Stop** cancels the current job.
-3. Open **Library** and choose a picture. **Render again** uses the saved prompt, size and seed without rewriting. **Edit recipe** lets you change them. **Save PNG** and **Save recipe** both include your prompt. Use **Open a saved recipe** to read either file back.
+3. Open **Library** and choose a picture. Expand [**Render settings**](docs/screenshots/standalone-details.png) to see the saved recipe, including the model version, sampler, size and seed. **Render again** uses the saved prompt, size and seed without rewriting. **Edit recipe** lets you change them. **Save PNG** and **Save recipe** both include your prompt. Use **Open a saved recipe** to read either file back.
 
 The preview supports the built-in Z-Image Turbo model and its three `.safetensors` components. Other checkpoints, LoRAs, imported workflows, editing source images, video and speech still need the regular studio. Linux x64 CPU has a real offline render and replay test. NVIDIA and Windows still need hardware verification. [Test results and workflow checklist](docs/standalone.md)
 

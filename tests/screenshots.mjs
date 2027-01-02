@@ -7,9 +7,10 @@
 // Then:  node tests/screenshots.mjs create fine-tune shape-menu batch-tests batch-pose loras gallery render-again ratings into-folder recently-deleted sketch story pose change-pose 3d-scene ready-scenes earlier-versions models brain-picker your-picks brains sounds voices comfy-setup lms-setup model-files model-delete hugging-face ask desktop-shortcut optional-collections wipe wipe-progress model-update model-setup help   (pngs go to OUT, default /tmp/promptmaker-demo/shots)
 // Look at every picture before it ships: no prompts or personal names. Models shows the chooser, not example prompts.
 // shots.mjs: sharp 1760x1100 screenshots of the running demo apps, no prompt text on screen.
-// usage: node shots.mjs <name>...   (names: create fine-tune loras gallery models voices comfy-setup lms-setup model-files model-delete ask)
-import { spawn } from 'node:child_process';
+// usage: node screenshots.mjs <name>...   (names include create, camera, ratings, gallery and video-editor)
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 const OUT = process.env.OUT || '/tmp/promptmaker-demo/shots';
 const DEMO = process.env.DEMO || 'http://127.0.0.1:5320'; // scrubbed demonstration data only
@@ -26,7 +27,10 @@ class Cdp {
 }
 
 const PORT = Number(process.env.CDP_PORT) || 9333;
-const chrome = spawn('google-chrome', ['--headless=new', '--enable-unsafe-swiftshader', `--remote-debugging-port=${PORT}`, `--user-data-dir=${process.env.CHROME_DIR || '/tmp/promptmaker-demo/chrome'}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*', '--window-size=1760,1100', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+// Only ever photograph the approved sample. Chrome loops it as a synthetic webcam.
+const camera = process.argv.slice(2).includes('camera') && path.resolve(OUT, 'demo-camera.y4m');
+if (camera) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(import.meta.dirname, '../docs/renders/mountain-lake.webp'), '-pix_fmt', 'yuv420p', '-frames:v', '2', camera]);
+const chrome = spawn('google-chrome', ['--headless=new', '--enable-unsafe-swiftshader', `--remote-debugging-port=${PORT}`, `--user-data-dir=${process.env.CHROME_DIR || '/tmp/promptmaker-demo/chrome'}`, '--use-fake-device-for-media-stream', ...(camera ? [`--use-file-for-fake-video-capture=${camera}`] : []), '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--remote-allow-origins=*', '--window-size=1760,1100', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
 let target;
 for (let i = 0; i < 60 && !target; i++) { await sleep(150); target = await fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json()).then(l => l.find(t => t.type === 'page')).catch(() => null); }
 const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
@@ -96,6 +100,36 @@ const steps = {
       await shot('standalone-' + state);
     }
   },
+  // DEMO points to an isolated preview with one scrubbed Library example.
+  async ['standalone-details']() {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1380, deviceScaleFactor: 1, mobile: false });
+    await cdp.send('Page.navigate', { url: DEMO + '/#library' });
+    await sleep(1300);
+    if (!await js(`(async () => {
+      await document.fonts.ready;
+      const entries = await (await fetch('/api/history')).json(), r = entries[0]?.variations[0].renders[0];
+      return entries.length === 1 && !entries[0].theme && !r.text && r.recipe?.prompt === '' && r.recipe.seed === 0;
+    })()`)) throw new Error('Use a standalone demo with one example, empty prompt and seed 0.');
+    await js("document.querySelector('#grid button').click(); 1");
+    await js("document.querySelector('#large').decode()");
+    if (!await js(`(() => {
+      const panel = document.querySelector('#viewer details');
+      if (panel.open) return false;
+      panel.querySelector('summary').click();
+      const facts = Object.fromEntries([...panel.querySelectorAll('dt')].map(t => [t.textContent, t.nextElementSibling.textContent]));
+      return panel.open && facts.Seed === '0' && facts.Sampler === 'res_multistep' && facts.Steps === '8' && facts.Shift === '3' && facts.Scheduler === 'simple';
+    })()`)) throw new Error('Expected the saved settings of the example picture.');
+    await sleep(300);
+    await shot('standalone-details');
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+    if (!await js(`(() => {
+      const viewer = document.querySelector('#viewer'), panel = viewer.querySelector('details');
+      const fits = () => viewer.scrollWidth <= viewer.clientWidth && viewer.offsetWidth <= innerWidth;
+      if (!fits()) return false;
+      panel.querySelector('summary').click();
+      return !panel.open && fits();
+    })()`)) throw new Error('Saved settings should fit a phone, open and closed.');
+  },
   async create() {
     await open(`${DEMO}/#create`);
     await js(`document.querySelector('.model-card[data-id="dirty-moss"]').click(); const shape = document.querySelector('#aspect'); shape.value = '1:1'; shape.dispatchEvent(new Event('change', { bubbles: true })); 1`);
@@ -107,6 +141,19 @@ const steps = {
     await js(`document.querySelector('#modelGuide').open = false; document.querySelector('#modelChoice').open = false; document.querySelector('.director-steps').scrollTop = 0; 1`);
     await sleep(1200); await shot('create');
     await js(`document.querySelector('.model-card[data-id="krea2-raw"]').click(); 1`); // the demo workflow used by later shots
+  },
+  async camera() {
+    await open(`${DEMO}/#create`);
+    await cdp.send('Browser.grantPermissions', { origin: DEMO, permissions: ['videoCapture'] });
+    await js("document.querySelector('#createCamera').click(); 1");
+    for (let i = 0; i < 50 && !await js("document.querySelector('#cameraLive')?.videoWidth"); i++) await sleep(100);
+    if (!await js("document.querySelector('#cameraLive')?.videoWidth && !document.querySelector('#cameraCapture').disabled")) throw new Error('The sample camera did not start.');
+    await js("document.querySelector('#cameraVideo').click(); document.activeElement.blur(); 1");
+    await sleep(500);
+    await shot('camera');
+    await js("document.querySelector('#cameraCancel').click(); 1");
+    await cdp.send('Browser.resetPermissions');
+    await sleep(300); // let Chrome release the mock camera before navigating
   },
   async ['fine-tune']() {
     await open(`${DEMO}/#create`);
@@ -360,6 +407,9 @@ const steps = {
     await js(`document.querySelector('#reelGrid [data-rating="4"] .rtile').click(); 1`);
     await sleep(600);
     if (!await js(`document.querySelector('[data-lb-rate="4"][aria-pressed=true]') && !document.querySelector('#lbInfo .lb-prompt').textContent.trim()`)) throw new Error('Expected an empty prompt and a diamond rating.');
+    await js("document.querySelector('#lbSettings').open = true; 1");
+    if (!await js("document.querySelector('#lbSettings').textContent.includes('Documentary')")) throw new Error('Expected the sample Look.');
+    await sleep(250);
     await shot('ratings');
   },
   // Finish a picture: a hand painted over, nothing typed yet.
@@ -599,8 +649,8 @@ const steps = {
       await cdp.send('DOM.setFileInputFiles', { nodeId, files: [new URL('../docs/renders/' + file, import.meta.url).pathname] });
       await sleep(500);
     }
-    await js("if (document.querySelector('#imageStepTitle').textContent !== 'Place' || !document.querySelector('#roleBlock').hidden || !document.querySelector('#extraSlots img')) throw Error('Place and Person inputs missing'); document.querySelector('#imageStepTitle').scrollIntoView({block:'start'}); 1");
-    const clip = await js(`(() => { const heading = document.querySelector('#imageStepTitle').getBoundingClientRect(), hint = document.querySelector('#roleHint').getBoundingClientRect(); return { x: hint.left - 12, y: heading.top - 8, width: hint.width + 24, height: hint.bottom - heading.top + 20, scale: 1 }; })()`);
+    await js("if (document.querySelector('#imageStepTitle').textContent !== 'Place' || !document.querySelector('#roleBlock').hidden || !document.querySelector('#extraSlots img')) throw Error('Place and Person inputs missing'); document.querySelector('#imageStepTitle').closest('.step-head').scrollIntoView({block:'start'}); 1");
+    const clip = await js(`(() => { const heading = document.querySelector('#imageStepTitle').closest('.step-head').getBoundingClientRect(), hint = document.querySelector('#roleHint').getBoundingClientRect(); return { x: hint.left - 12, y: heading.top - 6, width: hint.width + 24, height: hint.bottom - heading.top + 18, scale: 1 }; })()`);
     const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip });
     await fs.writeFile(`${OUT}/place-and-person.png`, Buffer.from(data, 'base64'));
   },
@@ -744,5 +794,6 @@ try {
   for (const n of process.argv.slice(2)) { if (steps[n]) await steps[n](); else console.log('unknown', n); }
 } finally {
   chrome.kill();
+  if (camera) await fs.rm(camera, { force: true });
 }
 process.exit(0);
